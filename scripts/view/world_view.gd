@@ -1,0 +1,228 @@
+extends Node2D
+## Карта мира версии 0.1: заливка по высоте, сетка участков вблизи, дата и скорость времени.
+## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
+
+const GameWorld = preload("res://scripts/sim/game_world.gd")
+const TimeControl = preload("res://scripts/sim/time_control.gd")
+const CameraController = preload("res://scripts/view/camera_controller.gd")
+
+const CELL_PX := 8.0                 # размер клетки карты в пикселях мира
+const FIT_MARGIN := 0.96             # карта целиком занимает 96% экрана
+const ZOOM_OUT_LIMIT := 0.8          # насколько можно отдалиться сильнее, чем «карта целиком»
+const ZOOM_IN_MAX := 6.0             # максимальное приближение (клетка = 48 пикселей экрана)
+const CHUNK_GRID_ZOOM := 0.9         # с этого приближения видна сетка участков
+const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
+const COLOR_BACKGROUND := Color("0b1d33")
+const HILLSHADE := 2.2               # сила светотени рельефа
+const HILLSHADE_MIN := 0.72
+const HILLSHADE_MAX := 1.22
+
+# Цвета высот: [верхняя граница высоты, цвет]. Ниже уровня моря — вода.
+const SEA_COLORS := [
+	[-0.45, Color("16365c")],   # глубокое море
+	[-0.15, Color("1f4f7f")],   # море
+	[0.0, Color("3a78a6")],     # мелководье у берега
+]
+const LAND_COLORS := [
+	[0.03, Color("d8c78e")],    # песчаный берег
+	[0.18, Color("6f9a4c")],    # низменность
+	[0.35, Color("557f3c")],    # равнина
+	[0.50, Color("8a8a52")],    # холмы
+	[0.65, Color("7d6a52")],    # предгорья
+	[0.80, Color("8f8a86")],    # горы
+	[1.01, Color("f1f1f4")],    # снежные вершины
+]
+
+var world
+var time := TimeControl.new()
+var camera: CameraController
+var map_texture: ImageTexture
+var hud: Label
+
+
+func _ready() -> void:
+	var seed_value := -1
+	var shot_path := ""
+	var shot_days := 0
+	var shot_zoom := 0.0
+	var shot_center := Vector2i(-1, -1)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--screenshot="):
+			shot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--seed="):
+			seed_value = arg.get_slice("=", 1).to_int()
+		elif arg.begins_with("--days="):
+			shot_days = arg.get_slice("=", 1).to_int()
+		elif arg.begins_with("--zoom="):
+			shot_zoom = arg.get_slice("=", 1).to_float()
+		elif arg.begins_with("--center="):
+			var parts := arg.get_slice("=", 1).split(",")
+			if parts.size() == 2:
+				shot_center = Vector2i(parts[0].to_int(), parts[1].to_int())
+
+	if seed_value < 0:
+		randomize()
+		seed_value = randi() % 1000000
+	var started := Time.get_ticks_msec()
+	world = GameWorld.new({"seed": seed_value})
+	print("Мир seed=%d (%dx%d) создан за %d мс" % [seed_value, world.map.width, world.map.height, Time.get_ticks_msec() - started])
+	map_texture = ImageTexture.create_from_image(_render_map_image())
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+	var map_size := _map_size_px()
+	camera = CameraController.new()
+	camera.world_rect = Rect2(Vector2.ZERO, map_size)
+	add_child(camera)
+	camera.make_current()
+	var view := get_viewport_rect().size
+	var fit := minf(view.x / map_size.x, view.y / map_size.y) * FIT_MARGIN
+	camera.zoom_min = fit * ZOOM_OUT_LIMIT
+	camera.zoom_max = ZOOM_IN_MAX
+	camera.zoom = Vector2(fit, fit)
+
+	var hud_layer := CanvasLayer.new()
+	add_child(hud_layer)
+	hud = Label.new()
+	hud.position = Vector2(10, 8)
+	hud.add_theme_color_override("font_color", Color.WHITE)
+	hud.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud.add_theme_constant_override("outline_size", 4)
+	hud_layer.add_child(hud)
+
+	if shot_path != "":
+		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center)
+
+
+## Прокрутить дни, поставить камеру, сохранить кадр в PNG и выйти.
+func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector2i) -> void:
+	time.paused = true
+	world.step_days(days)
+	if zoom_value > 0.0:
+		var z := clampf(zoom_value, camera.zoom_min, camera.zoom_max)
+		camera.zoom = Vector2(z, z)
+		if center.x < 0:
+			center = _coast_near_center()
+		camera.position = (Vector2(center) + Vector2(0.5, 0.5)) * CELL_PX
+	_update_hud(Vector2i(-1, -1))
+	queue_redraw()
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var abs_path := ProjectSettings.globalize_path(path)
+	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
+	var err := get_viewport().get_texture().get_image().save_png(abs_path)
+	print("Скриншот: %s (%s, %s)" % [abs_path, world.calendar.date_string(), error_string(err)])
+	get_tree().quit()
+
+
+func _process(delta: float) -> void:
+	world.step_days(time.advance(delta))
+	var mouse_cell := _cell_at(camera.screen_to_world(get_viewport().get_mouse_position()))
+	_update_hud(mouse_cell)
+	queue_redraw()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_SPACE: time.toggle_pause()
+			KEY_1: time.set_speed_index(0)
+			KEY_2: time.set_speed_index(1)
+			KEY_3: time.set_speed_index(2)
+
+
+func _map_size_px() -> Vector2:
+	return Vector2(world.map.width, world.map.height) * CELL_PX
+
+
+func _cell_at(world_pos: Vector2) -> Vector2i:
+	var c := Vector2i(floori(world_pos.x / CELL_PX), floori(world_pos.y / CELL_PX))
+	return c if world.map.in_bounds(c.x, c.y) else Vector2i(-1, -1)
+
+
+func _update_hud(cell: Vector2i) -> void:
+	var lines: PackedStringArray = []
+	lines.append("%s   Скорость x%d%s" % [world.calendar.date_string(), time.speed(), "   [ПАУЗА]" if time.paused else ""])
+	var m = world.map
+	lines.append("Мир: seed %d, %d×%d клеток, участков %d×%d" % [world.params.seed_value, m.width, m.height, m.chunks_x, m.chunks_y])
+	if cell.x >= 0:
+		var ch: Vector2i = m.chunk_of(cell.x, cell.y)
+		var i: int = m.index(cell.x, cell.y)
+		lines.append("Клетка %d,%d (участок %d,%d): %s, высота %.2f, %.0f °C" % [
+			cell.x, cell.y, ch.x, ch.y, "море" if m.is_sea(cell.x, cell.y) else "суша",
+			m.heights[i], m.temperature[i]])
+	lines.append("1/2/3 — скорость, Пробел — пауза.  Колесо — масштаб, правая кнопка или стрелки — двигать")
+	hud.text = "\n".join(lines)
+
+
+func _draw() -> void:
+	var view_rect := camera.visible_world_rect()
+	draw_rect(view_rect.grow(CELL_PX), COLOR_BACKGROUND)
+	draw_texture_rect(map_texture, Rect2(Vector2.ZERO, _map_size_px()), false)
+	if camera.zoom.x >= CHUNK_GRID_ZOOM:
+		_draw_chunk_grid(view_rect)
+
+
+## Границы участков — только те, что попадают в кадр.
+func _draw_chunk_grid(view_rect: Rect2) -> void:
+	var m = world.map
+	var step: float = m.chunk_size * CELL_PX
+	var size := _map_size_px()
+	var line_w := 1.0 / camera.zoom.x   # одна линия в пиксель экрана при любом масштабе
+	var x0 := maxi(1, int(ceil(view_rect.position.x / step)))
+	var x1 := mini(m.chunks_x - 1, int(floor(view_rect.end.x / step)))
+	for cx in range(x0, x1 + 1):
+		draw_line(Vector2(cx * step, 0), Vector2(cx * step, size.y), COLOR_CHUNK_GRID, line_w)
+	var y0 := maxi(1, int(ceil(view_rect.position.y / step)))
+	var y1 := mini(m.chunks_y - 1, int(floor(view_rect.end.y / step)))
+	for cy in range(y0, y1 + 1):
+		draw_line(Vector2(0, cy * step), Vector2(size.x, cy * step), COLOR_CHUNK_GRID, line_w)
+
+
+## Картинка карты: одна точка на клетку, цвет по высоте со светотенью (свет с северо-запада).
+func _render_map_image() -> Image:
+	var m = world.map
+	var sea: float = world.params.sea_level
+	var data := PackedByteArray()
+	data.resize(m.width * m.height * 3)
+	for y in m.height:
+		for x in m.width:
+			var i: int = y * m.width + x
+			var h: float = m.heights[i]
+			var c: Color
+			if h < sea:
+				c = _band_color(SEA_COLORS, h - sea)
+			else:
+				c = _band_color(LAND_COLORS, h - sea)
+				var nw: float = m.heights[maxi(y - 1, 0) * m.width + maxi(x - 1, 0)]
+				var shade := clampf(1.0 + (h - nw) * HILLSHADE * 10.0, HILLSHADE_MIN, HILLSHADE_MAX)
+				c = Color(c.r * shade, c.g * shade, c.b * shade)
+			data[i * 3] = clampi(int(c.r * 255.0), 0, 255)
+			data[i * 3 + 1] = clampi(int(c.g * 255.0), 0, 255)
+			data[i * 3 + 2] = clampi(int(c.b * 255.0), 0, 255)
+	return Image.create_from_data(m.width, m.height, false, Image.FORMAT_RGB8, data)
+
+
+static func _band_color(bands: Array, h: float) -> Color:
+	for b in bands:
+		if h < b[0]:
+			return b[1]
+	return bands[-1][1]
+
+
+## Клетка берега (суша рядом с морем), ближайшая к центру карты — для приближенного кадра.
+func _coast_near_center() -> Vector2i:
+	var m = world.map
+	var mid := Vector2i(m.width / 2, m.height / 2)
+	var best := mid
+	var best_d := INF
+	for y in range(1, m.height - 1):
+		for x in range(1, m.width - 1):
+			if m.is_sea(x, y):
+				continue
+			if not (m.is_sea(x + 1, y) or m.is_sea(x - 1, y) or m.is_sea(x, y + 1) or m.is_sea(x, y - 1)):
+				continue
+			var d := Vector2(x - mid.x, y - mid.y).length_squared()
+			if d < best_d:
+				best_d = d
+				best = Vector2i(x, y)
+	return best

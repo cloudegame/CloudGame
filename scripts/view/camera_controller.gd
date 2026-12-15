@@ -9,6 +9,9 @@ const ZOOM_STEP := 1.15          # во сколько раз меняется �
 const PAN_SPEED := 600.0         # пикселей экрана в секунду при движении стрелками
 const FOLLOW_SHARPNESS := 5.0    # чем больше, тем быстрее камера догоняет тело
 
+## Пределы масштаба (по умолчанию — для деревни; карта мира задаёт свои).
+var zoom_min := ZOOM_MIN
+var zoom_max := ZOOM_MAX
 ## Границы мира: центр камеры не уходит за них.
 var world_rect := Rect2(0, 0, 1280, 720)
 ## Цель, за которой камера плавно следует (позиция тела игрока). null — не следовать.
@@ -42,7 +45,7 @@ static func zoom_about(screen_pos: Vector2, cam_pos: Vector2, old_zoom: float, n
 ## Изменить масштаб в factor раз относительно точки экрана.
 func zoom_at(screen_pos: Vector2, factor: float) -> void:
 	var old_zoom := zoom.x
-	var new_zoom := clampf(old_zoom * factor, ZOOM_MIN, ZOOM_MAX)
+	var new_zoom := clampf(old_zoom * factor, zoom_min, zoom_max)
 	if is_equal_approx(old_zoom, new_zoom):
 		return
 	position = zoom_about(screen_pos, position, old_zoom, new_zoom, get_viewport_rect().size)

@@ -8,6 +8,15 @@ const Villager = preload("res://scripts/sim/villager.gd")
 const SimClock = preload("res://scripts/sim/sim_clock.gd")
 const Market = preload("res://scripts/sim/market.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
+const GameWorld = preload("res://scripts/sim/game_world.gd")
+const WorldParams = preload("res://scripts/sim/world_params.gd")
+const WorldMap = preload("res://scripts/sim/world_map.gd")
+const Calendar = preload("res://scripts/sim/calendar.gd")
+const Scheduler = preload("res://scripts/sim/scheduler.gd")
+const TimeControl = preload("res://scripts/sim/time_control.gd")
+
+# Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
+const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
 
 var _checks := 0
 var _failures := 0
@@ -25,6 +34,16 @@ func _initialize() -> void:
 		"test_village_survives_30_days",
 		"test_camera_screen_to_world",
 		"test_camera_zoom_keeps_point_under_cursor",
+		"test_world_params_roundtrip",
+		"test_world_map_chunks",
+		"test_world_map_deterministic",
+		"test_world_map_seed_changes_map",
+		"test_world_map_has_land_and_sea",
+		"test_calendar_month_and_year",
+		"test_scheduler_periods",
+		"test_scheduler_one_year",
+		"test_time_control_speeds",
+		"test_game_world_steps_days",
 	]
 	for t in tests:
 		_current = t
@@ -171,3 +190,134 @@ func test_camera_zoom_keeps_point_under_cursor() -> void:
 		var new_cam := CameraController.zoom_about(cursor, cam, 1.0, z, view)
 		var after := CameraController.screen_to_world_at(cursor, new_cam, z, view)
 		_check(after.is_equal_approx(before), "точка под курсором остаётся на месте при масштабе %.1f" % z)
+
+
+# ---------- Мир версии 0.1: карта, календарь, планировщик, скорости ----------
+
+func test_world_params_roundtrip() -> void:
+	var p = WorldParams.from_dict({"seed": 9, "width": 100, "continents": 3})
+	_check(p.seed_value == 9 and p.width == 100 and p.continents == 3, "параметры берутся из словаря")
+	_check(p.height == WorldParams.DEFAULT_HEIGHT, "отсутствующий параметр берётся по умолчанию")
+	var q = WorldParams.from_dict(p.to_dict())
+	_check(q.to_dict() == p.to_dict(), "параметры → словарь → параметры без потерь")
+
+
+func test_world_map_chunks() -> void:
+	var m = WorldMap.new(100, 70, 32)
+	_check(m.chunks_x == 4 and m.chunks_y == 3, "неполные участки у края тоже считаются: %dx%d" % [m.chunks_x, m.chunks_y])
+	_check(m.heights.size() == 7000 and m.water.size() == 7000 and m.biome.size() == 7000, "плоские массивы на все клетки")
+	_check(m.chunk_of(0, 0) == Vector2i(0, 0) and m.chunk_of(99, 69) == Vector2i(3, 2), "клетка → участок")
+	_check(m.chunk_rect(3, 2) == Rect2i(96, 64, 4, 6), "последний участок обрезан по краю мира")
+	var total := 0
+	for cy in m.chunks_y:
+		for cx in m.chunks_x:
+			total += m.chunk_rect(cx, cy).get_area()
+	_check(total == m.cell_count(), "участки покрывают все клетки без пропусков и наложений")
+	m.set_height(5, 7, 0.5)
+	_check(is_equal_approx(m.get_height(5, 7), 0.5) and is_equal_approx(m.heights[m.index(5, 7)], 0.5), "запись и чтение высоты клетки")
+
+
+func test_world_map_deterministic() -> void:
+	var a = GameWorld.new(SMALL_WORLD)
+	var b = GameWorld.new(SMALL_WORLD)
+	_check(a.map.heights == b.map.heights, "одинаковый seed → одинаковые высоты")
+	_check(a.map.temperature == b.map.temperature and a.map.moisture == b.map.moisture, "одинаковый seed → одинаковый климат")
+	_check(a.map.water == b.map.water and a.map.biome == b.map.biome, "одинаковый seed → одинаковая вода и биомы")
+	_check(a.rng.state == b.rng.state, "одинаковый seed → одинаковое состояние rng после генерации")
+
+
+func test_world_map_seed_changes_map() -> void:
+	var d := SMALL_WORLD.duplicate()
+	d["seed"] = 78
+	var a = GameWorld.new(SMALL_WORLD)
+	var b = GameWorld.new(d)
+	_check(a.map.heights != b.map.heights, "разный seed → разные карты")
+
+
+func test_world_map_has_land_and_sea() -> void:
+	var started := Time.get_ticks_msec()
+	var w = GameWorld.new({"seed": 1})
+	var ms := Time.get_ticks_msec() - started
+	print("  мир стандартного размера %dx%d создан за %d мс" % [w.map.width, w.map.height, ms])
+	var land: float = w.map.land_fraction()
+	_check(land > 0.1 and land < 0.9, "на карте есть и суша, и море: суши %.0f%%" % (land * 100.0))
+	_check(w.map.is_sea(0, 0) and w.map.is_sea(w.map.width - 1, w.map.height - 1), "края карты — море")
+
+
+func test_calendar_month_and_year() -> void:
+	var c = Calendar.new()
+	_check(c.day() == 1 and c.month() == 1 and c.year() == 1, "мир начинается 1 января 1 года")
+	for i in Calendar.DAYS_PER_MONTH - 1:
+		c.advance_day()
+	_check(c.day() == Calendar.DAYS_PER_MONTH and c.month() == 1, "последний день первого месяца")
+	c.advance_day()
+	_check(c.day() == 1 and c.month() == 2 and c.is_month_start(), "после последнего дня месяца — 1 число следующего")
+	c.total_days = Calendar.DAYS_PER_YEAR - 1
+	_check(c.month() == 12 and c.day() == Calendar.DAYS_PER_MONTH and c.year() == 1, "последний день года — 30 декабря")
+	c.advance_day()
+	_check(c.day() == 1 and c.month() == 1 and c.year() == 2 and c.is_year_start(), "после последнего дня года — новый год")
+	_check(c.date_string() == "1 января, год 2", "дата строкой: %s" % c.date_string())
+
+
+func test_scheduler_periods() -> void:
+	var s = Scheduler.new()
+	var calls := []
+	s.subscribe(Scheduler.Period.DAILY, func(_cal): calls.append("d"))
+	s.subscribe(Scheduler.Period.MONTHLY, func(_cal): calls.append("m"))
+	s.subscribe(Scheduler.Period.YEARLY, func(_cal): calls.append("y"))
+	s.calendar.total_days = Calendar.DAYS_PER_YEAR - 1
+	s.step_day()
+	_check(calls == ["d", "m", "y"], "в новый год порядок: ежедневные, ежемесячные, ежегодные: %s" % str(calls))
+	var got_calendar := [null]
+	s.subscribe(Scheduler.Period.DAILY, func(cal): got_calendar[0] = cal)
+	s.step_day()
+	_check(got_calendar[0] == s.calendar, "подписчик получает календарь")
+
+
+func test_scheduler_one_year() -> void:
+	var s = Scheduler.new()
+	var counts := {"d": 0, "m": 0, "y": 0}
+	s.subscribe(Scheduler.Period.DAILY, func(_cal): counts["d"] += 1)
+	s.subscribe(Scheduler.Period.MONTHLY, func(_cal): counts["m"] += 1)
+	s.subscribe(Scheduler.Period.YEARLY, func(_cal): counts["y"] += 1)
+	for i in Calendar.DAYS_PER_YEAR:
+		s.step_day()
+	_check(counts["d"] == Calendar.DAYS_PER_YEAR, "ежедневный шаг %d раз за год, было %d" % [Calendar.DAYS_PER_YEAR, counts["d"]])
+	_check(counts["m"] == 12, "ежемесячный шаг 12 раз за год, было %d" % counts["m"])
+	_check(counts["y"] == 1, "ежегодный шаг 1 раз за год, было %d" % counts["y"])
+	var cb := func(_cal): counts["d"] += 100
+	s.subscribe(Scheduler.Period.DAILY, cb)
+	s.unsubscribe(Scheduler.Period.DAILY, cb)
+	_check(s.subscriber_count(Scheduler.Period.DAILY) == 1, "отписка убирает систему")
+
+
+func test_time_control_speeds() -> void:
+	var t = TimeControl.new()
+	var days := 0
+	for i in 60:  # одна секунда кадрами по 1/60
+		days += t.advance(1.0 / 60.0)
+	_check(days == 1, "1x: одна секунда = один игровой день, было %d" % days)
+	t.set_speed_index(1)
+	_check(t.speed() == 2 and t.advance(1.0) == 2, "2x: секунда = 2 дня")
+	t.set_speed_index(2)
+	_check(t.speed() == 5 and t.advance(1.0) == 5, "5x: секунда = 5 дней")
+	t.set_speed_index(0)
+	var year := 0
+	for i in 360 * 60:  # 6 минут кадрами по 1/60 секунды
+		year += t.advance(1.0 / 60.0)
+	_check(year == Calendar.DAYS_PER_YEAR, "1x: год за 6 минут, дней %d" % year)
+	t.toggle_pause()
+	_check(t.advance(10.0) == 0, "на паузе дни не идут")
+	t.toggle_pause()
+	t.set_speed_index(99)
+	_check(t.speed() == 5, "скорость не выходит за пределы списка")
+	_check(t.advance(100.0) == TimeControl.MAX_DAYS_PER_CALL, "долгий кадр не вызывает лавину шагов")
+
+
+func test_game_world_steps_days() -> void:
+	var w = GameWorld.new(SMALL_WORLD)
+	var months := [0]
+	w.scheduler.subscribe(Scheduler.Period.MONTHLY, func(_cal): months[0] += 1)
+	w.step_days(Calendar.DAYS_PER_YEAR * 2)
+	_check(w.calendar.year() == 3 and w.calendar.month() == 1 and w.calendar.day() == 1, "через два года — 1 января 3 года")
+	_check(months[0] == 24, "за два года 24 ежемесячных шага, было %d" % months[0])
