@@ -10,6 +10,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   screenshots:
     runs-on: ubuntu-latest
@@ -52,3 +55,34 @@ jobs:
           name: screenshots
           path: shots/
           if-no-files-found: warn
+
+      # Копия в ветку «screenshots»: pr-<номер>/ для pull request'ов, main/ для основной ветки.
+      # Агенты достают картинку так: git fetch --depth 1 origin screenshots && git show FETCH_HEAD:pr-6/day.png > day.png
+      - name: Publish to screenshots branch
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          DEST: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+          TOKEN: ${{ github.token }}
+        run: |
+          ls shots/*.png >/dev/null 2>&1 || { echo "Нет скриншотов"; exit 0; }
+          mkdir /tmp/pub && cd /tmp/pub
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          publish() {
+            if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
+              git checkout -q -B screenshots FETCH_HEAD
+            else
+              git checkout -q --orphan screenshots
+              git rm -rq --cached . 2>/dev/null || true
+            fi
+            rm -rf "$DEST" && mkdir -p "$DEST"
+            cp "$GITHUB_WORKSPACE"/shots/*.png "$DEST"/
+            echo "${GITHUB_SHA}" > "$DEST/commit.txt"
+            git add -A
+            git commit -q -m "Скриншоты ${DEST} (${GITHUB_SHA::7})" || return 0
+            git push -q origin screenshots
+          }
+          for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
+          echo "Не удалось опубликовать скриншоты" && exit 1
