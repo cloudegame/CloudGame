@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="36" viewBox="0 0 40 36">
+  <!-- Высокий пучок луговой травы с парой метёлок. Основание — (20, 32). -->
+  <ellipse cx="23" cy="32" rx="11" ry="3" fill="#1d2840" opacity="0.25"/>
+  <path d="M14 32 Q12 20 6 12 M18 32 Q17 16 14 4 M21 32 Q22 18 25 6 M24 32 Q27 22 34 14 M17 32 Q13 26 9 24 M26 32 Q30 28 36 27" fill="none" stroke="#38542a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M14 32 Q12 20 6 12 M18 32 Q17 16 14 4 M21 32 Q22 18 25 6 M24 32 Q27 22 34 14 M17 32 Q13 26 9 24" fill="none" stroke="#7da34e" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M14 4 l-1 -2 M14 4 l1.5 -1.6 M13.6 7 l-1.6 -1.2 M14.4 7 l1.6 -1 M25 6 l-0.8 -2 M25 6 l1.6 -1.3" stroke="#c9b770" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M15 26 Q16 18 15 12" fill="none" stroke="#a9c472" stroke-width="1" stroke-linecap="round" opacity="0.8"/>
+</svg>

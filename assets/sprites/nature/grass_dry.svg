@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="34" viewBox="0 0 40 34">
+  <!-- Пучок степного ковыля: тонкие сухие стебли с серебристыми перьями. Основание — (20, 30). -->
+  <ellipse cx="23" cy="30" rx="10" ry="2.6" fill="#1d2840" opacity="0.22"/>
+  <path d="M16 30 Q12 18 4 10 M19 30 Q18 14 16 3 M22 30 Q25 16 32 8 M24 30 Q30 24 37 22 M18 30 Q14 26 8 26" fill="none" stroke="#7d6a34" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M16 30 Q12 18 4 10 M19 30 Q18 14 16 3 M22 30 Q25 16 32 8 M24 30 Q30 24 37 22 M18 30 Q14 26 8 26" fill="none" stroke="#d6c07a" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M4 10 Q2 6 3 3 M16 3 Q15 1 17 0 M32 8 Q35 5 38 5" fill="none" stroke="#efe6c6" stroke-width="1.6" stroke-linecap="round" opacity="0.9"/>
+</svg>

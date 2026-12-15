@@ -4,6 +4,7 @@ extends Node2D
 const World = preload("res://scripts/sim/world.gd")
 const Villager = preload("res://scripts/sim/villager.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
+const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 
 const BASE_TICKS_PER_SECOND := 3.0   # на скорости x1 игровые сутки длятся ~48 секунд
 const SPEEDS := [1.0, 3.0, 10.0]
@@ -68,6 +69,13 @@ var anim_time := 0.0
 
 
 func _ready() -> void:
+	# Лаборатория природы художника: godot --path . -- --art-lab
+	if "--art-lab" in OS.get_cmdline_user_args():
+		set_process(false)
+		set_process_unhandled_input(false)
+		visible = false
+		get_tree().change_scene_to_file.call_deferred(ART_LAB_SCENE)
+		return
 	# Аргументы для режима скриншотов (см. CLAUDE.md):
 	# godot --path . -- --screenshot=res://shots/day.png --ticks=300 --seed=1 --possess
 	var shot_path := ""

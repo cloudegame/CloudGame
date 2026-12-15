@@ -1,0 +1,450 @@
+extends Node2D
+## Лаборатория природы: витрина материалов и анимаций природы для близкого масштаба.
+## Только отображение, ядро симуляции не используется.
+##
+## Запуск:  godot --path . -- --art-lab
+## Скриншот: godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y] [--wait=1.5]
+## Виды (--view): overview — всё сразу, biomes — текстуры биомов, water — море, река, озеро,
+## flora — деревья и трава на ветру, combo — всё вместе как кусочек живого мира.
+##
+## Масштаб тот же, что в игре: спрайты SVG рисуются втрое крупнее и уменьшаются (SPRITE_SCALE).
+
+const CameraController = preload("res://scripts/view/camera_controller.gd")
+
+const SHADER_GROUND := preload("res://assets/shaders/ground.gdshader")
+const SHADER_SEA := preload("res://assets/shaders/sea.gdshader")
+const SHADER_RIVER := preload("res://assets/shaders/river.gdshader")
+const SHADER_LAKE := preload("res://assets/shaders/lake.gdshader")
+const SHADER_WIND := preload("res://assets/shaders/wind_sway.gdshader")
+
+const TEX_FIR := preload("res://assets/sprites/nature/tree_fir.svg")
+const TEX_PINE := preload("res://assets/sprites/nature/tree_pine.svg")
+const TEX_BIRCH := preload("res://assets/sprites/nature/tree_birch.svg")
+const TEX_OAK := preload("res://assets/sprites/nature/tree_oak.svg")
+const TEX_BUSH := preload("res://assets/sprites/nature/bush.svg")
+const TEX_GRASS := preload("res://assets/sprites/nature/grass_tall.svg")
+const TEX_GRASS_SMALL := preload("res://assets/sprites/nature/grass_tuft.svg")
+const TEX_GRASS_DRY := preload("res://assets/sprites/nature/grass_dry.svg")
+const TEX_REEDS := preload("res://assets/sprites/nature/reeds.svg")
+const TEX_ROCK := preload("res://assets/sprites/nature/rock.svg")
+
+const SPRITE_SCALE := 1.0 / 3.0
+const SECTION := Vector2(640, 360)          # размер одного раздела лаборатории, пиксели мира
+const LAB_SIZE := SECTION * 2.0
+const CELL_PX := 64.0                       # клетка карты биомов в лаборатории
+const DECOR_SEED := 20261216
+
+# Номера биомов — как в assets/shaders/ground.gdshader.
+enum Biome { GRASS, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH }
+const BIOME_NAMES := ["Трава", "Лесная подстилка", "Степь", "Песок пустыни", "Снег",
+	"Тундра", "Болото", "Камень гор", "Пляж"]
+
+# Точка основания (в пикселях SVG) и сила ветра для каждого спрайта.
+const ANCHORS := {
+	"fir": Vector2(48, 108), "pine": Vector2(48, 108), "birch": Vector2(48, 108),
+	"oak": Vector2(60, 112), "bush": Vector2(36, 48), "grass": Vector2(20, 32),
+	"grass_small": Vector2(12, 17), "grass_dry": Vector2(20, 30), "reeds": Vector2(20, 52),
+	"rock": Vector2(24, 30),
+}
+
+# Разделы лаборатории: левый верхний угол и вид камеры.
+const VIEWS := {
+	"overview": [Vector2(640, 360), 1.0],
+	"biomes": [Vector2(320, 180), 2.0],
+	"water": [Vector2(960, 180), 2.0],
+	"flora": [Vector2(320, 540), 2.0],
+	"combo": [Vector2(960, 540), 2.0],
+}
+
+# Карта биомов раздела «Биомы»: 10×6 клеток, соседи подобраны так, чтобы были видны переходы.
+const MAP_BIOMES := [
+	[4, 4, 4, 7, 7, 5, 5, 5, 1, 1],
+	[4, 4, 7, 7, 7, 5, 5, 1, 1, 1],
+	[5, 5, 7, 7, 0, 0, 1, 1, 1, 6],
+	[2, 2, 0, 0, 0, 0, 0, 6, 6, 6],
+	[2, 2, 2, 3, 3, 0, 8, 8, 6, 6],
+	[2, 3, 3, 3, 3, 8, 8, 8, 8, 6],
+]
+# Подписи биомов: клетка, где стоит подпись.
+const BIOME_LABELS := [
+	[Biome.SNOW, Vector2(0.9, 0.7)], [Biome.MOUNTAIN, Vector2(3.4, 1.0)], [Biome.TUNDRA, Vector2(5.9, 0.6)],
+	[Biome.FOREST, Vector2(8.2, 1.4)], [Biome.GRASS, Vector2(4.6, 3.0)], [Biome.SWAMP, Vector2(8.6, 3.4)],
+	[Biome.STEPPE, Vector2(0.9, 3.8)], [Biome.DESERT, Vector2(3.0, 5.0)], [Biome.BEACH, Vector2(6.6, 4.9)],
+]
+# Раздел «Вода»: трава, у моря пляж (песок продолжается под водой).
+const MAP_WATER := [
+	[0, 0, 0, 0, 0, 8, 8, 8, 8, 8],
+	[0, 0, 0, 0, 0, 8, 8, 8, 8, 8],
+	[0, 0, 0, 0, 0, 0, 8, 8, 8, 8],
+	[0, 0, 0, 0, 0, 0, 8, 8, 8, 8],
+	[0, 0, 0, 0, 0, 8, 8, 8, 8, 8],
+	[0, 0, 0, 0, 8, 8, 8, 8, 8, 8],
+]
+# Раздел «Флора»: трава, лес, степь.
+const MAP_FLORA := [
+	[0, 0, 0, 0, 1, 1, 1, 2, 2, 2],
+	[0, 0, 0, 0, 1, 1, 1, 2, 2, 2],
+	[0, 0, 0, 1, 1, 1, 1, 2, 2, 2],
+	[0, 0, 0, 0, 1, 1, 2, 2, 2, 2],
+	[0, 0, 0, 0, 0, 1, 2, 2, 2, 2],
+	[0, 0, 0, 0, 0, 0, 2, 2, 2, 2],
+]
+# Раздел «Всё вместе»: горы со снегом, тундра, лес, луг, болото.
+const MAP_COMBO := [
+	[1, 1, 1, 0, 5, 5, 7, 7, 4, 4],
+	[1, 1, 1, 0, 0, 5, 7, 7, 7, 4],
+	[1, 1, 0, 0, 0, 0, 5, 7, 7, 7],
+	[6, 1, 0, 0, 0, 0, 0, 5, 7, 7],
+	[6, 6, 0, 0, 0, 0, 0, 2, 2, 5],
+	[6, 6, 6, 0, 0, 0, 2, 2, 2, 2],
+]
+
+var camera: Camera2D
+var view_title: Label
+var rng := RandomNumberGenerator.new()
+var wind_material: ShaderMaterial
+
+
+func _ready() -> void:
+	var shot_path := ""
+	var view := "overview"
+	var zoom_override := 0.0
+	var center_override: Variant = null
+	var wait := 1.5
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--screenshot="):
+			shot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--view="):
+			view = arg.get_slice("=", 1)
+		elif arg.begins_with("--zoom="):
+			zoom_override = arg.get_slice("=", 1).to_float()
+		elif arg.begins_with("--center="):
+			var xy := arg.get_slice("=", 1).split(",")
+			center_override = Vector2(xy[0].to_float(), xy[1].to_float())
+		elif arg.begins_with("--wait="):
+			wait = arg.get_slice("=", 1).to_float()
+
+	rng.seed = DECOR_SEED
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	wind_material = ShaderMaterial.new()
+	wind_material.shader = SHADER_WIND
+
+	_build_biomes(Vector2.ZERO)
+	_build_water(Vector2(SECTION.x, 0))
+	_build_flora(Vector2(0, SECTION.y))
+	_build_combo(SECTION)
+
+	camera = CameraController.new()
+	camera.world_rect = Rect2(Vector2.ZERO, LAB_SIZE)
+	add_child(camera)
+	camera.make_current()
+	_set_view(view if VIEWS.has(view) else "overview")
+	if zoom_override > 0.0:
+		camera.zoom = Vector2(zoom_override, zoom_override)
+	if center_override != null:
+		camera.position = center_override
+
+	var hud := CanvasLayer.new()
+	add_child(hud)
+	view_title = _make_label("", 18)
+	view_title.position = Vector2(10, 690)
+	hud.add_child(view_title)
+	_update_title()
+
+	if shot_path != "":
+		_take_screenshot(shot_path, wait)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Клавиши 1–5 переключают разделы.
+	if event is InputEventKey and event.pressed and not event.echo:
+		var keys := VIEWS.keys()
+		var idx: int = event.keycode - KEY_1
+		if idx >= 0 and idx < keys.size():
+			_set_view(keys[idx])
+			_update_title()
+
+
+func _set_view(view: String) -> void:
+	camera.position = VIEWS[view][0]
+	camera.zoom = Vector2.ONE * VIEWS[view][1]
+
+
+func _update_title() -> void:
+	view_title.text = "Лаборатория природы   1–5 — разделы, колесо — масштаб, ПКМ — двигать"
+
+
+func _take_screenshot(path: String, wait: float) -> void:
+	# Ждём немного, чтобы волны и ветер успели сдвинуться с начального положения.
+	await get_tree().create_timer(wait).timeout
+	await RenderingServer.frame_post_draw
+	var abs_path := ProjectSettings.globalize_path(path)
+	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
+	var err := get_viewport().get_texture().get_image().save_png(abs_path)
+	print("Скриншот: %s (%s)" % [abs_path, error_string(err)])
+	get_tree().quit()
+
+
+# ---------- Разделы ----------
+
+func _build_biomes(origin: Vector2) -> void:
+	_ground(origin, MAP_BIOMES)
+	for item in BIOME_LABELS:
+		var cell: Vector2 = item[1]
+		_world_label(BIOME_NAMES[item[0]], origin + cell * CELL_PX, 12)
+	_section_title("Биомы: бесшовные текстуры и плавные переходы", origin)
+
+
+func _build_water(origin: Vector2) -> void:
+	_ground(origin, MAP_WATER)
+	var decor := _decor_layer()
+	# Озеро с камышом и кувшинками.
+	var lake_rect := Rect2(origin + Vector2(30, 200), Vector2(170, 110))
+	var lake := ColorRect.new()
+	lake.position = lake_rect.position
+	lake.size = lake_rect.size
+	lake.material = _shader_material(SHADER_LAKE)
+	add_child(lake)
+	for i in 22:
+		var a := rng.randf() * TAU
+		if a > PI * 1.15 and a < PI * 1.85 and rng.randf() < 0.6:
+			continue   # с верхней стороны камыш реже, чтобы гладь была видна
+		var r := lake_rect.size * 0.5 * rng.randf_range(0.88, 1.02)
+		_put(decor, "reeds", lake_rect.get_center() + Vector2(cos(a) * r.x, sin(a) * r.y), rng.randf_range(0.8, 1.1))
+	# Река: от верхнего края раздела, петляя, к морю.
+	var river := Line2D.new()
+	river.points = PackedVector2Array([
+		origin + Vector2(120, -10), origin + Vector2(135, 40), origin + Vector2(190, 80),
+		origin + Vector2(245, 95), origin + Vector2(285, 140), origin + Vector2(300, 190),
+		origin + Vector2(345, 225), origin + Vector2(375, 230),
+	])
+	river.width = 16.0
+	river.joint_mode = Line2D.LINE_JOINT_ROUND
+	river.texture_mode = Line2D.LINE_TEXTURE_TILE
+	river.texture = _white_texture()
+	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width, "length_uv": _line_length(river) / river.width})
+	add_child(river)
+	# Море с картой глубины: береговая линия изгибается.
+	var sea := TextureRect.new()
+	sea.position = origin + Vector2(300, 0)
+	sea.size = Vector2(SECTION.x - 300, SECTION.y)
+	sea.texture = _sea_depth_texture(sea.size, 100.0)
+	sea.stretch_mode = TextureRect.STRETCH_SCALE
+	sea.material = _shader_material(SHADER_SEA, {"depth_map": sea.texture})
+	add_child(sea)
+	# Немного зелени по берегам.
+	for p in [Vector2(40, 40), Vector2(70, 120), Vector2(230, 30), Vector2(215, 175), Vector2(250, 300), Vector2(12, 150)]:
+		_put(decor, ["birch", "oak", "bush"][rng.randi() % 3], origin + p)
+	for i in 40:
+		var p := origin + Vector2(rng.randf_range(10, 330), rng.randf_range(10, 350))
+		if not lake_rect.grow(14).has_point(p):
+			_put(decor, "grass" if rng.randf() < 0.5 else "grass_small", p)
+	_world_label("Озеро", lake_rect.get_center() + Vector2(0, -4), 11)
+	_world_label("Река", origin + Vector2(262, 120), 11)
+	_world_label("Море", origin + Vector2(560, 180), 12)
+	_section_title("Вода: море, река, озеро", origin)
+
+
+func _build_flora(origin: Vector2) -> void:
+	_ground(origin, MAP_FLORA)
+	var decor := _decor_layer()
+	# Ряд образцов с подписями.
+	var samples := [
+		["birch", "Берёза", Vector2(40, 120)], ["oak", "Дуб", Vector2(110, 120)],
+		["bush", "Куст", Vector2(175, 120)], ["fir", "Пихта", Vector2(300, 120)],
+		["pine", "Ель", Vector2(370, 120)], ["grass_dry", "Ковыль", Vector2(480, 120)],
+		["rock", "Валун", Vector2(560, 120)],
+	]
+	for s in samples:
+		_put(decor, s[0], origin + s[2], 1.5)
+		_world_label(s[1], origin + s[2] + Vector2(0, 12), 10)
+	_put(decor, "grass", origin + Vector2(208, 120), 1.5)
+	_world_label("Трава", origin + Vector2(208, 132), 10)
+	_put(decor, "reeds", origin + Vector2(248, 120), 1.5)
+	_world_label("Камыш", origin + Vector2(250, 132), 10)
+	# Ниже — «живой» участок: роща, опушка и степь; порыв ветра проходит по всем по очереди.
+	for i in 70:
+		var p := origin + Vector2(rng.randf_range(8, 632), rng.randf_range(160, 352))
+		var b := _biome_at(MAP_FLORA, p - origin)
+		match b:
+			Biome.FOREST:
+				_put(decor, ["fir", "pine", "pine", "bush"][rng.randi() % 4], p)
+				for j in 2:
+					_put(decor, ["fir", "pine"][rng.randi() % 2], p + Vector2(rng.randf_range(-22, 22), rng.randf_range(-16, 16)))
+			Biome.GRASS:
+				_put(decor, ["birch", "oak", "bush", "grass", "grass"][rng.randi() % 5], p)
+			_:
+				_put(decor, "grass_dry", p)
+	for i in 90:
+		var p := origin + Vector2(rng.randf_range(8, 632), rng.randf_range(150, 355))
+		var b := _biome_at(MAP_FLORA, p - origin)
+		_put(decor, "grass_dry" if b == Biome.STEPPE else ("grass_small" if rng.randf() < 0.5 else "grass"), p)
+	_section_title("Деревья, кусты и трава на ветру", origin)
+
+
+func _build_combo(origin: Vector2) -> void:
+	_ground(origin, MAP_COMBO)
+	var decor := _decor_layer()
+	# Горный ручей в озеро.
+	var lake_rect := Rect2(origin + Vector2(250, 150), Vector2(120, 80))
+	var river := Line2D.new()
+	river.points = PackedVector2Array([
+		origin + Vector2(520, 60), origin + Vector2(470, 85), origin + Vector2(440, 130),
+		origin + Vector2(390, 150), origin + Vector2(345, 180),
+	])
+	river.width = 10.0
+	river.joint_mode = Line2D.LINE_JOINT_ROUND
+	river.texture_mode = Line2D.LINE_TEXTURE_TILE
+	river.texture = _white_texture()
+	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width, "flow_speed": 0.6,
+		"length_uv": _line_length(river) / river.width})
+	add_child(river)
+	var lake := ColorRect.new()
+	lake.position = lake_rect.position
+	lake.size = lake_rect.size
+	lake.material = _shader_material(SHADER_LAKE, {"lily_amount": 0.3})
+	add_child(lake)
+	for i in 260:
+		var p := origin + Vector2(rng.randf_range(6, 634), rng.randf_range(6, 356))
+		if lake_rect.grow(10).has_point(p):
+			continue
+		match _biome_at(MAP_COMBO, p - origin):
+			Biome.FOREST:
+				_put(decor, ["fir", "pine", "pine", "fir", "bush"][rng.randi() % 5], p)
+			Biome.GRASS:
+				if rng.randf() < 0.25:
+					_put(decor, ["birch", "oak", "bush"][rng.randi() % 3], p)
+				else:
+					_put(decor, "grass" if rng.randf() < 0.5 else "grass_small", p)
+			Biome.STEPPE:
+				_put(decor, "grass_dry", p)
+			Biome.SWAMP:
+				if rng.randf() < 0.6:
+					_put(decor, "reeds", p)
+			Biome.TUNDRA:
+				if rng.randf() < 0.3:
+					_put(decor, "rock", p, rng.randf_range(0.6, 0.9))
+				elif rng.randf() < 0.4:
+					_put(decor, "grass_dry", p, 0.7)
+			Biome.MOUNTAIN:
+				if rng.randf() < 0.35:
+					_put(decor, "rock", p, rng.randf_range(0.7, 1.2))
+	_section_title("Всё вместе", origin)
+
+
+# ---------- Строительные блоки ----------
+
+## Земля раздела: прямоугольник с шейдером биомов и картой клеток.
+func _ground(origin: Vector2, map: Array) -> void:
+	var h := map.size()
+	var w: int = map[0].size()
+	var img := Image.create(w, h, false, Image.FORMAT_R8)
+	for y in h:
+		for x in w:
+			img.set_pixel(x, y, Color(map[y][x] / 255.0, 0, 0))
+	var rect := ColorRect.new()
+	rect.position = origin
+	rect.size = SECTION
+	rect.material = _shader_material(SHADER_GROUND, {
+		"biome_map": ImageTexture.create_from_image(img),
+		"map_cells": Vector2(w, h),
+		"cell_px": CELL_PX,
+	})
+	add_child(rect)
+
+
+## Слой спрайтов с сортировкой по высоте (дальние рисуются раньше ближних).
+func _decor_layer() -> Node2D:
+	var layer := Node2D.new()
+	layer.y_sort_enabled = true
+	add_child(layer)
+	return layer
+
+
+func _put(layer: Node2D, kind: String, pos: Vector2, k := 1.0) -> void:
+	var tex: Texture2D = {
+		"fir": TEX_FIR, "pine": TEX_PINE, "birch": TEX_BIRCH, "oak": TEX_OAK, "bush": TEX_BUSH,
+		"grass": TEX_GRASS, "grass_small": TEX_GRASS_SMALL, "grass_dry": TEX_GRASS_DRY,
+		"reeds": TEX_REEDS, "rock": TEX_ROCK,
+	}[kind]
+	var s := Sprite2D.new()
+	s.texture = tex
+	s.centered = false
+	s.offset = -ANCHORS[kind]
+	s.position = pos
+	var size_k := k * rng.randf_range(0.9, 1.1)
+	s.scale = Vector2(SPRITE_SCALE * size_k * (-1.0 if rng.randf() < 0.5 and kind != "rock" else 1.0), SPRITE_SCALE * size_k)
+	if kind != "rock":
+		s.material = wind_material
+	layer.add_child(s)
+
+
+func _shader_material(shader: Shader, params := {}) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	for key in params:
+		m.set_shader_parameter(key, params[key])
+	return m
+
+
+func _biome_at(map: Array, local: Vector2) -> int:
+	var cx := clampi(int(local.x / CELL_PX), 0, map[0].size() - 1)
+	var cy := clampi(int(local.y / CELL_PX), 0, map.size() - 1)
+	return map[cy][cx]
+
+
+## Карта глубины моря: 0 у берега, 1 вдали. Берег слева, линия берега изгибается.
+func _sea_depth_texture(size: Vector2, shelf_px: float) -> ImageTexture:
+	var w := int(size.x / 4.0)
+	var h := int(size.y / 4.0)
+	var img := Image.create(w, h, false, Image.FORMAT_RF)
+	for y in h:
+		var py := y * 4.0
+		var coast := 90.0 + 28.0 * sin(py / 55.0) + 14.0 * sin(py / 23.0 + 1.3)
+		for x in w:
+			var d := clampf((x * 4.0 - coast) / (size.x - coast - 20.0), 0.0, 1.0)
+			# Пологая отмель у берега (до глубины 0.35), затем склон в глубину.
+			var shelf := shelf_px / (size.x - coast)
+			var depth := d / shelf * 0.35 if d < shelf else 0.35 + (d - shelf) / (1.0 - shelf) * 0.65
+			img.set_pixel(x, y, Color(clampf(depth, 0.0, 1.0), 0, 0))
+	return ImageTexture.create_from_image(img)
+
+
+func _line_length(line: Line2D) -> float:
+	var total := 0.0
+	for i in range(1, line.points.size()):
+		total += line.points[i - 1].distance_to(line.points[i])
+	return total
+
+
+func _white_texture() -> ImageTexture:
+	var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	return ImageTexture.create_from_image(img)
+
+
+func _make_label(text: String, font_size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", Color("f4ecd8"))
+	l.add_theme_color_override("font_outline_color", Color("2b2116"))
+	l.add_theme_constant_override("outline_size", 4)
+	return l
+
+
+## Подпись в мире, по центру точки.
+func _world_label(text: String, center: Vector2, font_size: int) -> void:
+	var l := _make_label(text, font_size * 2)
+	l.scale = Vector2(0.5, 0.5)    # шрифт вдвое крупнее и вдвое меньше — чётче при приближении
+	l.z_index = 10
+	add_child(l)
+	l.position = center - l.get_combined_minimum_size() * 0.25
+
+
+func _section_title(text: String, origin: Vector2) -> void:
+	var l := _make_label(text, 28)
+	l.scale = Vector2(0.5, 0.5)
+	l.position = origin + Vector2(6, 4)
+	l.z_index = 10
+	add_child(l)
