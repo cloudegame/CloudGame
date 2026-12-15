@@ -216,13 +216,13 @@ func _build_water(origin: Vector2) -> void:
 	river.points = PackedVector2Array([
 		origin + Vector2(120, -10), origin + Vector2(135, 40), origin + Vector2(190, 80),
 		origin + Vector2(245, 95), origin + Vector2(285, 140), origin + Vector2(300, 190),
-		origin + Vector2(345, 225), origin + Vector2(398, 232),
+		origin + Vector2(345, 225), origin + Vector2(375, 230),
 	])
 	river.width = 16.0
 	river.joint_mode = Line2D.LINE_JOINT_ROUND
 	river.texture_mode = Line2D.LINE_TEXTURE_TILE
 	river.texture = _white_texture()
-	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width})
+	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width, "length_uv": _line_length(river) / river.width})
 	add_child(river)
 	# Море с картой глубины: береговая линия изгибается.
 	var sea := TextureRect.new()
@@ -296,7 +296,8 @@ func _build_combo(origin: Vector2) -> void:
 	river.joint_mode = Line2D.LINE_JOINT_ROUND
 	river.texture_mode = Line2D.LINE_TEXTURE_TILE
 	river.texture = _white_texture()
-	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width, "flow_speed": 0.6})
+	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width, "flow_speed": 0.6,
+		"length_uv": _line_length(river) / river.width})
 	add_child(river)
 	var lake := ColorRect.new()
 	lake.position = lake_rect.position
@@ -407,6 +408,13 @@ func _sea_depth_texture(size: Vector2, shelf_px: float) -> ImageTexture:
 			var depth := d / shelf * 0.35 if d < shelf else 0.35 + (d - shelf) / (1.0 - shelf) * 0.65
 			img.set_pixel(x, y, Color(clampf(depth, 0.0, 1.0), 0, 0))
 	return ImageTexture.create_from_image(img)
+
+
+func _line_length(line: Line2D) -> float:
+	var total := 0.0
+	for i in range(1, line.points.size()):
+		total += line.points[i - 1].distance_to(line.points[i])
+	return total
 
 
 func _white_texture() -> ImageTexture:

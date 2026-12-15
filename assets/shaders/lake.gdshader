@@ -47,10 +47,14 @@ void fragment() {
 		col = mix(col, color_sky, sky);
 		col *= 0.95 + ripple2 * 0.08;
 		// Кувшинки: круглые листья в мелкой воде у берега, некоторые с цветком.
+		// Центр листа внутри своей клетки, радиус меньше запаса — лист никогда не обрезается краем клетки.
 		vec2 cell = floor(p / 16.0);
-		vec2 v = nz_voronoi(p / 16.0);
+		vec2 centre = cell + 0.27 + nz_hash22(cell) * 0.46;
+		float dist = length(p / 16.0 - centre);
 		float pad_here = step(1.0 - lily_amount * 0.45, nz_hash12(cell)) * (1.0 - smoothstep(0.12, 0.3, depth));
-		float pad = (1.0 - smoothstep(0.30, 0.34, v.x)) * pad_here;
+		float notch = step(0.0, dot(normalize(p / 16.0 - centre + 0.0001), vec2(0.7, -0.7)) - 0.93);
+		float pad = (1.0 - smoothstep(0.2, 0.235, dist)) * pad_here * (1.0 - notch);
+		vec2 v = vec2(dist * 1.4, 0.0);
 		vec3 pad_col = mix(vec3(0.26, 0.45, 0.20), vec3(0.42, 0.60, 0.28), smoothstep(0.3, 0.0, v.x));
 		col = mix(col, pad_col, pad);
 		float flower = (1.0 - smoothstep(0.08, 0.12, v.x)) * pad * step(0.6, nz_hash12(cell + 5.0));

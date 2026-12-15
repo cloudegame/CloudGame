@@ -14,6 +14,9 @@ uniform vec3 color_bank : source_color = vec3(0.36, 0.30, 0.20);
 uniform vec3 color_foam : source_color = vec3(0.90, 0.96, 0.95);
 uniform float flow_speed = 0.35;
 uniform float width_px = 40.0;   // ширина Line2D в пикселях — чтобы рябь не растягивалась
+// Длина русла в ширинах реки (длина линии / ширина). Если задана, устье плавно растворяется
+// в море или озере на последних полутора ширинах. 0 — не растворять.
+uniform float length_uv = 0.0;
 
 void fragment() {
 	float along = UV.x;
@@ -41,5 +44,6 @@ void fragment() {
 	col = mix(col, color_foam, foam * 0.85);
 	float bank = smoothstep(0.9, 1.0, e);
 	col = mix(col, color_bank, bank * 0.7);
-	COLOR = vec4(col, 1.0 - smoothstep(0.95, 1.0, e));
+	float mouth = length_uv > 0.0 ? 1.0 - smoothstep(length_uv - 1.6, length_uv - 0.1, along) : 1.0;
+	COLOR = vec4(col, (1.0 - smoothstep(0.95, 1.0, e)) * mouth);
 }
