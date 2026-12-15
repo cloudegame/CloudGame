@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="56" viewBox="0 0 72 56">
+  <!-- Куст (орешник/шиповник): низкий округлый, с ягодами. Основание — (36, 48). -->
+  <defs>
+    <radialGradient id="bushleaf" cx="0.32" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#86a64e"/>
+      <stop offset="0.5" stop-color="#5f843b"/>
+      <stop offset="1" stop-color="#3b5927"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="42" cy="47" rx="28" ry="7" fill="#1d2840" opacity="0.3"/>
+  <path d="M10 42 Q4 32 12 26 Q12 14 24 14 Q30 6 40 10 Q52 6 56 16 Q68 18 64 30 Q70 40 60 44 Q50 50 36 48 Q22 50 10 42 Z" fill="url(#bushleaf)" stroke="#2c4220" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M20 30 Q26 26 32 30 M40 22 Q46 18 52 22 M38 38 Q46 34 54 38" fill="none" stroke="#3b5927" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M12 26 Q16 18 24 17 M30 11 Q36 8 42 10" fill="none" stroke="#b0cb7a" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <!-- ягоды -->
+  <g fill="#b5452f" stroke="#6e2418" stroke-width="0.8">
+    <circle cx="24" cy="36" r="2"/><circle cx="28" cy="38" r="1.8"/><circle cx="46" cy="28" r="2"/>
+    <circle cx="50" cy="31" r="1.7"/><circle cx="36" cy="22" r="1.7"/><circle cx="56" cy="38" r="1.8"/>
+  </g>
+  <g fill="#ffd9c8" opacity="0.8"><circle cx="23.4" cy="35.3" r="0.6"/><circle cx="45.4" cy="27.3" r="0.6"/><circle cx="35.5" cy="21.4" r="0.5"/></g>
+</svg>

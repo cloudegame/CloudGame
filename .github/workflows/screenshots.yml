@@ -47,6 +47,13 @@ jobs:
           shoot day --ticks=60 --seed=1
           shoot night --ticks=120 --seed=1
           shoot possess --ticks=120 --seed=1 --possess
+          # Лаборатория природы художника (scenes/art_lab.tscn): общий вид и разделы крупно.
+          shoot art_lab --art-lab
+          shoot art_lab_biomes --art-lab --view=biomes
+          shoot art_lab_water --art-lab --view=water
+          shoot art_lab_flora --art-lab --view=flora
+          shoot art_lab_combo --art-lab --view=combo
+          shoot art_lab_close --art-lab --zoom=4 --center=1010,200
           ls -la shots
 
       - name: Upload screenshots
