@@ -1,0 +1,96 @@
+extends Camera2D
+## Камера мира: приближение колесом к точке под курсором, перетаскивание
+## правой/средней кнопкой, стрелки (когда игрок не вселён) и плавное следование
+## за телом игрока. Только отображение: ядро симуляции не трогает.
+
+const ZOOM_MIN := 0.5
+const ZOOM_MAX := 3.0
+const ZOOM_STEP := 1.15          # во сколько раз меняется масштаб за один щелчок колеса
+const PAN_SPEED := 600.0         # пикселей экрана в секунду при движении стрелками
+const FOLLOW_SHARPNESS := 5.0    # чем больше, тем быстрее камера догоняет тело
+
+## Границы мира: центр камеры не уходит за них.
+var world_rect := Rect2(0, 0, 1280, 720)
+## Цель, за которой камера плавно следует (позиция тела игрока). null — не следовать.
+var follow_target: Variant = null
+
+var _dragging := false
+
+
+func _ready() -> void:
+	anchor_mode = Camera2D.ANCHOR_MODE_DRAG_CENTER
+	position = world_rect.get_center()
+
+
+## Перевести точку экрана (координаты окна) в координаты мира.
+func screen_to_world(screen_pos: Vector2) -> Vector2:
+	return screen_to_world_at(screen_pos, position, zoom.x, get_viewport_rect().size)
+
+
+## Чистая формула перевода экран → мир (для тестов и расчётов).
+static func screen_to_world_at(screen_pos: Vector2, cam_pos: Vector2, z: float, view_size: Vector2) -> Vector2:
+	return cam_pos + (screen_pos - view_size * 0.5) / z
+
+
+## Новая позиция камеры при смене масштаба так, чтобы точка мира под курсором осталась на месте.
+static func zoom_about(screen_pos: Vector2, cam_pos: Vector2, old_zoom: float, new_zoom: float, view_size: Vector2) -> Vector2:
+	var before := screen_to_world_at(screen_pos, cam_pos, old_zoom, view_size)
+	var after := screen_to_world_at(screen_pos, cam_pos, new_zoom, view_size)
+	return cam_pos + (before - after)
+
+
+## Изменить масштаб в factor раз относительно точки экрана.
+func zoom_at(screen_pos: Vector2, factor: float) -> void:
+	var old_zoom := zoom.x
+	var new_zoom := clampf(old_zoom * factor, ZOOM_MIN, ZOOM_MAX)
+	if is_equal_approx(old_zoom, new_zoom):
+		return
+	position = zoom_about(screen_pos, position, old_zoom, new_zoom, get_viewport_rect().size)
+	zoom = Vector2(new_zoom, new_zoom)
+	_clamp_position()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if event.pressed:
+					zoom_at(event.position, ZOOM_STEP)
+					get_viewport().set_input_as_handled()
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed:
+					zoom_at(event.position, 1.0 / ZOOM_STEP)
+					get_viewport().set_input_as_handled()
+			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+				_dragging = event.pressed
+	elif event is InputEventMouseMotion and _dragging:
+		# Тянем мир за курсором. Пока игрок вселён, камера сама следует за телом.
+		if follow_target == null:
+			position -= event.relative / zoom.x
+			_clamp_position()
+
+
+func _process(delta: float) -> void:
+	if follow_target != null:
+		var t := 1.0 - exp(-FOLLOW_SHARPNESS * delta)
+		position = position.lerp(follow_target, t)
+		_clamp_position()
+		return
+	var dir := Vector2.ZERO
+	if Input.is_key_pressed(KEY_UP): dir.y -= 1
+	if Input.is_key_pressed(KEY_DOWN): dir.y += 1
+	if Input.is_key_pressed(KEY_LEFT): dir.x -= 1
+	if Input.is_key_pressed(KEY_RIGHT): dir.x += 1
+	if dir != Vector2.ZERO:
+		position += dir.normalized() * PAN_SPEED * delta / zoom.x
+		_clamp_position()
+
+
+## Видимая часть мира (для отрисовки фона и затемнения на весь экран).
+func visible_world_rect() -> Rect2:
+	var size := get_viewport_rect().size / zoom.x
+	return Rect2(position - size * 0.5, size)
+
+
+func _clamp_position() -> void:
+	position = position.clamp(world_rect.position, world_rect.end)

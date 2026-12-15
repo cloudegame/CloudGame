@@ -7,6 +7,7 @@ const World = preload("res://scripts/sim/world.gd")
 const Villager = preload("res://scripts/sim/villager.gd")
 const SimClock = preload("res://scripts/sim/sim_clock.gd")
 const Market = preload("res://scripts/sim/market.gd")
+const CameraController = preload("res://scripts/view/camera_controller.gd")
 
 var _checks := 0
 var _failures := 0
@@ -22,6 +23,8 @@ func _initialize() -> void:
 		"test_release_returns_control_to_ai",
 		"test_determinism",
 		"test_village_survives_30_days",
+		"test_camera_screen_to_world",
+		"test_camera_zoom_keeps_point_under_cursor",
 	]
 	for t in tests:
 		_current = t
@@ -148,3 +151,23 @@ func _find_sleeper(world) -> Variant:
 		if v.state == Villager.State.SLEEPING:
 			return v
 	return null
+
+
+func test_camera_screen_to_world() -> void:
+	var view := Vector2(1280, 720)
+	var cam := Vector2(640, 360)
+	_check(CameraController.screen_to_world_at(view * 0.5, cam, 1.0, view).is_equal_approx(cam), "центр экрана = позиция камеры")
+	_check(CameraController.screen_to_world_at(Vector2.ZERO, cam, 1.0, view).is_equal_approx(Vector2.ZERO), "при масштабе 1 угол экрана = угол мира")
+	_check(CameraController.screen_to_world_at(Vector2.ZERO, cam, 2.0, view).is_equal_approx(Vector2(320, 180)), "при масштабе 2 видна половина мира")
+	_check(CameraController.screen_to_world_at(Vector2.ZERO, Vector2(100, 50), 0.5, view).is_equal_approx(Vector2(-1180, -670)), "сдвиг и отдаление учитываются")
+
+
+func test_camera_zoom_keeps_point_under_cursor() -> void:
+	var view := Vector2(1280, 720)
+	var cursor := Vector2(200, 600)
+	var cam := Vector2(500, 300)
+	var before := CameraController.screen_to_world_at(cursor, cam, 1.0, view)
+	for z in [0.5, 1.7, 3.0]:
+		var new_cam := CameraController.zoom_about(cursor, cam, 1.0, z, view)
+		var after := CameraController.screen_to_world_at(cursor, new_cam, z, view)
+		_check(after.is_equal_approx(before), "точка под курсором остаётся на месте при масштабе %.1f" % z)
