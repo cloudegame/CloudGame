@@ -3,11 +3,13 @@ extends Node2D
 
 const World = preload("res://scripts/sim/world.gd")
 const Villager = preload("res://scripts/sim/villager.gd")
+const CameraController = preload("res://scripts/view/camera_controller.gd")
 
 const BASE_TICKS_PER_SECOND := 3.0   # на скорости x1 игровые сутки длятся ~48 секунд
 const SPEEDS := [1.0, 3.0, 10.0]
 const PLAYER_SPEED := 140.0          # пикселей в секунду, когда игрок управляет телом
-const PICK_RADIUS := 14.0
+const PICK_RADIUS := 14.0           # радиус клика по жителю в пикселях мира
+const WORLD_SIZE := Vector2(1280, 720)  # размер карты деревни в пикселях мира
 
 const COLOR_GRASS := Color("5b7f3a")
 const COLOR_FIELD := Color("c9a646")
@@ -22,6 +24,7 @@ var speed_index := 0
 var paused := false
 var accumulator := 0.0
 var hud: Label
+var camera: CameraController
 var message := ""
 var message_time := 0.0
 
@@ -45,12 +48,20 @@ func _ready() -> void:
 
 	randomize()
 	world = World.new(seed_value if seed_value >= 0 else randi(), 24)
+	camera = CameraController.new()
+	camera.world_rect = Rect2(Vector2.ZERO, WORLD_SIZE)
+	add_child(camera)
+	camera.make_current()
+
+	# HUD в отдельном слое: не масштабируется и не двигается вместе с камерой.
+	var hud_layer := CanvasLayer.new()
+	add_child(hud_layer)
 	hud = Label.new()
 	hud.position = Vector2(10, 8)
 	hud.add_theme_color_override("font_color", Color.WHITE)
 	hud.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud.add_theme_constant_override("outline_size", 4)
-	add_child(hud)
+	hud_layer.add_child(hud)
 
 	if shot_path != "":
 		_take_screenshot(shot_path, shot_ticks, shot_possess)
@@ -83,6 +94,8 @@ func _process(delta: float) -> void:
 			accumulator -= 1.0
 			steps += 1
 	_move_player(delta)
+	var pv = world.possessed_villager()
+	camera.follow_target = pv.position if pv != null else null
 	message_time = maxf(message_time - delta, 0.0)
 	_update_hud()
 	queue_redraw()
@@ -99,7 +112,7 @@ func _move_player(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): dir.x += 1
 	if dir != Vector2.ZERO:
 		var p: Vector2 = v.position + dir.normalized() * PLAYER_SPEED * delta
-		p = p.clamp(Vector2.ZERO, get_viewport_rect().size)
+		p = p.clamp(Vector2.ZERO, WORLD_SIZE)
 		v.position = p
 		v.prev_position = p
 		v.state = Villager.State.WALKING
@@ -109,7 +122,7 @@ func _move_player(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_try_possess(event.position)
+		_try_possess(camera.screen_to_world(event.position))
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_SPACE: paused = not paused
@@ -162,8 +175,10 @@ func _update_hud() -> void:
 		lines.append("Ты — %s, %s" % [v.name, v.profession_name()])
 		lines.append("Голод %d   Силы %d   Деньги %.1f   Еда %d   Дрова %d" % [int(v.hunger), int(v.energy), v.money, v.food, v.wood])
 		lines.append("WASD — идти, E — действие, Esc — покинуть тело")
+		lines.append("Камера следует за тобой, колесо — масштаб")
 	else:
 		lines.append("Клик по спящему (z) — вселиться.  1/2/3 — скорость, Пробел — пауза")
+		lines.append("Камера: колесо — масштаб, правая/средняя кнопка или стрелки — двигать")
 	if message_time > 0.0:
 		lines.append("")
 		lines.append(message)
@@ -171,9 +186,10 @@ func _update_hud() -> void:
 
 
 func _draw() -> void:
-	var size := get_viewport_rect().size
+	# Фон и затемнение рисуем на всю видимую область, а не только на карту.
+	var screen_rect: Rect2 = camera.visible_world_rect().merge(Rect2(Vector2.ZERO, WORLD_SIZE))
 	var font := ThemeDB.fallback_font
-	draw_rect(Rect2(Vector2.ZERO, size), COLOR_GRASS)
+	draw_rect(screen_rect, COLOR_GRASS)
 
 	# Поле, лес, рынок.
 	draw_rect(Rect2(world.field_pos - Vector2(110, 80), Vector2(220, 160)), COLOR_FIELD)
@@ -191,7 +207,7 @@ func _draw() -> void:
 	# Ночь: затемнение.
 	var darkness := _darkness(world.clock.hour())
 	if darkness > 0.0:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.12, darkness))
+		draw_rect(screen_rect, Color(0.02, 0.03, 0.12, darkness))
 
 	# Жители. Позиция плавно интерполируется между тиками.
 	var alpha := 0.0 if paused else clampf(accumulator, 0.0, 1.0)
