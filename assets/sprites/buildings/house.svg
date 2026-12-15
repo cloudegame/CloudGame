@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <!-- Изба-сруб, вид сверху под небольшим углом: крыша из тёса и фасад с дверью внизу по центру.
+       Окно справа (x 80..96, y 84..96) — на его место ночью накладывается тёплое свечение. -->
+  <defs>
+    <linearGradient id="roofBack" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a47450"/>
+      <stop offset="1" stop-color="#8a5a3b"/>
+    </linearGradient>
+    <linearGradient id="roofFront" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7a4f33"/>
+      <stop offset="1" stop-color="#5e3d28"/>
+    </linearGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7d5638"/>
+      <stop offset="1" stop-color="#5e4029"/>
+    </linearGradient>
+  </defs>
+  <!-- тень вправо-вниз -->
+  <path d="M14 30 L112 34 L116 112 L24 114 Z" fill="#1d2840" opacity="0.28"/>
+  <!-- фасад из брёвен -->
+  <rect x="12" y="68" width="96" height="40" rx="3" fill="url(#wall)" stroke="#3f2a1b" stroke-width="2"/>
+  <g stroke="#4e3423" stroke-width="1.4" fill="none" stroke-linecap="round">
+    <path d="M14 76 Q60 74.5 106 76"/>
+    <path d="M14 84 Q60 82.5 106 84"/>
+    <path d="M14 92 Q60 90.5 106 92"/>
+    <path d="M14 100 Q60 98.5 106 100"/>
+  </g>
+  <g stroke="#93684a" stroke-width="1" fill="none" stroke-linecap="round" opacity="0.7">
+    <path d="M16 70.5 Q60 69.5 104 70.5"/>
+    <path d="M16 78.5 Q60 77.5 104 78.5"/>
+    <path d="M16 86.5 Q60 85.5 104 86.5"/>
+  </g>
+  <!-- торцы брёвен на углах -->
+  <g fill="#b0835c" stroke="#4e3423" stroke-width="1.2">
+    <circle cx="10" cy="72" r="3.6"/><circle cx="10" cy="80" r="3.6"/><circle cx="10" cy="88" r="3.6"/><circle cx="10" cy="96" r="3.6"/><circle cx="10" cy="104" r="3.6"/>
+    <circle cx="110" cy="72" r="3.6"/><circle cx="110" cy="80" r="3.6"/><circle cx="110" cy="88" r="3.6"/><circle cx="110" cy="96" r="3.6"/><circle cx="110" cy="104" r="3.6"/>
+  </g>
+  <g fill="none" stroke="#8a5a3b" stroke-width="0.8">
+    <circle cx="10" cy="72" r="1.5"/><circle cx="10" cy="88" r="1.5"/><circle cx="10" cy="104" r="1.5"/>
+    <circle cx="110" cy="80" r="1.5"/><circle cx="110" cy="96" r="1.5"/>
+  </g>
+  <!-- дверь -->
+  <path d="M50 112 L50 87 Q60 80 70 87 L70 112 Z" fill="#4a3020" stroke="#2c1b10" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M55 88 L55 111 M60 85 L60 111 M65 88 L65 111" stroke="#3a2416" stroke-width="1"/>
+  <circle cx="66.5" cy="100" r="1.3" fill="#c9a646"/>
+  <!-- крыльцо -->
+  <rect x="45" y="108" width="30" height="7" rx="1.5" fill="#9a6e4c" stroke="#4e3423" stroke-width="1.4"/>
+  <!-- окно с резными наличниками -->
+  <rect x="78" y="82" width="20" height="16" rx="1.5" fill="#e9e0c9" stroke="#6b4a32" stroke-width="1.2"/>
+  <rect x="80.5" y="84.5" width="15" height="11" fill="#2a3246" stroke="#4e3423" stroke-width="1"/>
+  <path d="M88 84.5 L88 95.5 M80.5 90 L95.5 90" stroke="#e9e0c9" stroke-width="1.4"/>
+  <path d="M82 86 L85 86" stroke="#6f7fa3" stroke-width="1" stroke-linecap="round"/>
+  <path d="M76 82 Q88 74 100 82 Z" fill="#e9e0c9" stroke="#6b4a32" stroke-width="1.2" stroke-linejoin="round"/>
+  <!-- окно слева -->
+  <rect x="22" y="82" width="20" height="16" rx="1.5" fill="#e9e0c9" stroke="#6b4a32" stroke-width="1.2"/>
+  <rect x="24.5" y="84.5" width="15" height="11" fill="#2a3246" stroke="#4e3423" stroke-width="1"/>
+  <path d="M32 84.5 L32 95.5 M24.5 90 L39.5 90" stroke="#e9e0c9" stroke-width="1.4"/>
+  <path d="M20 82 Q32 74 44 82 Z" fill="#e9e0c9" stroke="#6b4a32" stroke-width="1.2" stroke-linejoin="round"/>
+  <!-- крыша: дальний скат (к свету) -->
+  <path d="M6 40 Q8 12 12 8 L108 8 Q112 12 114 40 Z" fill="url(#roofBack)" stroke="#4e3423" stroke-width="2" stroke-linejoin="round"/>
+  <g stroke="#7a4f33" stroke-width="1.1" opacity="0.8">
+    <path d="M24 10 L22 39 M40 10 L39 39 M56 10 L56 39 M72 10 L72 39 M88 10 L89 39 M100 10 L102 39"/>
+  </g>
+  <!-- ближний скат (в тени) -->
+  <path d="M4 40 L116 40 L114 70 Q60 74 6 70 Z" fill="url(#roofFront)" stroke="#3f2a1b" stroke-width="2" stroke-linejoin="round"/>
+  <g stroke="#4e3423" stroke-width="1.1" opacity="0.8">
+    <path d="M20 41 L19 70 M36 41 L36 71 M52 41 L52 72 M68 41 L68 72 M84 41 L84 71 M100 41 L101 70"/>
+  </g>
+  <!-- конёк -->
+  <path d="M3 40 Q60 37 117 40" stroke="#3f2a1b" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+  <path d="M5 39.2 Q60 36.4 115 39.2" stroke="#b0835c" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <!-- печная труба -->
+  <rect x="82" y="16" width="14" height="18" rx="2" fill="#9a8d80" stroke="#4f4740" stroke-width="1.6"/>
+  <path d="M82 22 L96 22 M82 28 L96 28 M89 16 L89 22 M86 22 L86 28 M92 28 L92 34" stroke="#6c6259" stroke-width="1"/>
+  <rect x="80.5" y="13.5" width="17" height="5" rx="1.5" fill="#b3a89c" stroke="#4f4740" stroke-width="1.4"/>
+  <ellipse cx="89" cy="15.8" rx="5" ry="1.6" fill="#2a2420"/>
+</svg>

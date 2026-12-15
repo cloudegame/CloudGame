@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="120" viewBox="0 0 96 120">
+  <!-- Берёза: белый ствол с чёрными чёрточками, округлая кудрявая крона. Основание ствола — (48, 108). -->
+  <defs>
+    <radialGradient id="leaf" cx="0.35" cy="0.3" r="0.75">
+      <stop offset="0" stop-color="#8fb35a"/>
+      <stop offset="0.5" stop-color="#6e9446"/>
+      <stop offset="1" stop-color="#4a6b2f"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="60" cy="106" rx="34" ry="10" fill="#1d2840" opacity="0.3"/>
+  <!-- ствол -->
+  <path d="M44 60 L42.5 109 Q48 111.5 53.5 109 L52 60 Z" fill="#ece8dc" stroke="#6f6a5e" stroke-width="1.6"/>
+  <path d="M44 78 l4 -1 M48 90 l4 -1.4 M43.5 98 l3 0 M49 70 l2.6 -0.8" stroke="#2f2d29" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M51 62 L51 108" stroke="#c9c3b2" stroke-width="2"/>
+  <!-- крона из нескольких «облаков» -->
+  <path d="M20 58 Q8 52 14 38 Q12 24 26 20 Q32 6 48 9 Q62 4 70 18 Q86 20 84 36 Q92 48 80 58 Q78 72 62 70 Q54 80 42 72 Q26 76 20 58 Z" fill="url(#leaf)" stroke="#33501f" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M28 34 Q34 28 42 31 M50 22 Q58 18 64 24 M60 46 Q68 42 74 48 M32 54 Q38 50 46 54" fill="none" stroke="#4a6b2f" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M22 32 Q26 22 36 22 M40 14 Q46 11 52 13" fill="none" stroke="#b5d080" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+</svg>

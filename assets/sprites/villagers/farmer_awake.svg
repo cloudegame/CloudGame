@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="60" viewBox="0 0 48 60">
+  <!-- Фермер, бодрствует. Рисуется в 3 раза крупнее экранного размера (16x20). Свет сверху-слева. -->
+  <defs>
+    <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f4eedd"/>
+      <stop offset="1" stop-color="#d6ccb1"/>
+    </linearGradient>
+    <radialGradient id="skin" cx="0.38" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#f2d2b3"/>
+      <stop offset="1" stop-color="#d9ab84"/>
+    </radialGradient>
+    <linearGradient id="hat" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ecd081"/>
+      <stop offset="1" stop-color="#c9a646"/>
+    </linearGradient>
+  </defs>
+  <!-- тень вправо-вниз -->
+  <ellipse cx="27" cy="55" rx="13" ry="4" fill="#1d2840" opacity="0.32"/>
+  <!-- ноги и лапти -->
+  <path d="M18.5 45 L18 53 Q18 55.5 20.5 55.5 L22.5 55.5 L22.8 45 Z" fill="#8c7b5c" stroke="#5e5039" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M25.2 45 L25.5 55.5 L27.6 55.5 Q30 55.5 29.8 53 L29.3 45 Z" fill="#7d6d50" stroke="#5e5039" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- рубаха -->
+  <path d="M14.5 30 Q15 26.5 19 26 L29 26 Q33 26.5 33.5 30 L35 46.5 Q24 49.5 13 46.5 Z" fill="url(#shirt)" stroke="#a89c80" stroke-width="1.6" stroke-linejoin="round"/>
+  <!-- вышивка у ворота -->
+  <path d="M21 27 Q24 30.5 27 27" fill="none" stroke="#b5452f" stroke-width="1.3" stroke-linecap="round"/>
+  <!-- пояс -->
+  <path d="M14 38.5 Q24 41 34 38.5 L34.3 41.3 Q24 43.8 13.7 41.3 Z" fill="#b5452f" stroke="#7e2e1f" stroke-width="1"/>
+  <path d="M25 41.5 l-1 4.5 M27 41.3 l0.6 4.3" stroke="#b5452f" stroke-width="1.4" stroke-linecap="round"/>
+  <!-- левая рука -->
+  <path d="M15 30 Q11.5 35 12 41.5" fill="none" stroke="#a89c80" stroke-width="5.2" stroke-linecap="round"/>
+  <path d="M15 30 Q11.5 35 12 41.5" fill="none" stroke="#e9e0c9" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="12.2" cy="42.8" r="2.4" fill="#e8c3a0" stroke="#a8774f" stroke-width="1"/>
+  <!-- серп в правой руке -->
+  <path d="M36 43 L35 36" stroke="#6b4a32" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M35 36.5 Q33.5 27 41.5 25.5 Q44.5 25.3 44.3 27.6 Q38.5 28 37.6 36.5 Z" fill="#d7dbe0" stroke="#6b7078" stroke-width="1.2" stroke-linejoin="round"/>
+  <!-- правая рука -->
+  <path d="M33 30 Q36.5 35 36 41.5" fill="none" stroke="#a89c80" stroke-width="5.2" stroke-linecap="round"/>
+  <path d="M33 30 Q36.5 35 36 41.5" fill="none" stroke="#ddd3b9" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="35.9" cy="42.6" r="2.4" fill="#ddb593" stroke="#a8774f" stroke-width="1"/>
+  <!-- голова -->
+  <circle cx="24" cy="18.5" r="8.6" fill="url(#skin)" stroke="#a8774f" stroke-width="1.5"/>
+  <path d="M16.3 16 Q17 23 20 24.5 M31.7 16 Q31 23 28 24.5" fill="none" stroke="#8a5a3b" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="21" cy="19.5" r="1.1" fill="#4e3423"/>
+  <circle cx="27" cy="19.5" r="1.1" fill="#4e3423"/>
+  <ellipse cx="19.3" cy="22" rx="1.6" ry="1" fill="#e39a86" opacity="0.6"/>
+  <ellipse cx="28.7" cy="22" rx="1.6" ry="1" fill="#e39a86" opacity="0.6"/>
+  <!-- соломенная шляпа -->
+  <ellipse cx="24" cy="13.5" rx="15" ry="5.6" fill="url(#hat)" stroke="#a3832f" stroke-width="1.6"/>
+  <path d="M16.5 13 Q17 5.5 24 5 Q31 5.5 31.5 13 Q24 15 16.5 13 Z" fill="#e0c16a" stroke="#a3832f" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M16.8 11.6 Q24 13.6 31.2 11.6" fill="none" stroke="#b5452f" stroke-width="1.6"/>
+  <path d="M19.5 8 Q21.5 6.8 24 6.8" fill="none" stroke="#f6e3a8" stroke-width="1.2" stroke-linecap="round"/>
+</svg>
