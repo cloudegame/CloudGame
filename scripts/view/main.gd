@@ -27,14 +27,51 @@ var message_time := 0.0
 
 
 func _ready() -> void:
+	# Аргументы для режима скриншотов (см. CLAUDE.md):
+	# godot --path . -- --screenshot=res://shots/day.png --ticks=300 --seed=1 --possess
+	var shot_path := ""
+	var shot_ticks := 0
+	var shot_possess := false
+	var seed_value := -1
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--screenshot="):
+			shot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--ticks="):
+			shot_ticks = arg.get_slice("=", 1).to_int()
+		elif arg.begins_with("--seed="):
+			seed_value = arg.get_slice("=", 1).to_int()
+		elif arg == "--possess":
+			shot_possess = true
+
 	randomize()
-	world = World.new(randi(), 24)
+	world = World.new(seed_value if seed_value >= 0 else randi(), 24)
 	hud = Label.new()
 	hud.position = Vector2(10, 8)
 	hud.add_theme_color_override("font_color", Color.WHITE)
 	hud.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud.add_theme_constant_override("outline_size", 4)
 	add_child(hud)
+
+	if shot_path != "":
+		_take_screenshot(shot_path, shot_ticks, shot_possess)
+
+
+## Прокрутить мир на нужное число тиков, сохранить кадр в PNG и выйти.
+func _take_screenshot(path: String, ticks: int, possess: bool) -> void:
+	paused = true
+	for i in ticks:
+		world.tick()
+	if possess:
+		for v in world.villagers:
+			if world.possess(v.id):
+				break
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var abs_path := ProjectSettings.globalize_path(path)
+	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
+	var err := get_viewport().get_texture().get_image().save_png(abs_path)
+	print("Скриншот: %s (%s, %s)" % [abs_path, world.clock.time_string(), error_string(err)])
+	get_tree().quit()
 
 
 func _process(delta: float) -> void:
