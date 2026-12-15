@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="120" viewBox="0 0 96 120">
+  <!-- Пихта: стройная, ярусы мягче и гуще. Основание ствола — (48, 108). -->
+  <defs>
+    <linearGradient id="n" x1="0" y1="0" x2="1" y2="0.3">
+      <stop offset="0" stop-color="#557f43"/>
+      <stop offset="0.5" stop-color="#3d6334"/>
+      <stop offset="1" stop-color="#22391f"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="57" cy="108" rx="28" ry="8" fill="#1d2840" opacity="0.3"/>
+  <path d="M45 98 L44.5 110 Q48 112 51.5 110 L51 98 Z" fill="#5e3f2a" stroke="#3f2a1b" stroke-width="1.6"/>
+  <path d="M48 4 Q54 16 60 26 Q56 26 55 28 Q62 38 68 48 Q63 48 62 51 Q69 62 74 74 Q68 73 67 77 Q73 88 78 99 Q63 104 48 102 Q33 104 18 99 Q23 88 29 77 Q28 73 22 74 Q27 62 34 51 Q33 48 28 48 Q34 38 41 28 Q40 26 36 26 Q42 16 48 4 Z" fill="url(#n)" stroke="#1a2d18" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M30 50 Q48 54 64 50 M25 75 Q48 80 70 75" fill="none" stroke="#22391f" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>
+  <path d="M46 10 Q40 22 37 30 M40 34 Q33 46 30 52 M37 56 Q29 68 26 76 M33 80 Q26 90 22 97" fill="none" stroke="#7aa252" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+</svg>

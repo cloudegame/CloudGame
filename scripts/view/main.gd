@@ -12,12 +12,46 @@ const PICK_RADIUS := 14.0           # радиус клика по жителю 
 const WORLD_SIZE := Vector2(1280, 720)  # размер карты деревни в пикселях мира
 
 const COLOR_GRASS := Color("5b7f3a")
-const COLOR_FIELD := Color("c9a646")
-const COLOR_FOREST := Color("2f4f2a")
-const COLOR_MARKET := Color("8a5a3b")
-const COLOR_HOUSE := Color("6b4a32")
-const COLOR_FARMER := Color("f2d36b")
-const COLOR_WOODCUTTER := Color("c0643c")
+const COLOR_NIGHT := Color("0a0f2e")
+const COLOR_WINDOW_LIGHT := Color("ffcf73")
+const COLOR_POSSESS_GLOW := Color(1.0, 0.95, 0.75, 0.9)
+const COLOR_LABEL := Color("f4ecd8")
+const COLOR_LABEL_OUTLINE := Color("2b2116")
+
+# Спрайты (SVG нарисованы в 3 раза крупнее экранного размера, см. docs/art-style.md).
+const TEX_FARMER := preload("res://assets/sprites/villagers/farmer_awake.svg")
+const TEX_FARMER_SLEEP := preload("res://assets/sprites/villagers/farmer_sleeping.svg")
+const TEX_WOODCUTTER := preload("res://assets/sprites/villagers/woodcutter_awake.svg")
+const TEX_WOODCUTTER_SLEEP := preload("res://assets/sprites/villagers/woodcutter_sleeping.svg")
+const TEX_HOUSE := preload("res://assets/sprites/buildings/house.svg")
+const TEX_MARKET := preload("res://assets/sprites/buildings/market_stall.svg")
+const TEX_FIELD := preload("res://assets/sprites/nature/field.svg")
+const TEX_PLAZA := preload("res://assets/sprites/nature/plaza.svg")
+const TEX_TUFT := preload("res://assets/sprites/nature/grass_tuft.svg")
+const TEX_TREES := [
+	preload("res://assets/sprites/nature/tree_pine.svg"),
+	preload("res://assets/sprites/nature/tree_fir.svg"),
+	preload("res://assets/sprites/nature/tree_birch.svg"),
+]
+const TEX_GLOW := preload("res://assets/sprites/effects/glow.svg")
+
+const SPRITE_SCALE := 1.0 / 3.0                 # во сколько раз уменьшать SVG при отрисовке
+# Точки привязки в пикселях исходного SVG: она совпадает с позицией объекта в мире.
+const ANCHOR_AWAKE := Vector2(24, 40)          # середина тела жителя
+const ANCHOR_SLEEP := Vector2(30, 26)          # середина спящего на подстилке
+const ANCHOR_HOUSE := Vector2(60, 133)         # точка у крыльца: спящий лежит прямо перед дверью
+const ANCHOR_TREE := Vector2(48, 108)          # основание ствола
+const HOUSE_WINDOWS := [Vector2(32, 90), Vector2(88, 90)]  # окна избы в пикселях SVG
+const WINDOW_GLOW_SIZE := 22.0
+const POSSESS_GLOW_SIZE := 58.0
+const POSSESS_PULSE := 0.12                    # сияние вселения слегка «дышит»
+const SLEEP_SCALE := 1.2                       # спящих чуть крупнее, чтобы легче попасть кликом
+const FOREST_TREES := 44
+const FOREST_HALF_SIZE := Vector2(145, 100)
+const GRASS_TUFTS := 160
+const SCENERY_SEED := 20261215                 # декор не влияет на симуляцию, поэтому свой генератор
+const WALK_BOB := 0.9                          # покачивание при ходьбе, пикселей
+const NIGHT_TINT := Color(0.72, 0.78, 1.0)     # оттенок жителей глубокой ночью
 
 var world
 var speed_index := 0
@@ -27,6 +61,10 @@ var hud: Label
 var camera: CameraController
 var message := ""
 var message_time := 0.0
+var trees: Array = []        # [{pos, tex, scale, flip}], отсортированы по y
+var tufts: Array = []        # позиции пучков травы
+var facing := {}             # id жителя -> 1 или -1 (смотрит вправо/влево)
+var anim_time := 0.0
 
 
 func _ready() -> void:
@@ -48,6 +86,8 @@ func _ready() -> void:
 
 	randomize()
 	world = World.new(seed_value if seed_value >= 0 else randi(), 24)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_build_scenery()
 	camera = CameraController.new()
 	camera.world_rect = Rect2(Vector2.ZERO, WORLD_SIZE)
 	add_child(camera)
@@ -97,6 +137,7 @@ func _process(delta: float) -> void:
 	var pv = world.possessed_villager()
 	camera.follow_target = pv.position if pv != null else null
 	message_time = maxf(message_time - delta, 0.0)
+	anim_time += delta
 	_update_hud()
 	queue_redraw()
 
@@ -185,41 +226,112 @@ func _update_hud() -> void:
 	hud.text = "\n".join(lines)
 
 
+## Расставить декор: деревья леса и пучки травы. Один раз при запуске.
+func _build_scenery() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = SCENERY_SEED
+	for i in FOREST_TREES:
+		var off := Vector2(r.randf_range(-1.0, 1.0), r.randf_range(-1.0, 1.0)) * FOREST_HALF_SIZE
+		# Ели чаще, берёзы реже — опушка смешанного леса.
+		var kind := 2 if r.randf() < 0.2 else r.randi_range(0, 1)
+		trees.append({
+			"pos": world.forest_pos + off,
+			"tex": TEX_TREES[kind],
+			"scale": r.randf_range(1.0, 1.45),
+			"flip": r.randf() < 0.5,
+		})
+	trees.sort_custom(func(a, b): return a.pos.y < b.pos.y)
+	var no_tufts := [
+		Rect2(world.field_pos - Vector2(115, 85), Vector2(230, 170)),
+		Rect2(world.market_pos - Vector2(85, 60), Vector2(170, 120)),
+	]
+	while tufts.size() < GRASS_TUFTS:
+		var p := Vector2(r.randf_range(0, WORLD_SIZE.x), r.randf_range(0, WORLD_SIZE.y))
+		if not no_tufts.any(func(rect): return rect.has_point(p)):
+			tufts.append(p)
+
+
+## Нарисовать спрайт так, чтобы точка anchor исходного SVG попала в pos.
+func _sprite(tex: Texture2D, pos: Vector2, anchor: Vector2, k := 1.0, flip := false, tint := Color.WHITE) -> void:
+	var size := tex.get_size() * SPRITE_SCALE * k
+	var a := anchor * SPRITE_SCALE * k
+	if flip:
+		a.x = size.x - a.x
+		draw_texture_rect(tex, Rect2(pos - a + Vector2(size.x, 0), Vector2(-size.x, size.y)), false, tint)
+	else:
+		draw_texture_rect(tex, Rect2(pos - a, size), false, tint)
+
+
+func _glow(pos: Vector2, size: float, color: Color) -> void:
+	draw_texture_rect(TEX_GLOW, Rect2(pos - Vector2(size, size) * 0.5, Vector2(size, size)), false, color)
+
+
+func _label(font: Font, pos: Vector2, text: String) -> void:
+	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 80, 14, 4, COLOR_LABEL_OUTLINE)
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 80, 14, COLOR_LABEL)
+
+
 func _draw() -> void:
 	# Фон и затемнение рисуем на всю видимую область, а не только на карту.
 	var screen_rect: Rect2 = camera.visible_world_rect().merge(Rect2(Vector2.ZERO, WORLD_SIZE))
 	var font := ThemeDB.fallback_font
 	draw_rect(screen_rect, COLOR_GRASS)
+	for p in tufts:
+		_sprite(TEX_TUFT, p, Vector2(12, 17))
 
-	# Поле, лес, рынок.
-	draw_rect(Rect2(world.field_pos - Vector2(110, 80), Vector2(220, 160)), COLOR_FIELD)
-	for i in 12:
-		var off := Vector2(-90 + (i % 4) * 60, -60 + (i / 4) * 55)
-		draw_circle(world.forest_pos + off, 26.0, COLOR_FOREST)
-	draw_rect(Rect2(world.market_pos - Vector2(40, 30), Vector2(80, 60)), COLOR_MARKET)
-	draw_string(font, world.field_pos + Vector2(-20, -88), "Поле", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-	draw_string(font, world.forest_pos + Vector2(-16, -95), "Лес", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-	draw_string(font, world.market_pos + Vector2(-24, -36), "Рынок", HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	# Земля: поле и утоптанная площадь рынка.
+	_sprite(TEX_FIELD, world.field_pos, TEX_FIELD.get_size() * 0.5)
+	_sprite(TEX_PLAZA, world.market_pos + Vector2(0, 8), TEX_PLAZA.get_size() * 0.5)
 
+	# Избы, прилавок и деревья — по возрастанию y, чтобы ближние перекрывали дальние.
+	var props: Array = []
 	for v in world.villagers:
-		draw_rect(Rect2(v.home - Vector2(9, 9), Vector2(18, 18)), COLOR_HOUSE)
+		props.append([v.home.y, TEX_HOUSE, v.home, ANCHOR_HOUSE, 1.0, false])
+	props.append([world.market_pos.y + 30.0, TEX_MARKET, world.market_pos, TEX_MARKET.get_size() * 0.5, 1.0, false])
+	for t in trees:
+		props.append([t.pos.y, t.tex, t.pos, ANCHOR_TREE, t.scale, t.flip])
+	props.sort_custom(func(a, b): return a[0] < b[0])
+	for pr in props:
+		_sprite(pr[1], pr[2], pr[3], pr[4], pr[5])
 
-	# Ночь: затемнение.
+	# Ночь: затемнение и тёплый свет в окнах.
 	var darkness := _darkness(world.clock.hour())
 	if darkness > 0.0:
-		draw_rect(screen_rect, Color(0.02, 0.03, 0.12, darkness))
+		draw_rect(screen_rect, Color(COLOR_NIGHT, darkness))
+		var light := Color(COLOR_WINDOW_LIGHT, clampf(darkness * 2.0, 0.0, 1.0))
+		for v in world.villagers:
+			var top_left: Vector2 = v.home - ANCHOR_HOUSE * SPRITE_SCALE
+			for w in HOUSE_WINDOWS:
+				var wp: Vector2 = top_left + w * SPRITE_SCALE
+				draw_rect(Rect2(wp - Vector2(2.5, 1.8), Vector2(5, 3.6)), light)
+				_glow(wp, WINDOW_GLOW_SIZE, Color(light, light.a * 0.55))
+
+	_label(font, world.field_pos + Vector2(-40, -88), "Поле")
+	_label(font, world.forest_pos + Vector2(-40, -108), "Лес")
+	_label(font, world.market_pos + Vector2(-40, -36), "Рынок")
 
 	# Жители. Позиция плавно интерполируется между тиками.
 	var alpha := 0.0 if paused else clampf(accumulator, 0.0, 1.0)
-	for v in world.villagers:
+	var tint := Color.WHITE.lerp(NIGHT_TINT, darkness / 0.45)
+	var sorted_villagers: Array = world.villagers.duplicate()
+	sorted_villagers.sort_custom(func(a, b): return a.position.y < b.position.y)
+	for v in sorted_villagers:
 		var pos: Vector2 = v.prev_position.lerp(v.position, alpha)
-		var color := COLOR_FARMER if v.profession == Villager.Profession.FARMER else COLOR_WOODCUTTER
-		if v.state == Villager.State.SLEEPING:
-			color = color.darkened(0.45)
-			draw_string(font, pos + Vector2(6, -8), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.8, 0.9, 1.0))
+		var farmer: bool = v.profession == Villager.Profession.FARMER
+		var dx: float = v.position.x - v.prev_position.x
+		if absf(dx) > 0.01:
+			facing[v.id] = 1 if dx > 0.0 else -1
+		var flip: bool = facing.get(v.id, 1) < 0
 		if v.possessed:
-			draw_circle(pos, 11.0, Color.WHITE)
-		draw_circle(pos, 7.0, color)
+			var pulse := 1.0 + sin(anim_time * 3.0) * POSSESS_PULSE
+			_glow(pos, POSSESS_GLOW_SIZE * pulse, COLOR_POSSESS_GLOW)
+		if v.state == Villager.State.SLEEPING:
+			_sprite(TEX_FARMER_SLEEP if farmer else TEX_WOODCUTTER_SLEEP, pos, ANCHOR_SLEEP, SLEEP_SCALE, false, tint)
+		else:
+			var bob := 0.0
+			if v.state == Villager.State.WALKING or v.state == Villager.State.WORKING:
+				bob = -absf(sin(anim_time * 10.0 + v.id)) * WALK_BOB
+			_sprite(TEX_FARMER if farmer else TEX_WOODCUTTER, pos + Vector2(0, bob), ANCHOR_AWAKE, 1.0, flip, tint)
 
 
 func _darkness(hour: int) -> float:
