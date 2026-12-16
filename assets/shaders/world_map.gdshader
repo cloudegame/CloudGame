@@ -81,7 +81,8 @@ vec2 blobs(vec2 q, float radius, float aa) {
 }
 
 // Узор биома поверх основного цвета. q — координаты в клетках карты, px — размер пикселя экрана в клетках.
-vec3 biome_pattern(int id, vec3 col, vec2 q, float px, float shade) {
+// shade — освещённость с мелкими «скалами», shade_soft — только по рельефу клеток (гладкая).
+vec3 biome_pattern(int id, vec3 col, vec2 q, float px, float shade, float shade_soft) {
 	float aa = clamp(px * 0.9, 0.02, 0.4);
 	if (id == 1 || id == 9) {
 		// Лес: кроны деревьев. Тайга — мельче, гуще и темнее.
@@ -122,8 +123,9 @@ vec3 biome_pattern(int id, vec3 col, vec2 q, float px, float shade) {
 		float crest = 1.0 - smoothstep(0.0, 0.08 + aa, abs(s - 0.92));
 		col = mix(col, hex3(0xb58f55), crest * 0.55);
 	} else if (id == 4) {
-		// Снег: голубоватая тень на склонах и снежные гребни.
-		col = mix(col, hex3(0xaebfd2), clamp(1.0 - shade, 0.0, 1.0) * 1.3);
+		// Снег: голубоватая тень на склонах. Берём гладкую освещённость: мелкий шум «скал» на белом
+		// при приближении распадается на чёрно-белые точки («соль с перцем»).
+		col = mix(col, hex3(0xaebfd2), smoothstep(0.0, 0.45, 1.0 - shade_soft) * 0.85);
 	} else if (id == 5) {
 		// Тундра: лишайник пятнами и мелкие кочки.
 		col = mix(col, hex3(0x8f9572), smoothstep(0.45, 0.7, nz_fbm3(q * 0.4 + 2.0)) * 0.6);
@@ -193,17 +195,23 @@ void fragment() {
 		vec2 e = 1.0 / map_cells;
 		float gx = height_at(UV + vec2(e.x, 0.0)) - height_at(UV - vec2(e.x, 0.0));
 		float gy = height_at(UV + vec2(0.0, e.y)) - height_at(UV - vec2(0.0, e.y));
+		vec3 L = normalize(vec3(-1.0, -1.0, 1.4));
+		vec3 n_soft = normalize(vec3(-gx * 14.0 * relief_strength, -gy * 14.0 * relief_strength, 1.0));
+		float shade_soft = clamp(dot(n_soft, L) / L.z, 0.45, 1.35);
 		float above = max(h - sea_level, 0.0);
 		float rough = 0.01 + 0.035 * smoothstep(0.3, 0.7, above);
+		// Доля снега под пикселем (из тех же четырёх соседних клеток): на снегу «скалы» почти не рисуем.
+		float snow_k = mix(mix(float(b00 == 4), float(b10 == 4), f.x), mix(float(b01 == 4), float(b11 == 4), f.x), f.y);
+		rough *= 1.0 - 0.8 * snow_k;
 		float n0 = nz_fbm3(q * 0.45);
 		gx += (nz_fbm3(q * 0.45 + vec2(0.3, 0.0)) - n0) * rough * 6.0;
 		gy += (nz_fbm3(q * 0.45 + vec2(0.0, 0.3)) - n0) * rough * 6.0;
 		vec3 n = normalize(vec3(-gx * 14.0 * relief_strength, -gy * 14.0 * relief_strength, 1.0));
-		vec3 L = normalize(vec3(-1.0, -1.0, 1.4));
-		float shade = dot(n, L) / L.z;
-		shade = clamp(shade, 0.45, 1.35);
+		float shade = clamp(dot(n, L) / L.z, 0.45, 1.35);
+		// На белом снеге мелкий шум превращается в рябь: там свет только по рельефу клеток (гладкий).
+		shade = mix(shade, mix(shade_soft, 1.0, 0.25), snow_k);
 
-		col = biome_pattern(dom, col, q, px, shade);
+		col = biome_pattern(dom, col, q, px, shade, shade_soft);
 		// Свет тёплый, тень холодная.
 		vec3 lit = col * mix(SHADOW_TINT * 1.4, LIGHT_TINT, smoothstep(0.45, 1.0, shade));
 		col = mix(col * shade, lit * max(shade, 0.85), 0.5);

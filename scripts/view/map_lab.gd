@@ -79,6 +79,19 @@ const COLOR_INK := Color("2e2a24")
 const COLOR_SEA_TEXT := Color(0.86, 0.93, 0.95, 0.85)
 const COLOR_SEA_OUTLINE := Color(0.08, 0.2, 0.32, 0.45)
 const COLOR_MOUNTAIN_TEXT := Color("3b2f24")
+const SPACING_STATE := 5.0
+const SPACING_SEA := 3.0
+const SKEW_SEA := -0.22
+## Если название государства не помещается в его земли — пробуем мельче и плотнее: [размер шрифта, разрядка].
+const STATE_LABEL_TIERS := [[FONT_STATE, SPACING_STATE], [17, 3.0], [14, 1.5]]
+const LABEL_PAD_PX := 4.0               # запас вокруг подписи в пикселях экрана
+const LABEL_GAP_PX := 12.0             # зазор между соседними подписями в пикселях экрана
+const LABEL_MAP_MARGIN := 2.0           # клеток от края карты
+const LABEL_MISS_ALLOWED := 0.03        # доля точек под подписью, которые могут попасть «не туда» (шум границы)
+const SEA_LABEL_MIN_DIST := 110.0      # клеток между названиями морей
+const SEA_LABEL_EDGE := 5.0             # клеток от края карты до названия моря
+const MOUNTAIN_LABEL_REACH := 40        # клеток от вершины, где ищем место под «Белые горы»
+const HUD_BG := Color(0.05, 0.1, 0.16, 0.78)
 
 # Виды: [режим, масштаб (0 — карта целиком), куда смотреть].
 const VIEWS := {
@@ -111,9 +124,10 @@ var water_img := PackedByteArray()
 var rivers: Array = []          # PackedVector2Array в координатах клеток (сглаженные)
 var river_ends: Array = []      # чем кончается река: sea, join, lake
 var lakes: Array = []           # Vector2 — центр озера, клетки
-var states: Array = []          # {name, color, capital: Vector2i, capital_name, label_cell: Vector2}
+var states: Array = []          # {name, color, capital: Vector2i, capital_name, centroid, label_cell: Vector2, font, spacing}
 var towns: Array = []           # {name, cell: Vector2i, state}
 var sea_labels: Array = []      # [name, Vector2 клетка]
+var label_boxes: Array = []     # Rect2 в клетках: места, занятые подписями и значками (при масштабе «карта целиком»)
 var mountain_label := Vector2(-1, -1)
 
 
@@ -139,6 +153,9 @@ func _ready() -> void:
 	var started := Time.get_ticks_msec()
 	world = GameWorld.new({"seed": seed_value})
 	rng.seed = seed_value * 7919 + 13
+	# Масштаб «карта целиком» нужен заранее: по нему подписи примеряются к земле (там они крупнее всего в клетках).
+	var vp := get_viewport_rect().size
+	fit_zoom = minf(vp.x / _map_size_px().x, vp.y / _map_size_px().y) * FIT_MARGIN
 	_build_biomes()
 	_build_rivers()
 	_build_states()
@@ -153,8 +170,6 @@ func _ready() -> void:
 	camera.world_rect = Rect2(Vector2.ZERO, map_size)
 	add_child(camera)
 	camera.make_current()
-	var vp := get_viewport_rect().size
-	fit_zoom = minf(vp.x / map_size.x, vp.y / map_size.y) * FIT_MARGIN
 	camera.zoom_min = fit_zoom * 0.8
 	camera.zoom_max = ZOOM_IN_MAX
 
@@ -166,6 +181,15 @@ func _ready() -> void:
 	hud.add_theme_color_override("font_color", Color.WHITE)
 	hud.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud.add_theme_constant_override("outline_size", 4)
+	# Подложка: строка подсказки читается и на снегу, и на море.
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = HUD_BG
+	bg.set_corner_radius_all(4)
+	bg.content_margin_left = 8
+	bg.content_margin_right = 8
+	bg.content_margin_top = 3
+	bg.content_margin_bottom = 4
+	hud.add_theme_stylebox_override("normal", bg)
 	hud_layer.add_child(hud)
 
 	_set_view(view if VIEWS.has(view) else "world")
@@ -375,9 +399,9 @@ func _draw_overlay(c: Node2D) -> void:
 	var nature_a := 1.0 - smoothstep(NATURE_LABEL_FADE[0], NATURE_LABEL_FADE[1], z)
 	if nature_a > 0.01:
 		for s in sea_labels:
-			_text(c, s[1], s[0], FONT_SEA, COLOR_SEA_TEXT, COLOR_SEA_OUTLINE, 3.0, -0.22, nature_a, Vector2.ZERO, 2)
+			_text(c, s[1], s[0], FONT_SEA, COLOR_SEA_TEXT, COLOR_SEA_OUTLINE, SPACING_SEA, SKEW_SEA, nature_a, Vector2.ZERO, 2)
 		if mountain_label.x >= 0.0 and not political:
-			_text(c, mountain_label, MOUNTAIN_NAME, FONT_MOUNTAIN, COLOR_MOUNTAIN_TEXT, Color(COLOR_PAPER, 0.95), 2.0, 0.0, nature_a)
+			_text(c, mountain_label, MOUNTAIN_NAME, FONT_MOUNTAIN, COLOR_MOUNTAIN_TEXT, Color(COLOR_PAPER, 0.95), 2.0, 0.0, nature_a, Vector2.ZERO, 5)
 	if not political:
 		return
 	var town_a := smoothstep(TOWN_LABEL_SHOW[0], TOWN_LABEL_SHOW[1], z)
@@ -393,8 +417,8 @@ func _draw_overlay(c: Node2D) -> void:
 	var state_a := 1.0 - smoothstep(STATE_LABEL_FADE[0], STATE_LABEL_FADE[1], z)
 	if state_a > 0.01:
 		for s in states:
-			_text(c, s.label_cell, s.name.to_upper(), FONT_STATE, (s.color as Color).darkened(0.55),
-				Color(COLOR_PAPER, 0.8), 5.0, 0.0, state_a)
+			_text(c, s.label_cell, s.name.to_upper(), s.font, (s.color as Color).darkened(0.55),
+				Color(COLOR_PAPER, 0.8), s.spacing, 0.0, state_a)
 	c.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
@@ -406,12 +430,9 @@ func _text(c: Node2D, cell: Vector2, text: String, size: int, color: Color, outl
 	var pos := cell * CELL_PX
 	c.draw_set_transform_matrix(Transform2D(Vector2(1.0 / z, 0.0), Vector2(skew / z, 1.0 / z), pos))
 	var widths: Array = []
-	var total := 0.0
 	for ch in text:
-		var wch := font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-		widths.append(wch)
-		total += wch + spacing
-	total -= spacing
+		widths.append(font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+	var total := _text_width(text, size, spacing)
 	var base := Vector2(-total * 0.5, size * 0.35) + offset
 	var col := Color(color, color.a * alpha)
 	var out := Color(outline, outline.a * alpha)
@@ -426,6 +447,68 @@ func _text(c: Node2D, cell: Vector2, text: String, size: int, color: Color, outl
 				c.draw_string(font, Vector2(x, base.y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 			x += widths[i] + spacing
 			i += 1
+
+
+## Ширина подписи в пикселях экрана — буква за буквой с разрядкой, ровно как её рисует _text().
+func _text_width(text: String, size: int, spacing: float) -> float:
+	var font := ThemeDB.fallback_font
+	var total := 0.0
+	for ch in text:
+		total += font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + spacing
+	return maxf(0.0, total - spacing)
+
+
+## Прямоугольник подписи в клетках при масштабе «карта целиком»: при нём подпись занимает больше всего клеток.
+## offset_px — сдвиг текста от точки в пикселях экрана (как в _text()).
+func _label_box(center: Vector2, text: String, size: int, spacing: float, skew := 0.0,
+		offset_px := Vector2.ZERO) -> Rect2:
+	var px_per_cell := fit_zoom * CELL_PX
+	var w := _text_width(text, size, spacing) + absf(skew) * size + LABEL_PAD_PX * 2.0
+	var h := size * 1.0 + LABEL_PAD_PX * 2.0
+	var half := Vector2(w, h) * 0.5 / px_per_cell
+	return Rect2(center + offset_px / px_per_cell - half, half * 2.0)
+
+
+func _box_in_map(box: Rect2) -> bool:
+	var m = world.map
+	return box.position.x >= LABEL_MAP_MARGIN and box.position.y >= LABEL_MAP_MARGIN \
+		and box.end.x <= m.width - LABEL_MAP_MARGIN and box.end.y <= m.height - LABEL_MAP_MARGIN
+
+
+## Свободно ли место: подпись не задевает другие подписи и значки, между ними зазор LABEL_GAP_PX пикселей экрана.
+func _box_free(box: Rect2) -> bool:
+	var gap := LABEL_GAP_PX / (fit_zoom * CELL_PX)
+	var grown := box.grow(gap)
+	for other in label_boxes:
+		if grown.intersects(other):
+			return false
+	return true
+
+
+## Подходят ли клетки под подписью (кроме доли miss_allowed). kind: "sea" — море, "region" — земли государства
+## region, "highland" — суша без снега и голого камня. Проверка с шагом около клетки, с ранним выходом.
+func _box_fits(box: Rect2, kind: String, region := 0, miss_allowed := LABEL_MISS_ALLOWED) -> bool:
+	var m = world.map
+	var nx := maxi(2, int(ceil(box.size.x)) + 1)
+	var ny := maxi(2, int(ceil(box.size.y)) + 1)
+	var max_miss := int(float(nx * ny) * miss_allowed)
+	var miss := 0
+	for j in ny:
+		var y := clampi(int(box.position.y + box.size.y * j / (ny - 1)), 0, m.height - 1)
+		for i in nx:
+			var x := clampi(int(box.position.x + box.size.x * i / (nx - 1)), 0, m.width - 1)
+			var ok := false
+			if kind == "sea":
+				ok = m.is_sea(x, y)
+			elif kind == "region":
+				ok = regions[m.index(x, y)] == region
+			else:
+				ok = not m.is_sea(x, y) and not (biomes[m.index(x, y)] in [Biome.SNOW, Biome.MOUNTAIN])
+			if not ok:
+				miss += 1
+				if miss > max_miss:
+					return false
+	return true
 
 
 func _icon_capital(c: Node2D, cell: Vector2, color: Color) -> void:
@@ -704,9 +787,11 @@ func _build_states() -> void:
 			"color": STATE_COLORS[k % STATE_COLORS.size()],
 			"capital": capitals[k],
 			"capital_name": CAPITAL_NAMES[k % CAPITAL_NAMES.size()],
-			"label_cell": _state_label_cell(k + 2, centroid, capitals[k]),
+			"centroid": centroid,
+			"label_cell": centroid,
+			"font": FONT_STATE,
+			"spacing": SPACING_STATE,
 		})
-	_separate_state_labels()
 	var town_spots: Array = []
 	for y in range(3, m.height - 3, 3):
 		for x in range(3, m.width - 3, 3):
@@ -734,19 +819,6 @@ func _build_states() -> void:
 		name_i += 1
 
 
-## Подписи соседних государств не должны налезать друг на друга: раздвигаем по вертикали.
-func _separate_state_labels() -> void:
-	for it in 4:
-		for a in states.size():
-			for b in range(a + 1, states.size()):
-				var pa: Vector2 = states[a].label_cell
-				var pb: Vector2 = states[b].label_cell
-				if absf(pa.x - pb.x) < 60.0 and absf(pa.y - pb.y) < 9.0:
-					var push := 5.0 if pb.y >= pa.y else -5.0
-					states[b].label_cell = pb + Vector2(0, push)
-					states[a].label_cell = pa - Vector2(0, push)
-
-
 func _step_cost(i: int) -> int:
 	var b := biomes[i]
 	var c := 2
@@ -761,65 +833,139 @@ func _step_cost(i: int) -> int:
 	return c
 
 
-## Место подписи государства: у «центра тяжести», но не на столице (иначе подписи налезают друг на друга).
-func _state_label_cell(region: int, centroid: Vector2, capital: Vector2i) -> Vector2:
-	var cell := _nearest_cell_of(region, centroid)
-	var cap := Vector2(capital)
-	if absf(cell.y - cap.y) < 14.0 and absf(cell.x - cap.x) < 45.0:
-		var down := _nearest_cell_of(region, cap + Vector2(0, 17))
-		var up := _nearest_cell_of(region, cap + Vector2(0, -20))
-		cell = down if down.distance_to(cap + Vector2(0, 17)) <= up.distance_to(cap + Vector2(0, -20)) else up
-	return cell + Vector2(0.5, 0.5)
-
-
-func _nearest_cell_of(region: int, target: Vector2) -> Vector2:
-	var m = world.map
-	var best := target
-	var best_d := INF
-	for y in range(0, m.height, 2):
-		for x in range(0, m.width, 2):
-			if regions[m.index(x, y)] == region:
-				var d := Vector2(x, y).distance_squared_to(target)
-				if d < best_d:
-					best_d = d
-					best = Vector2(x, y)
-	return best
-
-
-## Подписи природы: самые глубокие места в разных частях моря и самая высокая гора.
+## Подписи: сначала моря, потом государства, потом горы. Каждая подпись примеряется по реальной ширине текста
+## (с разрядкой, при масштабе «карта целиком») и встаёт только туда, где целиком лежит на своём месте
+## и не задевает другие подписи, значки столиц и край карты.
 func _build_labels() -> void:
+	# Значки и названия столиц заняты заранее: на них подписи не ставим.
+	for s in states:
+		var cap := Vector2(s.capital) + Vector2(0.5, 0.5)
+		label_boxes.append(_label_box(cap, s.capital_name, FONT_CAPITAL, 0.0, 0.0, Vector2(0, -15)))
+		label_boxes.append(_label_box(cap, "OO", 8, 0.0))
+	_build_sea_labels()
+	_build_state_labels()
+	_build_mountain_label()
+
+
+## Моря: самое глубокое место в каждой части карты, где подпись целиком лежит на воде.
+func _build_sea_labels() -> void:
 	var m = world.map
 	var parts := [Rect2i(0, 0, m.width / 3, m.height), Rect2i(m.width / 3, m.height / 2, m.width / 3, m.height / 2),
 		Rect2i(2 * m.width / 3, 0, m.width / 3, m.height), Rect2i(m.width / 3, 0, m.width / 3, m.height / 2)]
 	var k := 0
 	for part in parts:
-		var best := Vector2i(-1, -1)
+		var sea_name: String = SEA_NAMES[k % SEA_NAMES.size()]
+		var best := Vector2(-1, -1)
+		var best_box := Rect2()
 		var best_score := -INF
-		for y in range(part.position.y + 12, part.end.y - 12, 4):
-			for x in range(part.position.x + 40, part.end.x - 40, 4):
-				# Глубина с поправкой: место должно быть далеко от суши во все стороны.
-				var score := 0.0
-				var all_sea := true
-				for d in [Vector2i(0, 0), Vector2i(18, 0), Vector2i(-18, 0), Vector2i(0, 8), Vector2i(0, -8)]:
-					var px: int = x + d.x
-					var py: int = y + d.y
-					if not m.is_sea(px, py):
-						all_sea = false
-						break
-					score -= m.get_height(px, py)
-				if all_sea and score > best_score:
+		for y in range(part.position.y, part.end.y, 3):
+			for x in range(part.position.x, part.end.x, 3):
+				if not m.is_sea(x, y):
+					continue
+				# Глубина: чем дальше от суши, тем лучше.
+				var score: float = -m.get_height(x, y)
+				if score <= best_score:
+					continue
+				var p := Vector2(x, y) + Vector2(0.5, 0.5)
+				if _near_sea_label(p):
+					continue
+				var box := _label_box(p, sea_name, FONT_SEA, SPACING_SEA, SKEW_SEA)
+				if _box_in_map(box.grow(SEA_LABEL_EDGE - LABEL_MAP_MARGIN)) and _box_free(box) \
+						and _box_fits(box.grow(1.0), "sea", 0, 0.0):
 					best_score = score
-					best = Vector2i(x, y)
-		if best.x >= 0:
-			sea_labels.append([SEA_NAMES[k % SEA_NAMES.size()], Vector2(best) + Vector2(0.5, 0.5)])
+					best = p
+					best_box = box
+		if best.x >= 0.0:
+			sea_labels.append([sea_name, best])
+			label_boxes.append(best_box)
 			k += 1
+
+
+## Названия морей не должны стоять кучей: между ними не меньше SEA_LABEL_MIN_DIST клеток.
+func _near_sea_label(p: Vector2) -> bool:
+	for sl in sea_labels:
+		if (sl[1] as Vector2).distance_to(p) < SEA_LABEL_MIN_DIST:
+			return true
+	return false
+
+
+## Государства: ближайшее к «центру тяжести» место, где название целиком лежит на своей земле.
+## Не помещается — пробуем шрифт мельче и разрядку плотнее.
+func _build_state_labels() -> void:
+	var m = world.map
+	for k in states.size():
+		var s: Dictionary = states[k]
+		var region := k + 2
+		var text: String = s.name.to_upper()
+		var centroid: Vector2 = s.centroid
+		var cells: Array = []
+		for y in range(0, m.height, 2):
+			for x in range(0, m.width, 2):
+				if regions[m.index(x, y)] == region:
+					cells.append(Vector2(x, y) + Vector2(0.5, 0.5))
+		cells.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+			return a.distance_squared_to(centroid) < b.distance_squared_to(centroid))
+		var tiers: Array = STATE_LABEL_TIERS.duplicate()
+		# Последняя попытка: самым мелким шрифтом, допуская больше «чужих» клеток под подписью.
+		tiers.append([STATE_LABEL_TIERS[-1][0], STATE_LABEL_TIERS[-1][1], 0.15])
+		var placed := false
+		for tier in tiers:
+			var miss: float = tier[2] if tier.size() > 2 else LABEL_MISS_ALLOWED
+			for p in cells:
+				var box := _label_box(p, text, tier[0], tier[1])
+				if _box_in_map(box) and _box_free(box) and _box_fits(box, "region", region, miss):
+					s.label_cell = p
+					s.font = tier[0]
+					s.spacing = tier[1]
+					label_boxes.append(box)
+					placed = true
+					break
+			if placed:
+				break
+		if not placed:
+			s.label_cell = Vector2(s.capital) + Vector2(0.5, 3.5)
+			s.font = STATE_LABEL_TIERS[-1][0]
+			s.spacing = STATE_LABEL_TIERS[-1][1]
+
+
+## Горы: рядом с самой высокой вершиной, но у подножия — на тёмной земле без снега и светлого камня:
+## там тёмные буквы на светлой обводке читаются.
+func _build_mountain_label() -> void:
+	var m = world.map
+	var peak := Vector2i(-1, -1)
 	var top := -INF
 	for y in m.height:
 		for x in m.width:
 			var hh: float = m.get_height(x, y)
 			if hh > top:
 				top = hh
-				mountain_label = Vector2(x + 0.5, y + 12.5)
+				peak = Vector2i(x, y)
+	if peak.x < 0:
+		return
+	var target := Vector2(peak) + Vector2(0.5, 6.5)   # чуть ниже вершины: склон под ней
+	var cells: Array = []
+	for y in range(maxi(0, peak.y - MOUNTAIN_LABEL_REACH), mini(m.height, peak.y + MOUNTAIN_LABEL_REACH), 2):
+		for x in range(maxi(0, peak.x - MOUNTAIN_LABEL_REACH), mini(m.width, peak.x + MOUNTAIN_LABEL_REACH), 2):
+			cells.append(Vector2(x, y) + Vector2(0.5, 0.5))
+	cells.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.distance_squared_to(target) < b.distance_squared_to(target))
+	# Подписи гор и государств не видны одновременно: сверяемся только с морями.
+	var sea_boxes: Array = []
+	for sl in sea_labels:
+		sea_boxes.append(_label_box(sl[1], sl[0], FONT_SEA, SPACING_SEA, SKEW_SEA))
+	for p in cells:
+		var box := _label_box(p, MOUNTAIN_NAME, FONT_MOUNTAIN, 2.0)
+		var free := true
+		for sb in sea_boxes:
+			if box.intersects(sb):
+				free = false
+				break
+		if free and _box_in_map(box) and _box_fits(box, "highland", 0, 0.1):
+			mountain_label = p
+			return
+	# Места без снега рядом нет — ставим под вершиной, но в пределах карты.
+	var half := _label_box(target, MOUNTAIN_NAME, FONT_MOUNTAIN, 2.0).size * 0.5 + Vector2.ONE * LABEL_MAP_MARGIN
+	mountain_label = target.clamp(half, Vector2(m.width, m.height) - half)
 
 
 ## Устье самой длинной реки в тёплых краях — туда смотрит камера на видах перехода.
