@@ -1,23 +1,8 @@
 Name: gdtoolkit
 Version: 4.8.0
-reformatted scripts/sim/biomes.gd
-reformatted scripts/sim/hydrology.gd
-reformatted scripts/sim/world_map.gd
-reformatted scripts/sim/world_generator.gd
-reformatted scripts/sim/climate.gd
-reformatted scripts/view/world_view.gd
-reformatted tests/run_tests.gd
-7 files reformatted, 18 files left unchanged.
+0 files reformatted, 25 files left unchanged.
 === gdlint
-scripts/sim/world_generator.gd:217: Error: Definition out of order in global scope (class-definitions-order)
-scripts/sim/world_generator.gd:312: Error: Definition out of order in global scope (class-definitions-order)
-scripts/sim/world_generator.gd:313: Error: Definition out of order in global scope (class-definitions-order)
-scripts/sim/world_generator.gd:314: Error: Definition out of order in global scope (class-definitions-order)
-tests/run_tests.gd:514: Error: Definition out of order in global scope (class-definitions-order)
-tests/run_tests.gd:515: Error: Definition out of order in global scope (class-definitions-order)
-tests/run_tests.gd:516: Error: Definition out of order in global scope (class-definitions-order)
-tests/run_tests.gd:527: Error: Definition out of order in global scope (class-definitions-order)
-Failure: 8 problems found
+Success: no problems found
 === gdlint --dump-default-config
 class-definitions-order:
 - tools
