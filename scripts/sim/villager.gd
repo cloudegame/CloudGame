@@ -80,7 +80,11 @@ func tick(world) -> void:
 		energy = maxf(energy - ENERGY_AWAKE, 0.0)
 
 	if possessed:
-		return  # телом управляет игрок
+		# Телом управляет игрок. Работа, начатая клавишей E, идёт с той же скоростью,
+		# что у ИИ, пока игрок стоит у места работы.
+		if state == State.WORKING and position.distance_to(work) < INTERACT_DIST:
+			_do_work()
+		return
 
 	_think(world)
 
@@ -202,10 +206,13 @@ func player_action(world) -> String:
 		_trade(world.market)
 		return "Поторговал на рынке"
 	if position.distance_to(work) < INTERACT_DIST:
+		# Работа занимает игровое время: товар появится через TICKS_PER_PRODUCT тиков,
+		# как у жителей под управлением ИИ. Шаг в сторону (WASD) прерывает работу.
+		var item := "еда" if profession == Profession.FARMER else "дрова"
+		if state == State.WORKING:
+			return "Работаешь: +1 %s каждые %d ч" % [item, TICKS_PER_PRODUCT]
 		state = State.WORKING
-		for i in TICKS_PER_PRODUCT:
-			_do_work()
-		return "Поработал: +1 %s" % ("еда" if profession == Profession.FARMER else "дрова")
+		return "Начал работать: +1 %s каждые %d ч" % [item, TICKS_PER_PRODUCT]
 	if position.distance_to(home) < INTERACT_DIST and food > 0:
 		_eat()
 		return "Поел дома"
