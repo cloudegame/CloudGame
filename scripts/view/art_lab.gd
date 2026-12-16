@@ -31,22 +31,29 @@ const TEX_REEDS := preload("res://assets/sprites/nature/reeds.svg")
 const TEX_ROCK := preload("res://assets/sprites/nature/rock.svg")
 
 const SPRITE_SCALE := 1.0 / 3.0
-const SECTION := Vector2(640, 360)          # размер одного раздела лаборатории, пиксели мира
+const SECTION := Vector2(640, 360)  # размер одного раздела лаборатории, пиксели мира
 const LAB_SIZE := Vector2(SECTION.x * 2.0, SECTION.y * 3.0)
-const COLOR_NIGHT := Color(0.32, 0.37, 0.6)     # CanvasModulate ночью (как в витрине поселения)
-const CELL_PX := 64.0                       # клетка карты биомов в лаборатории
+const COLOR_NIGHT := Color(0.32, 0.37, 0.6)  # CanvasModulate ночью (как в витрине поселения)
+const CELL_PX := 64.0  # клетка карты биомов в лаборатории
 const DECOR_SEED := 20261216
 
 # Номера биомов — как в assets/shaders/ground.gdshader.
 enum Biome { GRASS, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH }
-const BIOME_NAMES := ["Трава", "Лесная подстилка", "Степь", "Песок пустыни", "Снег",
-	"Тундра", "Болото", "Камень гор", "Пляж"]
+const BIOME_NAMES := [
+	"Трава", "Лесная подстилка", "Степь", "Песок пустыни", "Снег", "Тундра", "Болото", "Камень гор", "Пляж"
+]
 
 # Точка основания (в пикселях SVG) и сила ветра для каждого спрайта.
 const ANCHORS := {
-	"fir": Vector2(48, 108), "pine": Vector2(48, 108), "birch": Vector2(48, 108),
-	"oak": Vector2(60, 112), "bush": Vector2(36, 48), "grass": Vector2(20, 32),
-	"grass_small": Vector2(12, 17), "grass_dry": Vector2(20, 30), "reeds": Vector2(20, 52),
+	"fir": Vector2(48, 108),
+	"pine": Vector2(48, 108),
+	"birch": Vector2(48, 108),
+	"oak": Vector2(60, 112),
+	"bush": Vector2(36, 48),
+	"grass": Vector2(20, 32),
+	"grass_small": Vector2(12, 17),
+	"grass_dry": Vector2(20, 30),
+	"reeds": Vector2(20, 52),
 	"rock": Vector2(24, 30),
 }
 
@@ -64,7 +71,10 @@ const VIEWS := {
 # Дикие животные (assets/sprites/animals/, README там же): точка основания в пикселях SVG и кадры.
 const ANIMAL_DIR := "res://assets/sprites/animals/"
 const ANIMAL_ANCHORS := {
-	"deer": Vector2(39, 72), "hare": Vector2(24, 40), "wolf": Vector2(33, 50), "bear": Vector2(42, 63),
+	"deer": Vector2(39, 72),
+	"hare": Vector2(24, 40),
+	"wolf": Vector2(33, 50),
+	"bear": Vector2(42, 63),
 }
 const ANIMAL_FRAMES := {
 	"deer": ["stand", "walk_0", "walk_1", "walk_2", "eat", "sleep"],
@@ -72,8 +82,8 @@ const ANIMAL_FRAMES := {
 	"wolf": ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"],
 	"bear": ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"],
 }
-const WALK_FPS := {"deer": 6.0, "hare": 5.0, "wolf": 7.0, "bear": 4.5}       # кадров шага в секунду
-const WALK_SPEED := {"deer": 9.0, "hare": 14.0, "wolf": 12.0, "bear": 6.0}   # пикселей мира в секунду
+const WALK_FPS := {"deer": 6.0, "hare": 5.0, "wolf": 7.0, "bear": 4.5}  # кадров шага в секунду
+const WALK_SPEED := {"deer": 9.0, "hare": 14.0, "wolf": 12.0, "bear": 6.0}  # пикселей мира в секунду
 const MAP_ICON_ANCHOR := Vector2(36, 36)
 
 # Карта биомов раздела «Биомы»: 10×6 клеток, соседи подобраны так, чтобы были видны переходы.
@@ -87,9 +97,15 @@ const MAP_BIOMES := [
 ]
 # Подписи биомов: клетка, где стоит подпись.
 const BIOME_LABELS := [
-	[Biome.SNOW, Vector2(0.9, 0.7)], [Biome.MOUNTAIN, Vector2(3.4, 1.0)], [Biome.TUNDRA, Vector2(5.9, 0.6)],
-	[Biome.FOREST, Vector2(8.2, 1.4)], [Biome.GRASS, Vector2(4.6, 3.0)], [Biome.SWAMP, Vector2(8.6, 3.4)],
-	[Biome.STEPPE, Vector2(0.9, 3.8)], [Biome.DESERT, Vector2(3.0, 5.0)], [Biome.BEACH, Vector2(6.6, 4.9)],
+	[Biome.SNOW, Vector2(0.9, 0.7)],
+	[Biome.MOUNTAIN, Vector2(3.4, 1.0)],
+	[Biome.TUNDRA, Vector2(5.9, 0.6)],
+	[Biome.FOREST, Vector2(8.2, 1.4)],
+	[Biome.GRASS, Vector2(4.6, 3.0)],
+	[Biome.SWAMP, Vector2(8.6, 3.4)],
+	[Biome.STEPPE, Vector2(0.9, 3.8)],
+	[Biome.DESERT, Vector2(3.0, 5.0)],
+	[Biome.BEACH, Vector2(6.6, 4.9)],
 ]
 # Раздел «Вода»: трава, у моря пляж (песок продолжается под водой).
 const MAP_WATER := [
@@ -136,7 +152,7 @@ var view_title: Label
 var rng := RandomNumberGenerator.new()
 var wind_material: ShaderMaterial
 var night_modulate: CanvasModulate
-var walkers: Array = []          # идущие звери: спрайт, вид, кадр, таймер, скорость
+var walkers: Array = []  # идущие звери: спрайт, вид, кадр, таймер, скорость
 var animal_textures := {}
 
 
@@ -234,6 +250,7 @@ func _take_screenshot(path: String, wait: float) -> void:
 
 # ---------- Разделы ----------
 
+
 func _build_biomes(origin: Vector2) -> void:
 	_ground(origin, MAP_BIOMES)
 	for item in BIOME_LABELS:
@@ -255,21 +272,30 @@ func _build_water(origin: Vector2) -> void:
 	for i in 22:
 		var a := rng.randf() * TAU
 		if a > PI * 1.15 and a < PI * 1.85 and rng.randf() < 0.6:
-			continue   # с верхней стороны камыш реже, чтобы гладь была видна
+			continue  # с верхней стороны камыш реже, чтобы гладь была видна
 		var r := lake_rect.size * 0.5 * rng.randf_range(0.88, 1.02)
 		_put(decor, "reeds", lake_rect.get_center() + Vector2(cos(a) * r.x, sin(a) * r.y), rng.randf_range(0.8, 1.1))
 	# Река: от верхнего края раздела, петляя, к морю.
 	var river := Line2D.new()
-	river.points = PackedVector2Array([
-		origin + Vector2(120, -10), origin + Vector2(135, 40), origin + Vector2(190, 80),
-		origin + Vector2(245, 95), origin + Vector2(285, 140), origin + Vector2(300, 190),
-		origin + Vector2(345, 225), origin + Vector2(375, 230),
-	])
+	river.points = PackedVector2Array(
+		[
+			origin + Vector2(120, -10),
+			origin + Vector2(135, 40),
+			origin + Vector2(190, 80),
+			origin + Vector2(245, 95),
+			origin + Vector2(285, 140),
+			origin + Vector2(300, 190),
+			origin + Vector2(345, 225),
+			origin + Vector2(375, 230),
+		]
+	)
 	river.width = 16.0
 	river.joint_mode = Line2D.LINE_JOINT_ROUND
 	river.texture_mode = Line2D.LINE_TEXTURE_TILE
 	river.texture = _white_texture()
-	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width, "length_uv": _line_length(river) / river.width})
+	river.material = _shader_material(
+		SHADER_RIVER, {"width_px": river.width, "length_uv": _line_length(river) / river.width}
+	)
 	add_child(river)
 	# Море с картой глубины: береговая линия изгибается.
 	var sea := TextureRect.new()
@@ -280,7 +306,9 @@ func _build_water(origin: Vector2) -> void:
 	sea.material = _shader_material(SHADER_SEA, {"depth_map": sea.texture})
 	add_child(sea)
 	# Немного зелени по берегам.
-	for p in [Vector2(40, 40), Vector2(70, 120), Vector2(230, 30), Vector2(215, 175), Vector2(250, 300), Vector2(12, 150)]:
+	for p in [
+		Vector2(40, 40), Vector2(70, 120), Vector2(230, 30), Vector2(215, 175), Vector2(250, 300), Vector2(12, 150)
+	]:
 		_put(decor, ["birch", "oak", "bush"][rng.randi() % 3], origin + p)
 	for i in 40:
 		var p := origin + Vector2(rng.randf_range(10, 330), rng.randf_range(10, 350))
@@ -297,9 +325,12 @@ func _build_flora(origin: Vector2) -> void:
 	var decor := _decor_layer()
 	# Ряд образцов с подписями.
 	var samples := [
-		["birch", "Берёза", Vector2(40, 120)], ["oak", "Дуб", Vector2(110, 120)],
-		["bush", "Куст", Vector2(175, 120)], ["fir", "Пихта", Vector2(300, 120)],
-		["pine", "Ель", Vector2(370, 120)], ["grass_dry", "Ковыль", Vector2(480, 120)],
+		["birch", "Берёза", Vector2(40, 120)],
+		["oak", "Дуб", Vector2(110, 120)],
+		["bush", "Куст", Vector2(175, 120)],
+		["fir", "Пихта", Vector2(300, 120)],
+		["pine", "Ель", Vector2(370, 120)],
+		["grass_dry", "Ковыль", Vector2(480, 120)],
 		["rock", "Валун", Vector2(560, 120)],
 	]
 	for s in samples:
@@ -317,7 +348,11 @@ func _build_flora(origin: Vector2) -> void:
 			Biome.FOREST:
 				_put(decor, ["fir", "pine", "pine", "bush"][rng.randi() % 4], p)
 				for j in 2:
-					_put(decor, ["fir", "pine"][rng.randi() % 2], p + Vector2(rng.randf_range(-22, 22), rng.randf_range(-16, 16)))
+					_put(
+						decor,
+						["fir", "pine"][rng.randi() % 2],
+						p + Vector2(rng.randf_range(-22, 22), rng.randf_range(-16, 16))
+					)
 			Biome.GRASS:
 				_put(decor, ["birch", "oak", "bush", "grass", "grass"][rng.randi() % 5], p)
 			_:
@@ -335,16 +370,22 @@ func _build_combo(origin: Vector2) -> void:
 	# Горный ручей в озеро.
 	var lake_rect := Rect2(origin + Vector2(250, 150), Vector2(120, 80))
 	var river := Line2D.new()
-	river.points = PackedVector2Array([
-		origin + Vector2(520, 60), origin + Vector2(470, 85), origin + Vector2(440, 130),
-		origin + Vector2(390, 150), origin + Vector2(345, 180),
-	])
+	river.points = PackedVector2Array(
+		[
+			origin + Vector2(520, 60),
+			origin + Vector2(470, 85),
+			origin + Vector2(440, 130),
+			origin + Vector2(390, 150),
+			origin + Vector2(345, 180),
+		]
+	)
 	river.width = 10.0
 	river.joint_mode = Line2D.LINE_JOINT_ROUND
 	river.texture_mode = Line2D.LINE_TEXTURE_TILE
 	river.texture = _white_texture()
-	river.material = _shader_material(SHADER_RIVER, {"width_px": river.width, "flow_speed": 0.6,
-		"length_uv": _line_length(river) / river.width})
+	river.material = _shader_material(
+		SHADER_RIVER, {"width_px": river.width, "flow_speed": 0.6, "length_uv": _line_length(river) / river.width}
+	)
 	add_child(river)
 	var lake := ColorRect.new()
 	lake.position = lake_rect.position
@@ -434,14 +475,23 @@ func _build_animals_world(origin: Vector2) -> void:
 				if rng.randf() < 0.3:
 					_put(decor, "rock", p, 0.7)
 	# Стадо оленей пасётся на лугу, один идёт к стаду.
-	var herd := [[Vector2(300, 150), "eat", false], [Vector2(335, 170), "stand", true], [Vector2(270, 185), "eat", true],
-		[Vector2(318, 205), "sleep", false], [Vector2(360, 138), "eat", false]]
+	var herd := [
+		[Vector2(300, 150), "eat", false],
+		[Vector2(335, 170), "stand", true],
+		[Vector2(270, 185), "eat", true],
+		[Vector2(318, 205), "sleep", false],
+		[Vector2(360, 138), "eat", false]
+	]
 	for d in herd:
 		_put_animal(decor, "deer", d[1], origin + d[0], d[2])
 	_add_walker(decor, "deer", origin + Vector2(410, 230), -1, origin.x + 340.0, origin.x + 470.0)
 	# Зайцы по краю луга и в степи.
-	for h in [[Vector2(200, 250), "eat", false], [Vector2(214, 262), "stand", true], [Vector2(505, 300), "sleep", false],
-			[Vector2(460, 95), "stand", false]]:
+	for h in [
+		[Vector2(200, 250), "eat", false],
+		[Vector2(214, 262), "stand", true],
+		[Vector2(505, 300), "sleep", false],
+		[Vector2(460, 95), "stand", false]
+	]:
 		_put_animal(decor, "hare", h[1], origin + h[0], h[2])
 	_add_walker(decor, "hare", origin + Vector2(540, 250), 1, origin.x + 470.0, origin.x + 620.0)
 	# Волчья стая выходит из леса к стаду: вожак бросается вперёд.
@@ -486,8 +536,18 @@ func _add_walker(layer: Node2D, kind: String, pos: Vector2, dir: int, min_x: flo
 		if fr.begins_with("walk_"):
 			frames.append(fr)
 	var s := _put_animal(layer, kind, frames[0], pos, dir < 0)
-	walkers.append({"sprite": s, "kind": kind, "frames": frames, "frame": rng.randi() % frames.size(),
-		"timer": rng.randf() / WALK_FPS[kind], "dir": dir, "min_x": min_x, "max_x": max_x})
+	walkers.append(
+		{
+			"sprite": s,
+			"kind": kind,
+			"frames": frames,
+			"frame": rng.randi() % frames.size(),
+			"timer": rng.randf() / WALK_FPS[kind],
+			"dir": dir,
+			"min_x": min_x,
+			"max_x": max_x
+		}
+	)
 
 
 func _animal_tex(kind: String, frame: String) -> Texture2D:
@@ -498,6 +558,7 @@ func _animal_tex(kind: String, frame: String) -> Texture2D:
 
 
 # ---------- Строительные блоки ----------
+
 
 ## Земля раздела: прямоугольник с шейдером биомов и картой клеток.
 func _ground(origin: Vector2, map: Array) -> void:
@@ -510,11 +571,14 @@ func _ground(origin: Vector2, map: Array) -> void:
 	var rect := ColorRect.new()
 	rect.position = origin
 	rect.size = SECTION
-	rect.material = _shader_material(SHADER_GROUND, {
-		"biome_map": ImageTexture.create_from_image(img),
-		"map_cells": Vector2(w, h),
-		"cell_px": CELL_PX,
-	})
+	rect.material = _shader_material(
+		SHADER_GROUND,
+		{
+			"biome_map": ImageTexture.create_from_image(img),
+			"map_cells": Vector2(w, h),
+			"cell_px": CELL_PX,
+		}
+	)
 	add_child(rect)
 
 
@@ -528,9 +592,16 @@ func _decor_layer() -> Node2D:
 
 func _put(layer: Node2D, kind: String, pos: Vector2, k := 1.0) -> void:
 	var tex: Texture2D = {
-		"fir": TEX_FIR, "pine": TEX_PINE, "birch": TEX_BIRCH, "oak": TEX_OAK, "bush": TEX_BUSH,
-		"grass": TEX_GRASS, "grass_small": TEX_GRASS_SMALL, "grass_dry": TEX_GRASS_DRY,
-		"reeds": TEX_REEDS, "rock": TEX_ROCK,
+		"fir": TEX_FIR,
+		"pine": TEX_PINE,
+		"birch": TEX_BIRCH,
+		"oak": TEX_OAK,
+		"bush": TEX_BUSH,
+		"grass": TEX_GRASS,
+		"grass_small": TEX_GRASS_SMALL,
+		"grass_dry": TEX_GRASS_DRY,
+		"reeds": TEX_REEDS,
+		"rock": TEX_ROCK,
 	}[kind]
 	var s := Sprite2D.new()
 	s.texture = tex
@@ -538,7 +609,9 @@ func _put(layer: Node2D, kind: String, pos: Vector2, k := 1.0) -> void:
 	s.offset = -ANCHORS[kind]
 	s.position = pos
 	var size_k := k * rng.randf_range(0.9, 1.1)
-	s.scale = Vector2(SPRITE_SCALE * size_k * (-1.0 if rng.randf() < 0.5 and kind != "rock" else 1.0), SPRITE_SCALE * size_k)
+	s.scale = Vector2(
+		SPRITE_SCALE * size_k * (-1.0 if rng.randf() < 0.5 and kind != "rock" else 1.0), SPRITE_SCALE * size_k
+	)
 	if kind != "rock":
 		s.material = wind_material
 	layer.add_child(s)
@@ -601,7 +674,7 @@ func _make_label(text: String, font_size: int) -> Label:
 ## Подпись в мире, по центру точки.
 func _world_label(text: String, center: Vector2, font_size: int) -> void:
 	var l := _make_label(text, font_size * 2)
-	l.scale = Vector2(0.5, 0.5)    # шрифт вдвое крупнее и вдвое меньше — чётче при приближении
+	l.scale = Vector2(0.5, 0.5)  # шрифт вдвое крупнее и вдвое меньше — чётче при приближении
 	l.z_index = 10
 	add_child(l)
 	l.position = center - l.get_combined_minimum_size() * 0.25

@@ -72,6 +72,7 @@ func count() -> int:
 
 # --- Сборка слова ---
 
+
 func _make_word(kind: String, extra_syllables: int) -> String:
 	var range_: Array = Language.STEM_SYLLABLES[kind]
 	var syllables := rng.randi_range(range_[0], range_[1]) + extra_syllables

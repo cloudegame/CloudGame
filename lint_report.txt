@@ -1,0 +1,78 @@
+Name: gdtoolkit
+Version: 4.8.0
+reformatted scripts/sim/time_control.gd
+reformatted scripts/sim/villager.gd
+reformatted scripts/sim/world_map.gd
+reformatted scripts/sim/noise_map_generator.gd
+reformatted scripts/sim/market.gd
+reformatted scripts/sim/calendar.gd
+reformatted scripts/sim/world_params.gd
+reformatted scripts/sim/world.gd
+reformatted scripts/sim/names/language.gd
+reformatted scripts/sim/names/name_rules.gd
+reformatted scripts/sim/names/name_generator.gd
+reformatted scripts/view/camera_controller.gd
+reformatted scripts/view/world_view.gd
+reformatted scripts/view/settlement_showcase.gd
+reformatted scripts/view/prototype_view.gd
+reformatted scripts/view/art_lab.gd
+reformatted tests/run_tests.gd
+17 files reformatted, 5 files left unchanged.
+=== gdlint
+scripts/sim/villager.gd:184: Error: unused function argument 'world' (unused-argument)
+scripts/sim/scheduler.gd:9: Error: Definition out of order in global scope (class-definitions-order)
+scripts/sim/names/name_rules.gd:242: Error: Function "readability_problem" has more than 10 return statements (max-returns)
+scripts/sim/names/name_generator.gd:77: Error: Function-scope variable name "range_" is not valid (function-variable-name)
+scripts/view/settlement_showcase.gd:340: Error: Max allowed line length (120) exceeded (max-line-length)
+scripts/view/art_lab.gd:6: Error: Max allowed line length (120) exceeded (max-line-length)
+scripts/view/art_lab.gd:41: Error: Definition out of order in global scope (class-definitions-order)
+Failure: 7 problems found
+=== gdlint --dump-default-config
+class-definitions-order:
+- tools
+- classnames
+- extends
+- docstrings
+- signals
+- enums
+- consts
+- staticvars
+- exports
+- pubvars
+- prvvars
+- onreadypubvars
+- onreadyprvvars
+- others
+class-load-variable-name: (([A-Z][a-z0-9]*)+|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
+class-name: ([A-Z][a-z0-9]*)+
+class-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+comparison-with-itself: null
+constant-name: _?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*
+disable: []
+duplicated-load: null
+enum-element-name: '[A-Z][A-Z0-9]*(_[A-Z0-9]+)*'
+enum-name: ([A-Z][a-z0-9]*)+
+excluded_directories: !!set
+  .git: null
+expression-not-assigned: null
+function-argument-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+function-arguments-number: 10
+function-name: (_on_([A-Z][a-z0-9]*)+(_[a-z0-9]+)*|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
+function-preload-variable-name: (([A-Z][a-z0-9]*)+|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
+function-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+load-constant-name: (([A-Z][a-z0-9]*)+|_?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*)
+loop-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+max-file-lines: 1000
+max-line-length: 100
+max-public-methods: 20
+max-returns: 6
+mixed-tabs-and-spaces: null
+no-elif-return: null
+no-else-return: null
+signal-name: '[a-z][a-z0-9]*(_[a-z0-9]+)*'
+sub-class-name: _?([A-Z][a-z0-9]*)+
+tab-characters: 1
+trailing-whitespace: null
+unnecessary-pass: null
+unused-argument: null
+unused-variable: null

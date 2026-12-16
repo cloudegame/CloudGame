@@ -7,10 +7,10 @@ const World = preload("res://scripts/sim/world.gd")
 const Villager = preload("res://scripts/sim/villager.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 
-const BASE_TICKS_PER_SECOND := 3.0   # на скорости x1 игровые сутки длятся ~48 секунд
+const BASE_TICKS_PER_SECOND := 3.0  # на скорости x1 игровые сутки длятся ~48 секунд
 const SPEEDS := [1.0, 3.0, 10.0]
-const PLAYER_SPEED := 140.0          # пикселей в секунду, когда игрок управляет телом
-const PICK_RADIUS := 14.0           # радиус клика по жителю в пикселях мира
+const PLAYER_SPEED := 140.0  # пикселей в секунду, когда игрок управляет телом
+const PICK_RADIUS := 14.0  # радиус клика по жителю в пикселях мира
 const WORLD_SIZE := Vector2(1280, 720)  # размер карты деревни в пикселях мира
 
 const COLOR_GRASS := Color("5b7f3a")
@@ -37,23 +37,23 @@ const TEX_TREES := [
 ]
 const TEX_GLOW := preload("res://assets/sprites/effects/glow.svg")
 
-const SPRITE_SCALE := 1.0 / 3.0                 # во сколько раз уменьшать SVG при отрисовке
+const SPRITE_SCALE := 1.0 / 3.0  # во сколько раз уменьшать SVG при отрисовке
 # Точки привязки в пикселях исходного SVG: она совпадает с позицией объекта в мире.
-const ANCHOR_AWAKE := Vector2(24, 40)          # середина тела жителя
-const ANCHOR_SLEEP := Vector2(30, 26)          # середина спящего на подстилке
-const ANCHOR_HOUSE := Vector2(60, 133)         # точка у крыльца: спящий лежит прямо перед дверью
-const ANCHOR_TREE := Vector2(48, 108)          # основание ствола
+const ANCHOR_AWAKE := Vector2(24, 40)  # середина тела жителя
+const ANCHOR_SLEEP := Vector2(30, 26)  # середина спящего на подстилке
+const ANCHOR_HOUSE := Vector2(60, 133)  # точка у крыльца: спящий лежит прямо перед дверью
+const ANCHOR_TREE := Vector2(48, 108)  # основание ствола
 const HOUSE_WINDOWS := [Vector2(32, 90), Vector2(88, 90)]  # окна избы в пикселях SVG
 const WINDOW_GLOW_SIZE := 22.0
 const POSSESS_GLOW_SIZE := 58.0
-const POSSESS_PULSE := 0.12                    # сияние вселения слегка «дышит»
-const SLEEP_SCALE := 1.2                       # спящих чуть крупнее, чтобы легче попасть кликом
+const POSSESS_PULSE := 0.12  # сияние вселения слегка «дышит»
+const SLEEP_SCALE := 1.2  # спящих чуть крупнее, чтобы легче попасть кликом
 const FOREST_TREES := 44
 const FOREST_HALF_SIZE := Vector2(145, 100)
 const GRASS_TUFTS := 160
-const SCENERY_SEED := 20261215                 # декор не влияет на симуляцию, поэтому свой генератор
-const WALK_BOB := 0.9                          # покачивание при ходьбе, пикселей
-const NIGHT_TINT := Color(0.72, 0.78, 1.0)     # оттенок жителей глубокой ночью
+const SCENERY_SEED := 20261215  # декор не влияет на симуляцию, поэтому свой генератор
+const WALK_BOB := 0.9  # покачивание при ходьбе, пикселей
+const NIGHT_TINT := Color(0.72, 0.78, 1.0)  # оттенок жителей глубокой ночью
 
 var world
 var speed_index := 0
@@ -63,9 +63,9 @@ var hud: Label
 var camera: CameraController
 var message := ""
 var message_time := 0.0
-var trees: Array = []        # [{pos, tex, scale, flip}], отсортированы по y
-var tufts: Array = []        # позиции пучков травы
-var facing := {}             # id жителя -> 1 или -1 (смотрит вправо/влево)
+var trees: Array = []  # [{pos, tex, scale, flip}], отсортированы по y
+var tufts: Array = []  # позиции пучков травы
+var facing := {}  # id жителя -> 1 или -1 (смотрит вправо/влево)
 var anim_time := 0.0
 
 
@@ -149,10 +149,14 @@ func _move_player(delta: float) -> void:
 	if v == null:
 		return
 	var dir := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): dir.y -= 1
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): dir.y += 1
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): dir.x -= 1
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): dir.x += 1
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		dir.y -= 1
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		dir.y += 1
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		dir.x -= 1
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		dir.x += 1
 	if dir != Vector2.ZERO:
 		var p: Vector2 = v.position + dir.normalized() * PLAYER_SPEED * delta
 		p = p.clamp(Vector2.ZERO, WORLD_SIZE)
@@ -168,10 +172,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_possess(camera.screen_to_world(event.position))
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_SPACE: paused = not paused
-			KEY_1: speed_index = 0
-			KEY_2: speed_index = 1
-			KEY_3: speed_index = 2
+			KEY_SPACE:
+				paused = not paused
+			KEY_1:
+				speed_index = 0
+			KEY_2:
+				speed_index = 1
+			KEY_3:
+				speed_index = 2
 			KEY_ESCAPE:
 				if world.possessed_id >= 0:
 					world.release()
@@ -206,17 +214,34 @@ func _say(text: String) -> void:
 func _update_hud() -> void:
 	var m = world.market
 	var lines: PackedStringArray = []
-	lines.append("%s   Скорость x%d%s" % [world.clock.time_string(), int(SPEEDS[speed_index]), "  [ПАУЗА]" if paused else ""])
-	lines.append("Фермеров: %d   Лесорубов: %d" % [
-		world.count_by_profession(Villager.Profession.FARMER),
-		world.count_by_profession(Villager.Profession.WOODCUTTER)])
-	lines.append("Рынок: еда %.1f (запас %d), дрова %.1f (запас %d)" % [
-		m.prices["food"], m.stock["food"], m.prices["wood"], m.stock["wood"]])
+	lines.append(
+		"%s   Скорость x%d%s" % [world.clock.time_string(), int(SPEEDS[speed_index]), "  [ПАУЗА]" if paused else ""]
+	)
+	lines.append(
+		(
+			"Фермеров: %d   Лесорубов: %d"
+			% [
+				world.count_by_profession(Villager.Profession.FARMER),
+				world.count_by_profession(Villager.Profession.WOODCUTTER)
+			]
+		)
+	)
+	lines.append(
+		(
+			"Рынок: еда %.1f (запас %d), дрова %.1f (запас %d)"
+			% [m.prices["food"], m.stock["food"], m.prices["wood"], m.stock["wood"]]
+		)
+	)
 	var v = world.possessed_villager()
 	if v != null:
 		lines.append("")
 		lines.append("Ты — %s, %s" % [v.name, v.profession_name()])
-		lines.append("Голод %d   Силы %d   Деньги %.1f   Еда %d   Дрова %d" % [int(v.hunger), int(v.energy), v.money, v.food, v.wood])
+		lines.append(
+			(
+				"Голод %d   Силы %d   Деньги %.1f   Еда %d   Дрова %d"
+				% [int(v.hunger), int(v.energy), v.money, v.food, v.wood]
+			)
+		)
 		lines.append("WASD — идти, E — действие, Esc — покинуть тело")
 		lines.append("Камера следует за тобой, колесо — масштаб")
 	else:
@@ -236,12 +261,17 @@ func _build_scenery() -> void:
 		var off := Vector2(r.randf_range(-1.0, 1.0), r.randf_range(-1.0, 1.0)) * FOREST_HALF_SIZE
 		# Ели чаще, берёзы реже — опушка смешанного леса.
 		var kind := 2 if r.randf() < 0.2 else r.randi_range(0, 1)
-		trees.append({
-			"pos": world.forest_pos + off,
-			"tex": TEX_TREES[kind],
-			"scale": r.randf_range(1.0, 1.45),
-			"flip": r.randf() < 0.5,
-		})
+		(
+			trees
+			. append(
+				{
+					"pos": world.forest_pos + off,
+					"tex": TEX_TREES[kind],
+					"scale": r.randf_range(1.0, 1.45),
+					"flip": r.randf() < 0.5,
+				}
+			)
+		)
 	trees.sort_custom(func(a, b): return a.pos.y < b.pos.y)
 	var no_tufts := [
 		Rect2(world.field_pos - Vector2(115, 85), Vector2(230, 170)),

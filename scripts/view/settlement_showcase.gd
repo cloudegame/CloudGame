@@ -23,82 +23,154 @@ const TEX_GLOW := preload("res://assets/sprites/effects/glow.svg")
 const DIR := "res://assets/sprites/settlement/"
 const SPRITE_SCALE := 1.0 / 3.0
 const CELL_PX := 64.0
-const VILLAGE := Vector2(640, 384)          # деревня: 10×6 клеток земли
-const STRIP_Y := 384.0                      # ниже — полоса биомов
+const VILLAGE := Vector2(640, 384)  # деревня: 10×6 клеток земли
+const STRIP_Y := 384.0  # ниже — полоса биомов
 const STRIP_ROWS := 4
 const WORLD := Vector2(640, 384 + 64 * STRIP_ROWS)
 const DECOR_SEED := 1212
 
-const COLOR_NIGHT := Color(0.32, 0.37, 0.6)     # CanvasModulate ночью
+const COLOR_NIGHT := Color(0.32, 0.37, 0.6)  # CanvasModulate ночью
 const COLOR_WINDOW := Color("ffcf73")
 const COLOR_FORGE := Color("ff9a3c")
-const HOUSE_WINDOWS := [Vector2(32, 90), Vector2(88, 90)]   # окна избы в пикселях SVG
-const FORGE_POS := Vector2(43, 98)                           # горн в smithy.svg
-const SAILS_AXIS := Vector2(66, 44)                          # ось крыльев в windmill.svg
-const SAILS_SPEED := 0.6                                     # рад/с
-const ANIM_FRAME_TIME := Vector2(0.5, 1.6)                   # смена кадра животных: от и до, секунды
+const HOUSE_WINDOWS := [Vector2(32, 90), Vector2(88, 90)]  # окна избы в пикселях SVG
+const FORGE_POS := Vector2(43, 98)  # горн в smithy.svg
+const SAILS_AXIS := Vector2(66, 44)  # ось крыльев в windmill.svg
+const SAILS_SPEED := 0.6  # рад/с
+const ANIM_FRAME_TIME := Vector2(0.5, 1.6)  # смена кадра животных: от и до, секунды
 const PATH_WIDTH := 9.0
 const STREET_WIDTH := 16.0
-const FENCE_STEP := 24.0                                     # шаг секции забора в пикселях мира
+const FENCE_STEP := 24.0  # шаг секции забора в пикселях мира
 
 # Точка основания каждого спрайта в пикселях SVG (см. README набора).
 const ANCHORS := {
-	"bench": Vector2(30, 30), "well": Vector2(36, 76), "woodpile": Vector2(42, 48),
-	"barrel": Vector2(15, 32), "haystack": Vector2(36, 64), "cart": Vector2(48, 54),
-	"fence_wattle_h": Vector2(4, 40), "fence_wattle_v": Vector2(12, 26),
-	"pen_rail_h": Vector2(4, 40), "pen_rail_v": Vector2(12, 26),
-	"garden": Vector2(75, 102), "field_plowed": Vector2(96, 144), "field_sprouts": Vector2(96, 144),
-	"field_ripe": Vector2(96, 144), "stump": Vector2(20, 30), "sawhorse": Vector2(33, 42),
-	"logs": Vector2(45, 42), "smithy": Vector2(75, 124), "windmill": Vector2(66, 178),
-	"barn": Vector2(84, 130), "pier": Vector2(33, 144),
-	"cow": Vector2(33, 46), "sheep": Vector2(22, 33), "pig": Vector2(23, 32),
-	"chicken": Vector2(12, 22), "hen_brown": Vector2(12, 22),
-	"grass_tint_a": Vector2(20, 32), "grass_tint_b": Vector2(12, 20),
-	"flowers_daisy": Vector2(21, 36), "flowers_cornflower": Vector2(21, 36),
-	"flowers_poppy": Vector2(21, 36), "flowers_buttercup": Vector2(21, 36),
-	"flowers_bluebell": Vector2(21, 36), "flowers_fireweed": Vector2(21, 36),
-	"shrub_tint": Vector2(36, 47), "shrub_lilac": Vector2(36, 55), "path_patch": Vector2(60, 45),
+	"bench": Vector2(30, 30),
+	"well": Vector2(36, 76),
+	"woodpile": Vector2(42, 48),
+	"barrel": Vector2(15, 32),
+	"haystack": Vector2(36, 64),
+	"cart": Vector2(48, 54),
+	"fence_wattle_h": Vector2(4, 40),
+	"fence_wattle_v": Vector2(12, 26),
+	"pen_rail_h": Vector2(4, 40),
+	"pen_rail_v": Vector2(12, 26),
+	"garden": Vector2(75, 102),
+	"field_plowed": Vector2(96, 144),
+	"field_sprouts": Vector2(96, 144),
+	"field_ripe": Vector2(96, 144),
+	"stump": Vector2(20, 30),
+	"sawhorse": Vector2(33, 42),
+	"logs": Vector2(45, 42),
+	"smithy": Vector2(75, 124),
+	"windmill": Vector2(66, 178),
+	"barn": Vector2(84, 130),
+	"pier": Vector2(33, 144),
+	"cow": Vector2(33, 46),
+	"sheep": Vector2(22, 33),
+	"pig": Vector2(23, 32),
+	"chicken": Vector2(12, 22),
+	"hen_brown": Vector2(12, 22),
+	"grass_tint_a": Vector2(20, 32),
+	"grass_tint_b": Vector2(12, 20),
+	"flowers_daisy": Vector2(21, 36),
+	"flowers_cornflower": Vector2(21, 36),
+	"flowers_poppy": Vector2(21, 36),
+	"flowers_buttercup": Vector2(21, 36),
+	"flowers_bluebell": Vector2(21, 36),
+	"flowers_fireweed": Vector2(21, 36),
+	"shrub_tint": Vector2(36, 47),
+	"shrub_lilac": Vector2(36, 55),
+	"path_patch": Vector2(60, 45),
 	# Спрайты из других папок.
-	"house": Vector2(60, 114), "market": Vector2(120, 162),
-	"birch": Vector2(48, 108), "oak": Vector2(60, 112), "fir": Vector2(48, 108), "pine": Vector2(48, 108),
-	"reeds": Vector2(20, 52), "bush": Vector2(36, 48), "rock": Vector2(24, 30),
+	"house": Vector2(60, 114),
+	"market": Vector2(120, 162),
+	"birch": Vector2(48, 108),
+	"oak": Vector2(60, 112),
+	"fir": Vector2(48, 108),
+	"pine": Vector2(48, 108),
+	"reeds": Vector2(20, 52),
+	"bush": Vector2(36, 48),
+	"rock": Vector2(24, 30),
 }
 const OTHER_PATHS := {
 	"house": "res://assets/sprites/buildings/house.svg",
 	"market": "res://assets/sprites/buildings/market_stall.svg",
-	"birch": "res://assets/sprites/nature/tree_birch.svg", "oak": "res://assets/sprites/nature/tree_oak.svg",
-	"fir": "res://assets/sprites/nature/tree_fir.svg", "pine": "res://assets/sprites/nature/tree_pine.svg",
-	"reeds": "res://assets/sprites/nature/reeds.svg", "bush": "res://assets/sprites/nature/bush.svg",
+	"birch": "res://assets/sprites/nature/tree_birch.svg",
+	"oak": "res://assets/sprites/nature/tree_oak.svg",
+	"fir": "res://assets/sprites/nature/tree_fir.svg",
+	"pine": "res://assets/sprites/nature/tree_pine.svg",
+	"reeds": "res://assets/sprites/nature/reeds.svg",
+	"bush": "res://assets/sprites/nature/bush.svg",
 	"rock": "res://assets/sprites/nature/rock.svg",
 }
 const ANIMALS := ["cow", "sheep", "pig", "chicken", "hen_brown"]
-const SWAYING := ["grass_tint_a", "grass_tint_b", "flowers_daisy", "flowers_cornflower", "flowers_poppy",
-	"flowers_buttercup", "flowers_bluebell", "flowers_fireweed", "shrub_tint", "shrub_lilac",
-	"birch", "oak", "fir", "pine", "reeds", "bush"]
+const SWAYING := [
+	"grass_tint_a",
+	"grass_tint_b",
+	"flowers_daisy",
+	"flowers_cornflower",
+	"flowers_poppy",
+	"flowers_buttercup",
+	"flowers_bluebell",
+	"flowers_fireweed",
+	"shrub_tint",
+	"shrub_lilac",
+	"birch",
+	"oak",
+	"fir",
+	"pine",
+	"reeds",
+	"bush"
+]
 
 # Палитры травы по биомам — те же, что в docs/art-style.md («Трава и кусты по биомам»).
 # grass — цвета modulate для grass_tint_*, shrub — для shrub_tint, flowers — какие цветы растут.
 const BIOME_PALETTES := [
-	{"name": "Луг", "ground": 0, "grass": ["8fb558", "7fa34c", "9cbf62"], "shrub": "9cc45e",
-		"flowers": ["daisy", "buttercup", "cornflower", "poppy", "bluebell"]},
-	{"name": "Смеш. лес", "ground": 1, "grass": ["6f9346", "7a9a4e", "63863f"], "shrub": "7ea456",
-		"flowers": ["bluebell", "daisy"]},
-	{"name": "Тайга", "ground": 1, "grass": ["64804c", "728d56", "587244"], "shrub": "688c52",
-		"flowers": ["fireweed", "bluebell"]},
-	{"name": "Степь", "ground": 2, "grass": ["d2b86c", "c2aa62", "b4b07a"], "shrub": "b8b878",
-		"flowers": ["poppy", "buttercup"]},
-	{"name": "Пустыня", "ground": 3, "grass": ["c9b27a", "b8a06a", "a8a070"], "shrub": "a8a470",
-		"flowers": []},
-	{"name": "Тундра", "ground": 5, "grass": ["a09a72", "8e946a", "b0a27c"], "shrub": "989c70",
-		"flowers": ["fireweed", "daisy"]},
-	{"name": "Снег", "ground": 4, "grass": ["c8ccbc", "b4bca8", "d4d2c4"], "shrub": "84947c",
-		"flowers": []},
-	{"name": "Болото", "ground": 6, "grass": ["7a8a48", "6a7a3e", "8a9452"], "shrub": "789048",
-		"flowers": ["buttercup", "fireweed"]},
-	{"name": "Горы", "ground": 7, "grass": ["8a9466", "7c8a5e", "98a070"], "shrub": "869464",
-		"flowers": ["bluebell"]},
-	{"name": "Пляж", "ground": 8, "grass": ["b4b67c", "a4a870", "c2be86"], "shrub": "a6b078",
-		"flowers": []},
+	{
+		"name": "Луг",
+		"ground": 0,
+		"grass": ["8fb558", "7fa34c", "9cbf62"],
+		"shrub": "9cc45e",
+		"flowers": ["daisy", "buttercup", "cornflower", "poppy", "bluebell"]
+	},
+	{
+		"name": "Смеш. лес",
+		"ground": 1,
+		"grass": ["6f9346", "7a9a4e", "63863f"],
+		"shrub": "7ea456",
+		"flowers": ["bluebell", "daisy"]
+	},
+	{
+		"name": "Тайга",
+		"ground": 1,
+		"grass": ["64804c", "728d56", "587244"],
+		"shrub": "688c52",
+		"flowers": ["fireweed", "bluebell"]
+	},
+	{
+		"name": "Степь",
+		"ground": 2,
+		"grass": ["d2b86c", "c2aa62", "b4b07a"],
+		"shrub": "b8b878",
+		"flowers": ["poppy", "buttercup"]
+	},
+	{"name": "Пустыня", "ground": 3, "grass": ["c9b27a", "b8a06a", "a8a070"], "shrub": "a8a470", "flowers": []},
+	{
+		"name": "Тундра",
+		"ground": 5,
+		"grass": ["a09a72", "8e946a", "b0a27c"],
+		"shrub": "989c70",
+		"flowers": ["fireweed", "daisy"]
+	},
+	{"name": "Снег", "ground": 4, "grass": ["c8ccbc", "b4bca8", "d4d2c4"], "shrub": "84947c", "flowers": []},
+	{
+		"name": "Болото",
+		"ground": 6,
+		"grass": ["7a8a48", "6a7a3e", "8a9452"],
+		"shrub": "789048",
+		"flowers": ["buttercup", "fireweed"]
+	},
+	{"name": "Горы", "ground": 7, "grass": ["8a9466", "7c8a5e", "98a070"], "shrub": "869464", "flowers": ["bluebell"]},
+	{"name": "Пляж", "ground": 8, "grass": ["b4b67c", "a4a870", "c2be86"], "shrub": "a6b078", "flowers": []},
 ]
 
 const VIEWS := {
@@ -113,12 +185,12 @@ var rng := RandomNumberGenerator.new()
 var camera: Camera2D
 var wind_material: ShaderMaterial
 var textures := {}
-var decor: Node2D                 # спрайты с сортировкой по высоте
-var glow_layer: CanvasLayer       # свет окон и горна: поверх ночного затемнения
+var decor: Node2D  # спрайты с сортировкой по высоте
+var glow_layer: CanvasLayer  # свет окон и горна: поверх ночного затемнения
 var night_modulate: CanvasModulate
-var occupied: Array[Rect2] = []   # занятые места: здесь трава не растёт
-var paths: Array = []             # [PackedVector2Array, ширина]
-var animals: Array = []           # [{sprite, kind, timer, frame}]
+var occupied: Array[Rect2] = []  # занятые места: здесь трава не растёт
+var paths: Array = []  # [PackedVector2Array, ширина]
+var animals: Array = []  # [{sprite, kind, timer, frame}]
 var sails: Sprite2D
 var forge_glows: Array[Sprite2D] = []
 var time := 0.0
@@ -243,6 +315,7 @@ func _load_textures() -> void:
 
 # ---------- Деревня ----------
 
+
 func _build_village() -> void:
 	_ground(Vector2.ZERO, _filled_map(10, 6, 0))
 	# Озеро с мостками (правый нижний угол).
@@ -257,20 +330,31 @@ func _build_village() -> void:
 	# Дорожки: сначала тропы, сверху — мощёная улица.
 	var path_layer := Node2D.new()
 	add_child(path_layer)
-	_path(path_layer, [Vector2(118, 202), Vector2(112, 150), Vector2(124, 108)], PATH_WIDTH)          # к полям
-	_path(path_layer, [Vector2(20, 104), Vector2(130, 106), Vector2(236, 102)], PATH_WIDTH * 0.8)    # межа под полями
+	_path(path_layer, [Vector2(118, 202), Vector2(112, 150), Vector2(124, 108)], PATH_WIDTH)  # к полям
+	_path(path_layer, [Vector2(20, 104), Vector2(130, 106), Vector2(236, 102)], PATH_WIDTH * 0.8)  # межа под полями
 	_path(path_layer, [Vector2(300, 182), Vector2(306, 140), Vector2(330, 120), Vector2(372, 118)], PATH_WIDTH)  # к амбару
-	_path(path_layer, [Vector2(306, 140), Vector2(292, 116)], PATH_WIDTH * 0.8)                        # к мельнице
-	_path(path_layer, [Vector2(515, 202), Vector2(505, 150), Vector2(489, 106)], PATH_WIDTH)          # к загону
-	_path(path_layer, [Vector2(332, 206), Vector2(338, 250), Vector2(316, 302)], PATH_WIDTH)          # к кузнице
-	_path(path_layer, [Vector2(440, 206), Vector2(476, 246), Vector2(545, 280)], PATH_WIDTH)          # к мосткам
+	_path(path_layer, [Vector2(306, 140), Vector2(292, 116)], PATH_WIDTH * 0.8)  # к мельнице
+	_path(path_layer, [Vector2(515, 202), Vector2(505, 150), Vector2(489, 106)], PATH_WIDTH)  # к загону
+	_path(path_layer, [Vector2(332, 206), Vector2(338, 250), Vector2(316, 302)], PATH_WIDTH)  # к кузнице
+	_path(path_layer, [Vector2(440, 206), Vector2(476, 246), Vector2(545, 280)], PATH_WIDTH)  # к мосткам
 	_path(path_layer, [Vector2(196, 206), Vector2(188, 270), Vector2(150, 318), Vector2(120, 336)], PATH_WIDTH)  # к лесоруба
-	_patch(path_layer, Vector2(296, 184), Vector2(2.6, 1.9))   # площадь у колодца
-	_patch(path_layer, Vector2(300, 306), Vector2(1.7, 1.1))   # двор кузницы
-	_patch(path_layer, Vector2(128, 326), Vector2(1.9, 1.3))   # делянка лесоруба
-	_patch(path_layer, Vector2(489, 84), Vector2(2.2, 1.3))    # вытоптано в загоне
-	_path(path_layer, [Vector2(-10, 206), Vector2(120, 200), Vector2(250, 208), Vector2(380, 202),
-		Vector2(520, 206), Vector2(650, 198)], STREET_WIDTH, 1)
+	_patch(path_layer, Vector2(296, 184), Vector2(2.6, 1.9))  # площадь у колодца
+	_patch(path_layer, Vector2(300, 306), Vector2(1.7, 1.1))  # двор кузницы
+	_patch(path_layer, Vector2(128, 326), Vector2(1.9, 1.3))  # делянка лесоруба
+	_patch(path_layer, Vector2(489, 84), Vector2(2.2, 1.3))  # вытоптано в загоне
+	_path(
+		path_layer,
+		[
+			Vector2(-10, 206),
+			Vector2(120, 200),
+			Vector2(250, 208),
+			Vector2(380, 202),
+			Vector2(520, 206),
+			Vector2(650, 198)
+		],
+		STREET_WIDTH,
+		1
+	)
 
 	decor = Node2D.new()
 	decor.y_sort_enabled = true
@@ -288,7 +372,7 @@ func _build_village() -> void:
 	var mill := _put("windmill", Vector2(282, 112))
 	sails = Sprite2D.new()
 	sails.texture = textures["windmill_sails"]
-	sails.position = SAILS_AXIS - ANCHORS["windmill"]   # в пикселях SVG мельницы
+	sails.position = SAILS_AXIS - ANCHORS["windmill"]  # в пикселях SVG мельницы
 	mill.add_child(sails)
 	_put("barn", Vector2(376, 112))
 	_put("haystack", Vector2(244, 128))
@@ -349,8 +433,16 @@ func _build_village() -> void:
 	_put("sawhorse", Vector2(146, 344))
 	_put("logs", Vector2(176, 326))
 	_put("stump", Vector2(86, 352), 0.8)
-	for p in [Vector2(18, 310), Vector2(42, 328), Vector2(14, 352), Vector2(50, 372), Vector2(70, 300),
-			Vector2(30, 290), Vector2(210, 380), Vector2(186, 368)]:
+	for p in [
+		Vector2(18, 310),
+		Vector2(42, 328),
+		Vector2(14, 352),
+		Vector2(50, 372),
+		Vector2(70, 300),
+		Vector2(30, 290),
+		Vector2(210, 380),
+		Vector2(186, 368)
+	]:
 		_put(["fir", "pine"][rng.randi() % 2], p, rng.randf_range(0.9, 1.15), rng.randf() < 0.5)
 
 	# Мостки и камыш на озере.
@@ -359,13 +451,23 @@ func _build_village() -> void:
 	for i in 14:
 		var a := rng.randf() * TAU
 		if a > PI * 1.3 and a < PI * 1.7:
-			continue   # у мостков камыша нет
+			continue  # у мостков камыша нет
 		var r := lake_rect.size * 0.5 * rng.randf_range(0.86, 0.98)
 		_put("reeds", lake_c + Vector2(cos(a) * r.x, sin(a) * r.y), rng.randf_range(0.8, 1.05), rng.randf() < 0.5)
 
 	# Деревья по краям деревни.
-	for p in [Vector2(14, 40), Vector2(256, 30), Vector2(612, 40), Vector2(628, 130), Vector2(600, 240),
-			Vector2(440, 160), Vector2(178, 236), Vector2(354, 360), Vector2(420, 372), Vector2(250, 372)]:
+	for p in [
+		Vector2(14, 40),
+		Vector2(256, 30),
+		Vector2(612, 40),
+		Vector2(628, 130),
+		Vector2(600, 240),
+		Vector2(440, 160),
+		Vector2(178, 236),
+		Vector2(354, 360),
+		Vector2(420, 372),
+		Vector2(250, 372)
+	]:
 		_put(["birch", "oak", "birch"][rng.randi() % 3], p, rng.randf_range(0.85, 1.1), rng.randf() < 0.5)
 	_put("bush", Vector2(596, 150))
 	_put("shrub_tint", Vector2(270, 360), 1.0, false, _tint(BIOME_PALETTES[0].shrub))
@@ -402,11 +504,13 @@ func _fence(kind: String, top_left: Vector2, nx: int, ny: int, gate := -1, top_o
 func _animal(kind: String, pos: Vector2, flip: bool) -> void:
 	var frame := rng.randi() % 2
 	var s := _put(kind + "_%d" % frame, pos, 1.0, flip, Color.WHITE, false, ANCHORS[kind])
-	animals.append({"sprite": s, "kind": kind, "frame": frame,
-		"timer": rng.randf_range(ANIM_FRAME_TIME.x, ANIM_FRAME_TIME.y)})
+	animals.append(
+		{"sprite": s, "kind": kind, "frame": frame, "timer": rng.randf_range(ANIM_FRAME_TIME.x, ANIM_FRAME_TIME.y)}
+	)
 
 
 # ---------- Полоса биомов ----------
+
 
 func _build_biome_ground(origin: Vector2) -> void:
 	var map := []
@@ -476,6 +580,7 @@ func _is_free(p: Vector2) -> bool:
 
 # ---------- Строительные блоки ----------
 
+
 func _filled_map(w: int, h: int, biome: int) -> Array:
 	var map := []
 	for y in h:
@@ -496,11 +601,14 @@ func _ground(origin: Vector2, map: Array, size := Vector2.ZERO) -> void:
 	var rect := ColorRect.new()
 	rect.position = origin
 	rect.size = size if size != Vector2.ZERO else Vector2(w, h) * CELL_PX
-	rect.material = _shader_material(SHADER_GROUND, {
-		"biome_map": ImageTexture.create_from_image(img),
-		"map_cells": Vector2(w, h),
-		"cell_px": CELL_PX,
-	})
+	rect.material = _shader_material(
+		SHADER_GROUND,
+		{
+			"biome_map": ImageTexture.create_from_image(img),
+			"map_cells": Vector2(w, h),
+			"cell_px": CELL_PX,
+		}
+	)
 	add_child(rect)
 
 
@@ -528,8 +636,15 @@ func _patch(layer: Node2D, center: Vector2, k: Vector2) -> void:
 
 
 ## Поставить спрайт так, чтобы его точка привязки попала в pos. Возвращает спрайт.
-func _put(kind: String, pos: Vector2, k := 1.0, flip := false, tint := Color.WHITE, flip_v := false,
-		anchor_override := Vector2(-1, -1)) -> Sprite2D:
+func _put(
+	kind: String,
+	pos: Vector2,
+	k := 1.0,
+	flip := false,
+	tint := Color.WHITE,
+	flip_v := false,
+	anchor_override := Vector2(-1, -1)
+) -> Sprite2D:
 	var anchor: Vector2 = anchor_override if anchor_override.x >= 0.0 else ANCHORS[kind]
 	var tex: Texture2D = textures[kind]
 	var s := Sprite2D.new()

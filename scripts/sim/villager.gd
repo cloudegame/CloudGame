@@ -6,19 +6,19 @@ enum Profession { FARMER, WOODCUTTER }
 enum State { SLEEPING, WALKING, WORKING, IDLE }
 enum Goal { HOME, WORK, MARKET }
 
-const STEP := 40.0               # пикселей за тик при ходьбе
+const STEP := 40.0  # пикселей за тик при ходьбе
 const ARRIVE_DIST := 4.0
-const INTERACT_DIST := 40.0      # насколько близко игрок должен подойти к месту
-const HUNGER_PER_TICK := 0.7     # ~100 за сутки
+const INTERACT_DIST := 40.0  # насколько близко игрок должен подойти к месту
+const HUNGER_PER_TICK := 0.7  # ~100 за сутки
 const ENERGY_AWAKE := 0.6
 const ENERGY_SLEEP := 1.5
 const EAT_THRESHOLD := 60.0
 const FOOD_SATIATION := 40.0
-const TICKS_PER_PRODUCT := 8     # за 8 часов работы ~6 единиц товара
+const TICKS_PER_PRODUCT := 8  # за 8 часов работы ~6 единиц товара
 const WOOD_PER_DAY := 2
 const WORK_START := 8
 const WORK_END := 17
-const KEEP_FOOD := 3             # сколько еды житель оставляет себе
+const KEEP_FOOD := 3  # сколько еды житель оставляет себе
 const KEEP_WOOD := 3
 
 var id: int
@@ -32,8 +32,8 @@ var prev_position := Vector2.ZERO  # для плавной отрисовки м
 var home := Vector2.ZERO
 var work := Vector2.ZERO
 
-var hunger := 20.0   # 0 — сыт, 100 — голодает
-var energy := 80.0   # 0 — валится с ног, 100 — бодр
+var hunger := 20.0  # 0 — сыт, 100 — голодает
+var energy := 80.0  # 0 — валится с ног, 100 — бодр
 var money := 30.0
 var food := 3
 var wood := 3
@@ -52,9 +52,12 @@ func profession_name() -> String:
 
 func state_name() -> String:
 	match state:
-		State.SLEEPING: return "спит"
-		State.WALKING: return "идёт"
-		State.WORKING: return "работает"
+		State.SLEEPING:
+			return "спит"
+		State.WALKING:
+			return "идёт"
+		State.WORKING:
+			return "работает"
 	return "отдыхает"
 
 
@@ -117,8 +120,10 @@ func _think(world) -> void:
 
 func _goal_position(world) -> Vector2:
 	match goal:
-		Goal.WORK: return work
-		Goal.MARKET: return world.market_pos
+		Goal.WORK:
+			return work
+		Goal.MARKET:
+			return world.market_pos
 	return home
 
 
