@@ -85,6 +85,10 @@ var dist_to_ocean := PackedInt32Array()  # у суши: клеток до мор
 var continents: Array = []  # {center, radius, ...}
 var ranges: Array = []  # хребты: {continent, points}
 var flow_order := PackedInt32Array()  # клетки суши в порядке от моря вверх по течению
+var _strait_gap := PackedFloat32Array()  # разница двух сильнейших полей континентов
+var _threshold := 0.0
+var _raw_max := 1.0
+var _raw_min := -1.0
 
 
 static func generate(m, p, r: RandomNumberGenerator) -> void:
@@ -214,9 +218,6 @@ func _build_raw_field() -> void:
 	_strait_gap = second
 
 
-var _strait_gap := PackedFloat32Array()
-
-
 ## Архипелаги в открытом море: группы маленьких островов.
 func _add_islands() -> void:
 	var groups := maxi(1, n / ARCHIPELAGO_PER_CELLS)
@@ -307,11 +308,6 @@ func _cut_land() -> void:
 			if ocean[ni] == 0 and raw[ni] < threshold:
 				ocean[ni] = 1
 				queue.append(ni)
-
-
-var _threshold := 0.0
-var _raw_max := 1.0
-var _raw_min := -1.0
 
 
 ## Массивы суши (всё, что не открытое море) по 8 соседям. Самый большой массив в зоне континента —

@@ -24,11 +24,25 @@ const Biomes = preload("res://scripts/sim/biomes.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
+# Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
+const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
+const GEN_MEDIUM := {"width": 256, "height": 128}
+const DIRS8 := [
+	Vector2i(1, 0),
+	Vector2i(-1, 0),
+	Vector2i(0, 1),
+	Vector2i(0, -1),
+	Vector2i(1, 1),
+	Vector2i(-1, 1),
+	Vector2i(1, -1),
+	Vector2i(-1, -1)
+]
 
 var _checks := 0
 var _failures := 0
 var _current := ""
 var _test_done := false
+var _gen_cache := {}  # миры для тестов генерации
 
 
 func _initialize() -> void:
@@ -509,22 +523,6 @@ func test_names() -> void:
 
 
 # ---------------------------------------------------------------- генерация мира (этап B)
-
-# Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
-const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
-const GEN_MEDIUM := {"width": 256, "height": 128}
-const DIRS8 := [
-	Vector2i(1, 0),
-	Vector2i(-1, 0),
-	Vector2i(0, 1),
-	Vector2i(0, -1),
-	Vector2i(1, 1),
-	Vector2i(-1, 1),
-	Vector2i(1, -1),
-	Vector2i(-1, -1)
-]
-
-var _gen_cache := {}
 
 
 ## Мир для тестов генерации (создаётся один раз на набор параметров).
