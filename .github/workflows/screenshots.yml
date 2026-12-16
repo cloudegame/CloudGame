@@ -35,14 +35,29 @@ jobs:
       - name: Take screenshots
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
+        shell: bash
         run: |
-          mkdir -p shots
+          mkdir -p shots logs
+          failed=""
           # Список кадров: имя и аргументы игры. Агенты могут добавлять сюда новые кадры.
+          # Кадр не снят, если игра упала или зависла, PNG пустой или в логе есть ошибка скрипта
+          # (Godot при SCRIPT ERROR не меняет код выхода). Тогда в конце шаг падает (красный).
           shoot() {
             name="$1"; shift
+            log="logs/$name.log"
+            code=0
             timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" \
               godot --path . --rendering-driver opengl3 --resolution 1280x720 -- \
-              --screenshot=res://shots/$name.png "$@" || echo "Не удалось снять $name"
+              --screenshot=res://shots/$name.png "$@" > "$log" 2>&1 || code=$?
+            if [ "$code" -ne 0 ]; then
+              echo "::error::Кадр $name: игра завершилась с кодом $code"; tail -n 20 "$log"; failed="$failed $name"
+            elif [ ! -s "shots/$name.png" ]; then
+              echo "::error::Кадр $name: PNG не сохранён"; tail -n 20 "$log"; failed="$failed $name"
+            elif grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
+              echo "::error::Кадр $name: ошибка скрипта"; grep -m 5 -E -A2 "SCRIPT ERROR|Parse Error" "$log"; failed="$failed $name"
+            else
+              echo "Снят кадр $name"
+            fi
           }
           # Карта мира (версия 0.1): целиком и приближение к берегу у центра карты.
           shoot world --seed=1 --days=40
@@ -67,13 +82,27 @@ jobs:
           shoot showcase_biomes --showcase --view=biomes
           shoot showcase_close --showcase --zoom=6 --center=470,90
           ls -la shots
+          if [ -n "$failed" ]; then
+            echo "::error::Не сняты кадры:$failed"
+            exit 1
+          fi
 
+      # Артефакт выкладываем и при ошибке: по кадрам и логам видно, что сломалось.
       - name: Upload screenshots
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: shots/
           if-no-files-found: warn
+
+      - name: Upload game logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-logs
+          path: logs/
+          if-no-files-found: ignore
 
       # Копия в ветку «screenshots»: pr-<номер>/ для pull request'ов, main/ для основной ветки.
       # Агенты достают картинку так: git fetch --depth 1 origin screenshots && git show FETCH_HEAD:pr-6/day.png > day.png
