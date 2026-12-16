@@ -62,6 +62,10 @@ jobs:
           # Карта мира (версия 0.1): целиком и приближение к берегу у центра карты.
           shoot world --seed=1 --days=40
           shoot world_close --seed=1 --days=40 --zoom=2
+          # Генерация мира (этап B): ещё два seed и мир с четырьмя континентами.
+          shoot world_seed2 --seed=2
+          shoot world_seed3 --seed=3
+          shoot world_4continents --seed=3 --continents=4
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1

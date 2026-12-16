@@ -1,5 +1,6 @@
 extends Node2D
-## Карта мира версии 0.1: заливка по высоте, сетка участков вблизи, дата и скорость времени.
+## Карта мира версии 0.1: биомы со светотенью рельефа, озёра, реки (ширина по расходу воды),
+## сетка участков вблизи, дата и скорость времени.
 ## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
 
 const GameWorld = preload("res://scripts/sim/game_world.gd")
@@ -17,20 +18,29 @@ const HILLSHADE := 2.2               # сила светотени рельеф�
 const HILLSHADE_MIN := 0.72
 const HILLSHADE_MAX := 1.22
 
-# Цвета высот: [верхняя граница высоты, цвет]. Ниже уровня моря — вода.
+# Цвета моря по глубине: [верхняя граница высоты относительно уровня моря, цвет].
 const SEA_COLORS := [
 	[-0.45, Color("16365c")],   # глубокое море
-	[-0.15, Color("1f4f7f")],   # море
-	[0.0, Color("3a78a6")],     # мелководье у берега
+	[-0.1, Color("1f4f7f")],    # море
+	[0.0, Color("3a78a6")],     # шельф, мелководье у берега
 ]
-const LAND_COLORS := [
-	[0.03, Color("d8c78e")],    # песчаный берег
-	[0.18, Color("6f9a4c")],    # низменность
-	[0.35, Color("557f3c")],    # равнина
-	[0.50, Color("8a8a52")],    # холмы
-	[0.65, Color("7d6a52")],    # предгорья
-	[0.80, Color("8f8a86")],    # горы
-	[1.01, Color("f1f1f4")],    # снежные вершины
+const COLOR_LAKE := Color("4f8fb8")
+const COLOR_RIVER := Color("3f80b4")
+const RIVER_MIN_PX := 1.5            # самая тонкая река — не тоньше стольких пикселей мира
+
+# Цвета биомов на карте (номер биома в WorldMap → цвет). Гамма — из docs/art-style.md.
+const BIOME_COLORS := [
+	Color("3a78a6"),   # вода
+	Color("a3a07c"),   # тундра
+	Color("35573a"),   # тайга
+	Color("4c7a3a"),   # смешанный лес
+	Color("62903f"),   # широколиственный лес
+	Color("c4ad66"),   # степь
+	Color("dcc78f"),   # пустыня
+	Color("5f7048"),   # болото
+	Color("8a7d70"),   # горы
+	Color("eef0f2"),   # снега
+	Color("d8c78e"),   # побережье
 ]
 
 var world
@@ -38,6 +48,7 @@ var time := TimeControl.new()
 var camera: CameraController
 var map_texture: ImageTexture
 var hud: Label
+var river_lines: Array = []   # [ширина в пикселях мира, PackedVector2Array отрезков]
 
 
 func _ready() -> void:
@@ -46,9 +57,12 @@ func _ready() -> void:
 	var shot_days := 0
 	var shot_zoom := 0.0
 	var shot_center := Vector2i(-1, -1)
+	var continents := 1
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--continents="):
+			continents = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--seed="):
 			seed_value = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--days="):
@@ -64,9 +78,10 @@ func _ready() -> void:
 		randomize()
 		seed_value = randi() % 1000000
 	var started := Time.get_ticks_msec()
-	world = GameWorld.new({"seed": seed_value})
+	world = GameWorld.new({"seed": seed_value, "continents": continents})
 	print("Мир seed=%d (%dx%d) создан за %d мс" % [seed_value, world.map.width, world.map.height, Time.get_ticks_msec() - started])
 	map_texture = ImageTexture.create_from_image(_render_map_image())
+	river_lines = _build_river_lines()
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	var map_size := _map_size_px()
@@ -147,9 +162,13 @@ func _update_hud(cell: Vector2i) -> void:
 	if cell.x >= 0:
 		var ch: Vector2i = m.chunk_of(cell.x, cell.y)
 		var i: int = m.index(cell.x, cell.y)
-		lines.append("Клетка %d,%d (участок %d,%d): %s, высота %.2f, %.0f °C" % [
-			cell.x, cell.y, ch.x, ch.y, "море" if m.is_sea(cell.x, cell.y) else "суша",
-			m.heights[i], m.temperature[i]])
+		var kind: String = "море" if m.is_sea(cell.x, cell.y) else ("озеро" if m.is_lake(cell.x, cell.y) else m.biome_name(i))
+		if m.is_river(cell.x, cell.y):
+			kind += ", река"
+		lines.append("Клетка %d,%d (участок %d,%d): %s, высота %.2f, %.0f °C, влажность %.2f" % [
+			cell.x, cell.y, ch.x, ch.y, kind, m.heights[i], m.temperature[i], m.moisture[i]])
+		if not m.is_water(cell.x, cell.y) or m.is_river(cell.x, cell.y):
+			lines.append("Лесистость %.2f, плодородие %.2f" % [m.forest[i], m.fertility[i]])
 	lines.append("1/2/3 — скорость, Пробел — пауза.  Колесо — масштаб, правая кнопка или стрелки — двигать")
 	hud.text = "\n".join(lines)
 
@@ -158,6 +177,8 @@ func _draw() -> void:
 	var view_rect := camera.visible_world_rect()
 	draw_rect(view_rect.grow(CELL_PX), COLOR_BACKGROUND)
 	draw_texture_rect(map_texture, Rect2(Vector2.ZERO, _map_size_px()), false)
+	for item in river_lines:
+		draw_multiline(item[1], COLOR_RIVER, item[0])
 	if camera.zoom.x >= CHUNK_GRID_ZOOM:
 		_draw_chunk_grid(view_rect)
 
@@ -178,7 +199,7 @@ func _draw_chunk_grid(view_rect: Rect2) -> void:
 		draw_line(Vector2(0, cy * step), Vector2(size.x, cy * step), COLOR_CHUNK_GRID, line_w)
 
 
-## Картинка карты: одна точка на клетку, цвет по высоте со светотенью (свет с северо-запада).
+## Картинка карты: одна точка на клетку, цвет по биому со светотенью рельефа (свет с северо-запада).
 func _render_map_image() -> Image:
 	var m = world.map
 	var sea: float = world.params.sea_level
@@ -187,19 +208,46 @@ func _render_map_image() -> Image:
 	for y in m.height:
 		for x in m.width:
 			var i: int = y * m.width + x
-			var h: float = m.heights[i]
+			var hgt: float = m.heights[i]
 			var c: Color
-			if h < sea:
-				c = _band_color(SEA_COLORS, h - sea)
+			if m.is_sea(x, y):
+				c = _band_color(SEA_COLORS, hgt - sea)
+			elif m.is_lake(x, y):
+				c = COLOR_LAKE
 			else:
-				c = _band_color(LAND_COLORS, h - sea)
+				c = BIOME_COLORS[m.biome[i]]
 				var nw: float = m.heights[maxi(y - 1, 0) * m.width + maxi(x - 1, 0)]
-				var shade := clampf(1.0 + (h - nw) * HILLSHADE * 10.0, HILLSHADE_MIN, HILLSHADE_MAX)
+				var shade := clampf(1.0 + (hgt - nw) * HILLSHADE * 10.0, HILLSHADE_MIN, HILLSHADE_MAX)
 				c = Color(c.r * shade, c.g * shade, c.b * shade)
 			data[i * 3] = clampi(int(c.r * 255.0), 0, 255)
 			data[i * 3 + 1] = clampi(int(c.g * 255.0), 0, 255)
 			data[i * 3 + 2] = clampi(int(c.b * 255.0), 0, 255)
 	return Image.create_from_data(m.width, m.height, false, Image.FORMAT_RGB8, data)
+
+
+## Реки — отрезки от клетки к клетке ниже по течению, сгруппированные по ширине (меньше вызовов отрисовки).
+func _build_river_lines() -> Array:
+	var m = world.map
+	var groups := {}
+	for i in m.cell_count():
+		var width_cells: float = m.river_width(i)
+		if width_cells <= 0.0:
+			continue
+		var to: int = m.flow_to[i]
+		if to < 0:
+			continue
+		var px := maxf(width_cells * CELL_PX, RIVER_MIN_PX)
+		var key := snappedf(px, 0.5)
+		if not groups.has(key):
+			groups[key] = PackedVector2Array()
+		var a := (Vector2(i % m.width, i / m.width) + Vector2(0.5, 0.5)) * CELL_PX
+		var b := (Vector2(to % m.width, to / m.width) + Vector2(0.5, 0.5)) * CELL_PX
+		groups[key].append(a)
+		groups[key].append(b)
+	var out := []
+	for key in groups:
+		out.append([key, groups[key]])
+	return out
 
 
 static func _band_color(bands: Array, h: float) -> Color:
