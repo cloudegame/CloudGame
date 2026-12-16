@@ -14,7 +14,8 @@ extends Node
 ##                (--center — клетка карты; без него при --zoom камера встаёт на берег возле центра)
 ##   прототип:    --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1 [--possess]
 ##   лаборатория: --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y]
-##   карта (лаб.): --map-lab --screenshot=res://shots/map_world.png [--view=world|mid|political|political_mid|transition|close] [--seed=1] [--zoom=0.2] [--center=X,Y]
+##   карта (лаб.): --map-lab --screenshot=res://shots/map_world.png [--seed=1] [--zoom=0.2] [--center=X,Y]
+##                 [--view=world|mid|political|political_mid|transition|close]
 ##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
 
 const WorldView = preload("res://scripts/view/world_view.gd")
