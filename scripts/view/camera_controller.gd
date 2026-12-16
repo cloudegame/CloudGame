@@ -5,9 +5,9 @@ extends Camera2D
 
 const ZOOM_MIN := 0.5
 const ZOOM_MAX := 3.0
-const ZOOM_STEP := 1.15          # во сколько раз меняется масштаб за один щелчок колеса
-const PAN_SPEED := 600.0         # пикселей экрана в секунду при движении стрелками
-const FOLLOW_SHARPNESS := 5.0    # чем больше, тем быстрее камера догоняет тело
+const ZOOM_STEP := 1.15  # во сколько раз меняется масштаб за один щелчок колеса
+const PAN_SPEED := 600.0  # пикселей экрана в секунду при движении стрелками
+const FOLLOW_SHARPNESS := 5.0  # чем больше, тем быстрее камера догоняет тело
 
 ## Пределы масштаба (по умолчанию — для деревни; карта мира задаёт свои).
 var zoom_min := ZOOM_MIN
@@ -36,7 +36,9 @@ static func screen_to_world_at(screen_pos: Vector2, cam_pos: Vector2, z: float, 
 
 
 ## Новая позиция камеры при смене масштаба так, чтобы точка мира под курсором осталась на месте.
-static func zoom_about(screen_pos: Vector2, cam_pos: Vector2, old_zoom: float, new_zoom: float, view_size: Vector2) -> Vector2:
+static func zoom_about(
+	screen_pos: Vector2, cam_pos: Vector2, old_zoom: float, new_zoom: float, view_size: Vector2
+) -> Vector2:
 	var before := screen_to_world_at(screen_pos, cam_pos, old_zoom, view_size)
 	var after := screen_to_world_at(screen_pos, cam_pos, new_zoom, view_size)
 	return cam_pos + (before - after)
@@ -80,10 +82,14 @@ func _process(delta: float) -> void:
 		_clamp_position()
 		return
 	var dir := Vector2.ZERO
-	if Input.is_key_pressed(KEY_UP): dir.y -= 1
-	if Input.is_key_pressed(KEY_DOWN): dir.y += 1
-	if Input.is_key_pressed(KEY_LEFT): dir.x -= 1
-	if Input.is_key_pressed(KEY_RIGHT): dir.x += 1
+	if Input.is_key_pressed(KEY_UP):
+		dir.y -= 1
+	if Input.is_key_pressed(KEY_DOWN):
+		dir.y += 1
+	if Input.is_key_pressed(KEY_LEFT):
+		dir.x -= 1
+	if Input.is_key_pressed(KEY_RIGHT):
+		dir.x += 1
 	if dir != Vector2.ZERO:
 		position += dir.normalized() * PAN_SPEED * delta / zoom.x
 		_clamp_position()

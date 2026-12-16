@@ -24,11 +24,25 @@ const Biomes = preload("res://scripts/sim/biomes.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
+# Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
+const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
+const GEN_MEDIUM := {"width": 256, "height": 128}
+const DIRS8 := [
+	Vector2i(1, 0),
+	Vector2i(-1, 0),
+	Vector2i(0, 1),
+	Vector2i(0, -1),
+	Vector2i(1, 1),
+	Vector2i(-1, 1),
+	Vector2i(1, -1),
+	Vector2i(-1, -1)
+]
 
 var _checks := 0
 var _failures := 0
 var _current := ""
 var _test_done := false
+var _gen_cache := {}  # миры для тестов генерации
 
 
 func _initialize() -> void:
@@ -120,7 +134,9 @@ func test_villagers_sleep_at_night() -> void:
 	for v in world.villagers:
 		if v.state == Villager.State.SLEEPING:
 			sleeping += 1
-	_check(sleeping >= int(world.villagers.size() * 0.9), "в 2 часа ночи спят хотя бы 90%% жителей, спят: %d" % sleeping)
+	_check(
+		sleeping >= int(world.villagers.size() * 0.9), "в 2 часа ночи спят хотя бы 90%% жителей, спят: %d" % sleeping
+	)
 	_done()
 
 
@@ -200,10 +216,13 @@ func test_village_survives_30_days() -> void:
 			starving += 1
 		_check(v.money >= 0.0, "деньги %s не уходят в минус" % v.name)
 		_check(v.food >= 0 and v.wood >= 0, "запасы %s не отрицательные" % v.name)
-	_check(starving <= int(world.villagers.size() * 0.2), "через 30 дней голодают не больше 20%% жителей, голодают: %d" % starving)
+	_check(
+		starving <= int(world.villagers.size() * 0.2),
+		"через 30 дней голодают не больше 20%% жителей, голодают: %d" % starving
+	)
 	for good in Market.GOODS:
 		var p: float = world.market.prices[good]
-		_check(p >= Market.MIN_PRICE and p <= Market.MAX_PRICE,"цена %s в допустимых пределах: %.2f" % [good, p])
+		_check(p >= Market.MIN_PRICE and p <= Market.MAX_PRICE, "цена %s в допустимых пределах: %.2f" % [good, p])
 		_check(world.market.stock[good] >= 0, "запас рынка %s не отрицательный" % good)
 	_check(world.count_by_profession(Villager.Profession.FARMER) > 0, "в деревне остались фермеры")
 	_check(world.count_by_profession(Villager.Profession.WOODCUTTER) > 0, "в деревне остались лесорубы")
@@ -220,10 +239,24 @@ func _find_sleeper(world) -> Variant:
 func test_camera_screen_to_world() -> void:
 	var view := Vector2(1280, 720)
 	var cam := Vector2(640, 360)
-	_check(CameraController.screen_to_world_at(view * 0.5, cam, 1.0, view).is_equal_approx(cam), "центр экрана = позиция камеры")
-	_check(CameraController.screen_to_world_at(Vector2.ZERO, cam, 1.0, view).is_equal_approx(Vector2.ZERO), "при масштабе 1 угол экрана = угол мира")
-	_check(CameraController.screen_to_world_at(Vector2.ZERO, cam, 2.0, view).is_equal_approx(Vector2(320, 180)), "при масштабе 2 видна половина мира")
-	_check(CameraController.screen_to_world_at(Vector2.ZERO, Vector2(100, 50), 0.5, view).is_equal_approx(Vector2(-1180, -670)), "сдвиг и отдаление учитываются")
+	_check(
+		CameraController.screen_to_world_at(view * 0.5, cam, 1.0, view).is_equal_approx(cam),
+		"центр экрана = позиция камеры"
+	)
+	_check(
+		CameraController.screen_to_world_at(Vector2.ZERO, cam, 1.0, view).is_equal_approx(Vector2.ZERO),
+		"при масштабе 1 угол экрана = угол мира"
+	)
+	_check(
+		CameraController.screen_to_world_at(Vector2.ZERO, cam, 2.0, view).is_equal_approx(Vector2(320, 180)),
+		"при масштабе 2 видна половина мира"
+	)
+	_check(
+		CameraController.screen_to_world_at(Vector2.ZERO, Vector2(100, 50), 0.5, view).is_equal_approx(
+			Vector2(-1180, -670)
+		),
+		"сдвиг и отдаление учитываются"
+	)
 	_done()
 
 
@@ -237,9 +270,9 @@ func test_camera_zoom_keeps_point_under_cursor() -> void:
 		var after := CameraController.screen_to_world_at(cursor, new_cam, z, view)
 		_check(after.is_equal_approx(before), "точка под курсором остаётся на месте при масштабе %.1f" % z)
 
-
 # ---------- Мир версии 0.1: карта, календарь, планировщик, скорости ----------
 	_done()
+
 
 func test_world_params_roundtrip() -> void:
 	var p = WorldParams.from_dict({"seed": 9, "width": 100, "continents": 3})
@@ -252,8 +285,12 @@ func test_world_params_roundtrip() -> void:
 
 func test_world_map_chunks() -> void:
 	var m = WorldMap.new(100, 70, 32)
-	_check(m.chunks_x == 4 and m.chunks_y == 3, "неполные участки у края тоже считаются: %dx%d" % [m.chunks_x, m.chunks_y])
-	_check(m.heights.size() == 7000 and m.water.size() == 7000 and m.biome.size() == 7000, "плоские массивы на все клетки")
+	_check(
+		m.chunks_x == 4 and m.chunks_y == 3, "неполные участки у края тоже считаются: %dx%d" % [m.chunks_x, m.chunks_y]
+	)
+	_check(
+		m.heights.size() == 7000 and m.water.size() == 7000 and m.biome.size() == 7000, "плоские массивы на все клетки"
+	)
 	_check(m.chunk_of(0, 0) == Vector2i(0, 0) and m.chunk_of(99, 69) == Vector2i(3, 2), "клетка → участок")
 	_check(m.chunk_rect(3, 2) == Rect2i(96, 64, 4, 6), "последний участок обрезан по краю мира")
 	var total := 0
@@ -262,7 +299,10 @@ func test_world_map_chunks() -> void:
 			total += m.chunk_rect(cx, cy).get_area()
 	_check(total == m.cell_count(), "участки покрывают все клетки без пропусков и наложений")
 	m.set_height(5, 7, 0.5)
-	_check(is_equal_approx(m.get_height(5, 7), 0.5) and is_equal_approx(m.heights[m.index(5, 7)], 0.5), "запись и чтение высоты клетки")
+	_check(
+		is_equal_approx(m.get_height(5, 7), 0.5) and is_equal_approx(m.heights[m.index(5, 7)], 0.5),
+		"запись и чтение высоты клетки"
+	)
 	_done()
 
 
@@ -270,7 +310,10 @@ func test_world_map_deterministic() -> void:
 	var a = GameWorld.new(SMALL_WORLD)
 	var b = GameWorld.new(SMALL_WORLD)
 	_check(a.map.heights == b.map.heights, "одинаковый seed → одинаковые высоты")
-	_check(a.map.temperature == b.map.temperature and a.map.moisture == b.map.moisture, "одинаковый seed → одинаковый климат")
+	_check(
+		a.map.temperature == b.map.temperature and a.map.moisture == b.map.moisture,
+		"одинаковый seed → одинаковый климат"
+	)
 	_check(a.map.water == b.map.water and a.map.biome == b.map.biome, "одинаковый seed → одинаковая вода и биомы")
 	_check(a.rng.state == b.rng.state, "одинаковый seed → одинаковое состояние rng после генерации")
 	_done()
@@ -307,7 +350,9 @@ func test_calendar_month_and_year() -> void:
 	c.total_days = Calendar.DAYS_PER_YEAR - 1
 	_check(c.month() == 12 and c.day() == Calendar.DAYS_PER_MONTH and c.year() == 1, "последний день года — 30 декабря")
 	c.advance_day()
-	_check(c.day() == 1 and c.month() == 1 and c.year() == 2 and c.is_year_start(), "после последнего дня года — новый год")
+	_check(
+		c.day() == 1 and c.month() == 1 and c.year() == 2 and c.is_year_start(), "после последнего дня года — новый год"
+	)
 	_check(c.date_string() == "1 января, год 2", "дата строкой: %s" % c.date_string())
 	_done()
 
@@ -336,7 +381,10 @@ func test_scheduler_one_year() -> void:
 	s.subscribe(Scheduler.Period.YEARLY, func(_cal): counts["y"] += 1)
 	for i in Calendar.DAYS_PER_YEAR:
 		s.step_day()
-	_check(counts["d"] == Calendar.DAYS_PER_YEAR, "ежедневный шаг %d раз за год, было %d" % [Calendar.DAYS_PER_YEAR, counts["d"]])
+	_check(
+		counts["d"] == Calendar.DAYS_PER_YEAR,
+		"ежедневный шаг %d раз за год, было %d" % [Calendar.DAYS_PER_YEAR, counts["d"]]
+	)
 	_check(counts["m"] == 12, "ежемесячный шаг 12 раз за год, было %d" % counts["m"])
 	_check(counts["y"] == 1, "ежегодный шаг 1 раз за год, было %d" % counts["y"])
 	var cb := func(_cal): counts["d"] += 100
@@ -344,9 +392,10 @@ func test_scheduler_one_year() -> void:
 	s.unsubscribe(Scheduler.Period.DAILY, cb)
 	_check(s.subscriber_count(Scheduler.Period.DAILY) == 1, "отписка убирает систему")
 
-
 # Система отписывается прямо в своём вызове — следующий подписчик всё равно должен сработать.
 	_done()
+
+
 func test_scheduler_unsubscribe_during_call() -> void:
 	for period in [Scheduler.Period.DAILY, Scheduler.Period.MONTHLY, Scheduler.Period.YEARLY]:
 		var s = Scheduler.new()
@@ -374,9 +423,10 @@ func test_scheduler_unsubscribe_during_call() -> void:
 	s2.step_day()
 	_check(calls2 == ["a"], "отписанный в том же шаге подписчик не вызывается: %s" % str(calls2))
 
-
 # Нулевые и отрицательные размеры не должны ломать мир.
 	_done()
+
+
 func test_world_params_clamped() -> void:
 	var p = WorldParams.from_dict({"width": 0, "height": -5, "chunk_size": 0, "continents": -1})
 	_check(p.width >= WorldParams.MIN_SIZE and p.height >= WorldParams.MIN_SIZE, "размер мира не меньше минимума")
@@ -384,12 +434,18 @@ func test_world_params_clamped() -> void:
 	_check(p.continents >= WorldParams.MIN_CONTINENTS, "континентов хотя бы один")
 	var w = GameWorld.new({"seed": 1, "chunk_size": 0})
 	_check(w.params.chunk_size == WorldParams.MIN_CHUNK_SIZE, "chunk_size = 0 поднят до минимума")
-	_check(w.map.cell_count() == w.params.width * w.params.height and w.map.heights.size() == w.map.cell_count(), "мир с chunk_size = 0 создан целиком")
+	_check(
+		w.map.cell_count() == w.params.width * w.params.height and w.map.heights.size() == w.map.cell_count(),
+		"мир с chunk_size = 0 создан целиком"
+	)
 	_check(w.map.chunks_x > 0 and w.map.chunks_y > 0, "у мира есть участки")
 	var land: float = w.map.land_fraction()
 	_check(land > 0.0 and land < 1.0, "в мире с chunk_size = 0 есть суша и море")
 	var tiny = GameWorld.new({"seed": 1, "width": 0, "height": -3})
-	_check(tiny.map.width == WorldParams.MIN_SIZE and tiny.map.height == WorldParams.MIN_SIZE, "нулевой размер мира поднят до минимума")
+	_check(
+		tiny.map.width == WorldParams.MIN_SIZE and tiny.map.height == WorldParams.MIN_SIZE,
+		"нулевой размер мира поднят до минимума"
+	)
 	_done()
 
 
@@ -422,13 +478,16 @@ func test_game_world_steps_days() -> void:
 	var months := [0]
 	w.scheduler.subscribe(Scheduler.Period.MONTHLY, func(_cal): months[0] += 1)
 	w.step_days(Calendar.DAYS_PER_YEAR * 2)
-	_check(w.calendar.year() == 3 and w.calendar.month() == 1 and w.calendar.day() == 1, "через два года — 1 января 3 года")
+	_check(
+		w.calendar.year() == 3 and w.calendar.month() == 1 and w.calendar.day() == 1, "через два года — 1 января 3 года"
+	)
 	_check(months[0] == 24, "за два года 24 ежемесячных шага, было %d" % months[0])
-
 
 ## Набор деталей поселения: каждый спрайт из списка витрины существует, а его точка привязки
 ## лежит внутри картинки (по этим числам генератор поселений будет ставить спрайты).
 	_done()
+
+
 func test_settlement_sprites_and_anchors() -> void:
 	for kind in Showcase.ANCHORS:
 		var paths: Array = []
@@ -445,7 +504,10 @@ func test_settlement_sprites_and_anchors() -> void:
 			if tex == null:
 				continue
 			var a: Vector2 = Showcase.ANCHORS[kind]
-			_check(Rect2(Vector2.ZERO, tex.get_size()).grow(0.5).has_point(a), "точка привязки %s внутри картинки %s" % [a, path])
+			_check(
+				Rect2(Vector2.ZERO, tex.get_size()).grow(0.5).has_point(a),
+				"точка привязки %s внутри картинки %s" % [a, path]
+			)
 	_check(ResourceLoader.exists(Showcase.DIR + "windmill_sails.svg"), "есть крылья мельницы")
 	for pal in Showcase.BIOME_PALETTES:
 		_check(pal.grass.size() >= 2, "у биома %s есть цвета травы" % pal.name)
@@ -461,14 +523,6 @@ func test_names() -> void:
 
 
 # ---------------------------------------------------------------- генерация мира (этап B)
-
-# Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
-const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
-const GEN_MEDIUM := {"width": 256, "height": 128}
-const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
-	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
-
-var _gen_cache := {}
 
 
 ## Мир для тестов генерации (создаётся один раз на набор параметров).
@@ -529,7 +583,10 @@ func test_worldgen_continent_count() -> void:
 		var big_island := 0
 		for comp in _components(m, func(i): return m.continent[i] == WorldMap.ISLAND):
 			big_island = maxi(big_island, comp.size())
-		_check(big_island < smallest, "острова (до %d клеток) меньше самого маленького континента (%d)" % [big_island, smallest])
+		_check(
+			big_island < smallest,
+			"острова (до %d клеток) меньше самого маленького континента (%d)" % [big_island, smallest]
+		)
 		var touching := false
 		for i in m.cell_count():
 			var c: int = m.continent[i]
@@ -712,8 +769,12 @@ func test_worldgen_features() -> void:
 
 ## Крайние параметры (крошечный мир, много континентов, крайний уровень моря) не ломают генерацию.
 func test_worldgen_extreme_params() -> void:
-	for d in [{"width": 16, "height": 16, "continents": 16}, {"width": 16, "height": 16, "sea_level": 1.0},
-			{"width": 40, "height": 20, "sea_level": -1.0}, {"width": 64, "height": 32, "continents": 3}]:
+	for d in [
+		{"width": 16, "height": 16, "continents": 16},
+		{"width": 16, "height": 16, "sea_level": 1.0},
+		{"width": 40, "height": 20, "sea_level": -1.0},
+		{"width": 64, "height": 32, "continents": 3}
+	]:
 		d["seed"] = 3
 		var w = GameWorld.new(d)
 		var m = w.map

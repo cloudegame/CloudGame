@@ -9,17 +9,25 @@ extends RefCounted
 ##    Там, где расход больше порога, — река. Чем больше расход, тем шире река.
 ## Без узлов Godot.
 
-const FILL_STEP := 0.00002          # на столько засыпанная ямка выше клетки, через которую сливается
-const LAKE_MIN_CELLS := 10          # меньшие низины засыпаются, а не становятся озёрами
-const LAKE_MIN_DEPTH := 0.004       # и слишком мелкие тоже
-const LAKE_MAX_CELLS := 700         # огромные котловины остаются сухими равнинами (как бессточные впадины)
-const RAIN_MOUNTAIN_BONUS := 1.5    # в горах дождя больше: реки начинаются там
+const FILL_STEP := 0.00002  # на столько засыпанная ямка выше клетки, через которую сливается
+const LAKE_MIN_CELLS := 10  # меньшие низины засыпаются, а не становятся озёрами
+const LAKE_MIN_DEPTH := 0.004  # и слишком мелкие тоже
+const LAKE_MAX_CELLS := 700  # огромные котловины остаются сухими равнинами (как бессточные впадины)
+const RAIN_MOUNTAIN_BONUS := 1.5  # в горах дождя больше: реки начинаются там
 const RIVER_MIN_FLOW_PER_CELLS := 0.00055  # порог реки: столько «клеток дождя» на каждую клетку карты
-const RIVER_MIN_FLOW := 25.0        # но не меньше этого
-const MAJOR_RIVER_LENGTH := 12      # реки короче (в клетках от истока до устья) не попадают в список объектов
+const RIVER_MIN_FLOW := 25.0  # но не меньше этого
+const MAJOR_RIVER_LENGTH := 12  # реки короче (в клетках от истока до устья) не попадают в список объектов
 
-const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
-	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+const DIRS := [
+	Vector2i(1, 0),
+	Vector2i(-1, 0),
+	Vector2i(0, 1),
+	Vector2i(0, -1),
+	Vector2i(1, 1),
+	Vector2i(-1, 1),
+	Vector2i(1, -1),
+	Vector2i(-1, -1)
+]
 
 
 static func generate(g) -> void:
@@ -39,7 +47,7 @@ static func generate(g) -> void:
 	var parent := PackedInt32Array()
 	parent.resize(n)
 	parent.fill(map.NO_CELL)
-	var order := PackedInt32Array()   # порядок обхода: от моря вверх по течению
+	var order := PackedInt32Array()  # порядок обхода: от моря вверх по течению
 	order.resize(n)
 	var order_len := 0
 	var heap_key := PackedFloat32Array()
@@ -195,9 +203,16 @@ static func collect_features(g) -> Array:
 			continue  # не устье
 		if length[i] < MAJOR_RIVER_LENGTH:
 			continue
-		out.append({"kind": "river", "mouth": Vector2i(i % w, i / w), "flow": map.river_flow[i],
-			"length": length[i], "into": "lake" if p >= 0 and (map.water[p] & map.WATER_LAKE) != 0 else "sea",
-			"name": ""})
+		out.append(
+			{
+				"kind": "river",
+				"mouth": Vector2i(i % w, i / w),
+				"flow": map.river_flow[i],
+				"length": length[i],
+				"into": "lake" if p >= 0 and (map.water[p] & map.WATER_LAKE) != 0 else "sea",
+				"name": ""
+			}
+		)
 	# Озёра: связные области клеток озера.
 	var seen := PackedByteArray()
 	seen.resize(n)

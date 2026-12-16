@@ -14,18 +14,29 @@ const WATER_LAKE := 4
 const BIOME_NONE := 0
 const BIOME_TUNDRA := 1
 const BIOME_TAIGA := 2
-const BIOME_MIXED_FOREST := 3       # смешанный лес
-const BIOME_BROADLEAF_FOREST := 4   # широколиственный лес
+const BIOME_MIXED_FOREST := 3  # смешанный лес
+const BIOME_BROADLEAF_FOREST := 4  # широколиственный лес
 const BIOME_STEPPE := 5
 const BIOME_DESERT := 6
 const BIOME_SWAMP := 7
 const BIOME_MOUNTAIN := 8
-const BIOME_SNOW := 9               # снега и ледники высоко в горах и на крайнем севере
-const BIOME_COAST := 10             # побережье: пляжи и низкие берега у моря
+const BIOME_SNOW := 9  # снега и ледники высоко в горах и на крайнем севере
+const BIOME_COAST := 10  # побережье: пляжи и низкие берега у моря
 const BIOME_COUNT := 11
 
-const BIOME_NAMES := ["вода", "тундра", "тайга", "смешанный лес", "широколиственный лес", "степь",
-	"пустыня", "болото", "горы", "снега", "побережье"]
+const BIOME_NAMES := [
+	"вода",
+	"тундра",
+	"тайга",
+	"смешанный лес",
+	"широколиственный лес",
+	"степь",
+	"пустыня",
+	"болото",
+	"горы",
+	"снега",
+	"побережье"
+]
 
 ## Номер континента в клетке: 0 — вода, 1…N — континенты, ISLAND — острова.
 const CONTINENT_NONE := 0
@@ -43,23 +54,23 @@ const RIVER_MAX_WIDTH := 1.6
 var width: int
 var height: int
 var chunk_size: int
-var chunks_x: int   # участков по горизонтали
-var chunks_y: int   # участков по вертикали
+var chunks_x: int  # участков по горизонтали
+var chunks_y: int  # участков по вертикали
 
-var heights := PackedFloat32Array()       # высота: < уровня моря — вода, примерно от -1 до 1
-var temperature := PackedFloat32Array()   # средняя температура, °C
-var moisture := PackedFloat32Array()      # влажность, от 0 до 1
-var biome := PackedByteArray()            # номер биома BIOME_*
-var water := PackedByteArray()            # флаги WATER_*
+var heights := PackedFloat32Array()  # высота: < уровня моря — вода, примерно от -1 до 1
+var temperature := PackedFloat32Array()  # средняя температура, °C
+var moisture := PackedFloat32Array()  # влажность, от 0 до 1
+var biome := PackedByteArray()  # номер биома BIOME_*
+var water := PackedByteArray()  # флаги WATER_*
 
 ## Изменяемые свойства природы (их потом будут менять люди и катаклизмы).
-var forest := PackedFloat32Array()        # лесистость, от 0 до 1
-var fertility := PackedFloat32Array()     # плодородие почвы, от 0 до 1
+var forest := PackedFloat32Array()  # лесистость, от 0 до 1
+var fertility := PackedFloat32Array()  # плодородие почвы, от 0 до 1
 
-var continent := PackedByteArray()        # номер континента (CONTINENT_NONE, 1…N, ISLAND)
-var flow_to := PackedInt32Array()         # куда стекает вода из клетки (индекс клетки или NO_CELL)
-var river_flow := PackedFloat32Array()    # расход воды через клетку (сумма дождя со всего бассейна выше)
-var river_min_flow := 1.0                 # с какого расхода начинается река (задаёт генератор)
+var continent := PackedByteArray()  # номер континента (CONTINENT_NONE, 1…N, ISLAND)
+var flow_to := PackedInt32Array()  # куда стекает вода из клетки (индекс клетки или NO_CELL)
+var river_flow := PackedFloat32Array()  # расход воды через клетку (сумма дождя со всего бассейна выше)
+var river_min_flow := 1.0  # с какого расхода начинается река (задаёт генератор)
 
 ## Географические объекты: континенты, хребты, реки, озёра. Словари с ключом "kind" и полем "name"
 ## (пока пустым — названия даст генератор названий).

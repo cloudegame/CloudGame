@@ -4,8 +4,8 @@ extends RefCounted
 ## Сама системное время не читает: секунды ей передаёт отображение.
 
 const SPEEDS := [1, 2, 5]
-const DAYS_PER_SECOND_1X := 1.0      # на 1x — один игровой день за секунду
-const MAX_DAYS_PER_CALL := 20        # защита от «снежного кома», если кадр сильно затянулся
+const DAYS_PER_SECOND_1X := 1.0  # на 1x — один игровой день за секунду
+const MAX_DAYS_PER_CALL := 20  # защита от «снежного кома», если кадр сильно затянулся
 
 var speed_index: int = 0
 var paused: bool = false
