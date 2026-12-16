@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="78" viewBox="0 0 84 78">
+  <!-- Благородный олень: идёт, кадр 0. Смотрит вправо (влево — отражай по x). Экранный размер 28x26. Основание — (39, 72). Сгенерировано tools/gen_animals.py. -->
+  <g transform="scale(1.0000) translate(0 14)">
+  <ellipse cx="40" cy="57" rx="25" ry="4" fill="#1d2840" opacity="0.3"/>
+  <path d="M52.5 36 L50.3 46.3 L48.1 56.5" stroke="#45291a" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M52.5 36 L50.3 46.3 L48.1 56.5" stroke="#6e4627" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48.6 54.4 L48.1 56.5" stroke="#2a1a10" stroke-width="3" stroke-linecap="round"/>
+  <path d="M24.5 35 L27.5 45.6 L29.4 56.4" stroke="#45291a" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M24.5 35 L27.5 45.6 L29.4 56.4" stroke="#6e4627" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M29.1 54.2 L29.4 56.4" stroke="#2a1a10" stroke-width="3" stroke-linecap="round"/>
+  <path d="M50 30 Q55 22 59 15" stroke="#45291a" stroke-width="10.2" fill="none" stroke-linecap="round"/>
+  <path d="M19 29 Q18.5 21 27 21 Q37 23 47 20.5 Q57.5 19.5 58 30 Q58 41 49 42 Q38 38.5 27 39.5 Q19 38.5 19 29 Z" fill="#9a6a3e" stroke="#45291a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M28 38.2 Q38 37.2 50 40.4" stroke="#d1ab7c" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+  <path d="M24 22.6 Q36 23.2 50 21.8" stroke="#c8965f" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <ellipse cx="21.5" cy="29" rx="3.4" ry="5.2" fill="#efe6d6"/>
+  <path d="M19.5 23.5 Q16.5 25 17 28" stroke="#45291a" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <path d="M19.5 23.5 Q16.5 25 17 28" stroke="#6e4627" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M50 30 Q55 22 59 15" stroke="#9a6a3e" stroke-width="8" fill="none" stroke-linecap="round"/>
+  <path d="M56 26 Q59 21 61 17" stroke="#d1ab7c" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <g transform="translate(60 13) rotate(0)">
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" transform="translate(2.5 0.5)" stroke="#5a4430" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" transform="translate(2.5 0.5)" stroke="#b8a27c" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+    <path d="M-2 -1 L-7 -6 L-4 1 Z" fill="#6e4627" stroke="#45291a" stroke-width="0.9" stroke-linejoin="round"/>
+    <path d="M-4 -3 Q1 -6.5 7 -3.5 Q11.5 -1 11 1.6 Q8 4 1 3.6 Q-4 3 -5 0 Z" fill="#9a6a3e" stroke="#45291a" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M4 2.6 Q8 3.4 10.5 1.6" stroke="#d1ab7c" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    <circle cx="10.6" cy="0.4" r="1.3" fill="#1e140c"/>
+    <circle cx="2.6" cy="-1.4" r="1.15" fill="#1e140c"/><circle cx="2.9" cy="-1.8" r="0.4" fill="#f4ecd8"/>
+    <path d="M-3 -3 L-9 -8 L-5 0 Z" fill="#9a6a3e" stroke="#45291a" stroke-width="0.9" stroke-linejoin="round"/>
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" stroke="#5a4430" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" stroke="#e0cda6" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  </g>
+  <path d="M48.5 37 L51.7 47 L54.3 57.2" stroke="#45291a" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48.5 37 L51.7 47 L54.3 57.2" stroke="#9a6a3e" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M53.8 55 L54.3 57.2" stroke="#2a1a10" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M27.5 36 L24.8 46.7 L23.3 57.6" stroke="#45291a" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27.5 36 L24.8 46.7 L23.3 57.6" stroke="#9a6a3e" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M23.6 55.4 L23.3 57.6" stroke="#2a1a10" stroke-width="3.4" stroke-linecap="round"/>
+  </g>
+</svg>

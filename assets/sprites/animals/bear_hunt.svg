@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="66" viewBox="0 0 84 66">
+  <!-- Бурый медведь: охотится. Смотрит вправо (влево — отражай по x). Экранный размер 28x22. Основание — (42, 63). Сгенерировано tools/gen_animals.py. -->
+  <g transform="scale(1.0000) translate(0 7)">
+  <ellipse cx="42" cy="55" rx="18" ry="3.6" fill="#1d2840" opacity="0.3"/>
+  <path d="M38 44 L39.1 50.2 L39.3 56.4" stroke="#2a180c" stroke-width="6.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M38 44 L39.1 50.2 L39.3 56.4" stroke="#4c311c" stroke-width="5.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="40.1" cy="56.4" rx="3.9" ry="2.3" fill="#4c311c" stroke="#2a180c" stroke-width="0.9"/>
+  <path d="M51 18 L59.5 18.3 L65 24.8" stroke="#2a180c" stroke-width="6.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M51 18 L59.5 18.3 L65 24.8" stroke="#4c311c" stroke-width="4.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="65.8" cy="24.8" rx="3.6" ry="2.2" fill="#4c311c" stroke="#2a180c" stroke-width="0.9"/>
+  <path d="M30 46 Q24 34 30 21 Q36 9 46 9 Q55 10 55 22 Q55 36 49 46 Q40 51 30 46 Z" fill="#6e4a2c" stroke="#2a180c" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M31 24 Q37 11 47 10.5" stroke="#ab7f52" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M47 20 Q53 29 49 42" stroke="#8e6640" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.8"/>
+  <g stroke="#4c311c" stroke-width="1.1" fill="none" stroke-linecap="round" opacity="0.8"><path d="M34 26 q2 3 1 6"/><path d="M38 36 q2 3 1 6"/></g>
+  <g transform="translate(52 6) rotate(-16) scale(1.2)">
+    <circle cx="-3.5" cy="-6" r="2.6" fill="#4c311c" stroke="#2a180c" stroke-width="1"/>
+    <path d="M-7 0 Q-7 -7 0 -7 Q6 -7 8 -3 L13 -1.5 Q15 0.5 13.5 3 L7 4.5 Q1 7 -4 5 Q-7 3.5 -7 0 Z" fill="#6e4a2c" stroke="#2a180c" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M7 -2.6 L12.6 -1.2 Q14.4 0.6 13 2.6 L7 3.8 Z" fill="#a88058"/>
+    <path d="M7 3 L13.5 4.2 L8.5 8 Z" fill="#7a2a24" stroke="#2a180c" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M12.2 3.8 L12.4 5.2" stroke="#f4ecd8" stroke-width="0.8"/>
+    <ellipse cx="13.6" cy="-0.6" rx="1.4" ry="1.2" fill="#140c08"/>
+    <circle cx="4" cy="-3.2" r="1" fill="#140c08"/><circle cx="4.2" cy="-3.5" r="0.35" fill="#f4ecd8"/>
+    <circle cx="-1" cy="-6.6" r="2.6" fill="#6e4a2c" stroke="#2a180c" stroke-width="1"/>
+    <circle cx="-1" cy="-6.6" r="1.1" fill="#4c311c"/>
+  </g>
+  <path d="M49 22 L57.4 23.5 L62.2 30.4" stroke="#2a180c" stroke-width="6.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M49 22 L57.4 23.5 L62.2 30.4" stroke="#6e4a2c" stroke-width="5.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="63" cy="30.4" rx="3.9" ry="2.3" fill="#6e4a2c" stroke="#2a180c" stroke-width="0.9"/>
+  <path d="M33 45 L32.2 50.7 L32.2 56.4" stroke="#2a180c" stroke-width="7.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M33 45 L32.2 50.7 L32.2 56.4" stroke="#6e4a2c" stroke-width="5.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="33" cy="56.4" rx="4.2" ry="2.5" fill="#6e4a2c" stroke="#2a180c" stroke-width="0.9"/>
+  </g>
+</svg>

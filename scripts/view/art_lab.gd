@@ -5,7 +5,9 @@ extends Node2D
 ## Запуск:  godot --path . -- --art-lab
 ## Скриншот: godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y] [--wait=1.5]
 ## Виды (--view): overview — всё сразу, biomes — текстуры биомов, water — море, река, озеро,
-## flora — деревья и трава на ветру, combo — всё вместе как кусочек живого мира.
+## flora — деревья и трава на ветру, combo — всё вместе как кусочек живого мира,
+## animals — все кадры диких животных на всех биомах, animals_world — животные в живом лесу и на лугу.
+## --night (или клавиша N) — ночь: то же затемнение, что в витрине поселения.
 ##
 ## Масштаб тот же, что в игре: спрайты SVG рисуются втрое крупнее и уменьшаются (SPRITE_SCALE).
 
@@ -30,7 +32,8 @@ const TEX_ROCK := preload("res://assets/sprites/nature/rock.svg")
 
 const SPRITE_SCALE := 1.0 / 3.0
 const SECTION := Vector2(640, 360)          # размер одного раздела лаборатории, пиксели мира
-const LAB_SIZE := SECTION * 2.0
+const LAB_SIZE := Vector2(SECTION.x * 2.0, SECTION.y * 3.0)
+const COLOR_NIGHT := Color(0.32, 0.37, 0.6)     # CanvasModulate ночью (как в витрине поселения)
 const CELL_PX := 64.0                       # клетка карты биомов в лаборатории
 const DECOR_SEED := 20261216
 
@@ -49,12 +52,29 @@ const ANCHORS := {
 
 # Разделы лаборатории: левый верхний угол и вид камеры.
 const VIEWS := {
-	"overview": [Vector2(640, 360), 1.0],
+	"overview": [Vector2(640, 540), 2.0 / 3.0],
 	"biomes": [Vector2(320, 180), 2.0],
 	"water": [Vector2(960, 180), 2.0],
 	"flora": [Vector2(320, 540), 2.0],
 	"combo": [Vector2(960, 540), 2.0],
+	"animals": [Vector2(320, 900), 2.0],
+	"animals_world": [Vector2(960, 900), 2.0],
 }
+
+# Дикие животные (assets/sprites/animals/, README там же): точка основания в пикселях SVG и кадры.
+const ANIMAL_DIR := "res://assets/sprites/animals/"
+const ANIMAL_ANCHORS := {
+	"deer": Vector2(39, 72), "hare": Vector2(24, 40), "wolf": Vector2(33, 50), "bear": Vector2(42, 63),
+}
+const ANIMAL_FRAMES := {
+	"deer": ["stand", "walk_0", "walk_1", "walk_2", "eat", "sleep"],
+	"hare": ["stand", "walk_0", "walk_1", "eat", "sleep"],
+	"wolf": ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"],
+	"bear": ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"],
+}
+const WALK_FPS := {"deer": 6.0, "hare": 5.0, "wolf": 7.0, "bear": 4.5}       # кадров шага в секунду
+const WALK_SPEED := {"deer": 9.0, "hare": 14.0, "wolf": 12.0, "bear": 6.0}   # пикселей мира в секунду
+const MAP_ICON_ANCHOR := Vector2(36, 36)
 
 # Карта биомов раздела «Биомы»: 10×6 клеток, соседи подобраны так, чтобы были видны переходы.
 const MAP_BIOMES := [
@@ -89,6 +109,18 @@ const MAP_FLORA := [
 	[0, 0, 0, 0, 0, 1, 2, 2, 2, 2],
 	[0, 0, 0, 0, 0, 0, 2, 2, 2, 2],
 ]
+# Раздел «Животные»: каждая колонка — свой биом, чтобы проверить, как звери читаются на любой земле.
+const ANIMAL_COLUMN_BIOMES := [0, 1, 2, 3, 4, 5, 6, 7, 8, 0]
+const ANIMAL_ROWS := [["deer", 96.0], ["hare", 166.0], ["wolf", 250.0], ["bear", 340.0]]
+# Раздел «Животные в мире»: лес слева, луг, степь справа внизу, тундра справа вверху.
+const MAP_ANIMALS_WORLD := [
+	[1, 1, 1, 0, 0, 0, 0, 5, 5, 4],
+	[1, 1, 1, 0, 0, 0, 0, 0, 5, 5],
+	[1, 1, 0, 0, 0, 0, 0, 0, 0, 5],
+	[1, 1, 0, 0, 0, 0, 0, 0, 2, 2],
+	[6, 1, 1, 0, 0, 0, 0, 2, 2, 2],
+	[6, 6, 1, 0, 0, 0, 2, 2, 2, 2],
+]
 # Раздел «Всё вместе»: горы со снегом, тундра, лес, луг, болото.
 const MAP_COMBO := [
 	[1, 1, 1, 0, 5, 5, 7, 7, 4, 4],
@@ -103,6 +135,9 @@ var camera: Camera2D
 var view_title: Label
 var rng := RandomNumberGenerator.new()
 var wind_material: ShaderMaterial
+var night_modulate: CanvasModulate
+var walkers: Array = []          # идущие звери: спрайт, вид, кадр, таймер, скорость
+var animal_textures := {}
 
 
 func _ready() -> void:
@@ -111,6 +146,7 @@ func _ready() -> void:
 	var zoom_override := 0.0
 	var center_override: Variant = null
 	var wait := 1.5
+	var night := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -123,6 +159,8 @@ func _ready() -> void:
 			center_override = Vector2(xy[0].to_float(), xy[1].to_float())
 		elif arg.begins_with("--wait="):
 			wait = arg.get_slice("=", 1).to_float()
+		elif arg == "--night":
+			night = true
 
 	rng.seed = DECOR_SEED
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -133,6 +171,12 @@ func _ready() -> void:
 	_build_water(Vector2(SECTION.x, 0))
 	_build_flora(Vector2(0, SECTION.y))
 	_build_combo(SECTION)
+	_build_animals(Vector2(0, SECTION.y * 2.0))
+	_build_animals_world(Vector2(SECTION.x, SECTION.y * 2.0))
+
+	night_modulate = CanvasModulate.new()
+	add_child(night_modulate)
+	night_modulate.color = COLOR_NIGHT if night else Color.WHITE
 
 	camera = CameraController.new()
 	camera.world_rect = Rect2(Vector2.ZERO, LAB_SIZE)
@@ -156,8 +200,11 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Клавиши 1–5 переключают разделы.
+	# Клавиши 1–7 переключают разделы, N — день/ночь.
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_N:
+			night_modulate.color = Color.WHITE if night_modulate.color != Color.WHITE else COLOR_NIGHT
+			return
 		var keys := VIEWS.keys()
 		var idx: int = event.keycode - KEY_1
 		if idx >= 0 and idx < keys.size():
@@ -171,7 +218,7 @@ func _set_view(view: String) -> void:
 
 
 func _update_title() -> void:
-	view_title.text = "Лаборатория природы   1–5 — разделы, колесо — масштаб, ПКМ — двигать"
+	view_title.text = "Лаборатория природы   1–7 — разделы, N — ночь, колесо — масштаб, ПКМ — двигать"
 
 
 func _take_screenshot(path: String, wait: float) -> void:
@@ -330,6 +377,124 @@ func _build_combo(origin: Vector2) -> void:
 				if rng.randf() < 0.35:
 					_put(decor, "rock", p, rng.randf_range(0.7, 1.2))
 	_section_title("Всё вместе", origin)
+
+
+func _process(delta: float) -> void:
+	# Идущие звери: перебираем кадры шага и двигаем по разделу (у края — разворот).
+	for w in walkers:
+		var s: Sprite2D = w.sprite
+		w.timer -= delta
+		if w.timer <= 0.0:
+			w.timer += 1.0 / WALK_FPS[w.kind]
+			w.frame = (w.frame + 1) % w.frames.size()
+			s.texture = _animal_tex(w.kind, w.frames[w.frame])
+		s.position.x += w.dir * WALK_SPEED[w.kind] * delta
+		if s.position.x < w.min_x or s.position.x > w.max_x:
+			w.dir = -w.dir
+			s.scale.x = absf(s.scale.x) * w.dir
+
+
+func _build_animals(origin: Vector2) -> void:
+	var map := []
+	for y in 6:
+		map.append(ANIMAL_COLUMN_BIOMES.duplicate())
+	_ground(origin, map)
+	var layer := _decor_layer()
+	for i in ANIMAL_COLUMN_BIOMES.size():
+		_world_label(BIOME_NAMES[ANIMAL_COLUMN_BIOMES[i]], origin + Vector2(i * CELL_PX + CELL_PX * 0.5, 30), 8)
+	for r in ANIMAL_ROWS.size():
+		var kind: String = ANIMAL_ROWS[r][0]
+		var frames: Array = ANIMAL_FRAMES[kind]
+		for i in ANIMAL_COLUMN_BIOMES.size():
+			# Сдвиг по строкам: каждый кадр попадает на разные биомы.
+			var frame: String = frames[(i + r) % frames.size()]
+			_put_animal(layer, kind, frame, origin + Vector2(i * CELL_PX + CELL_PX * 0.5, ANIMAL_ROWS[r][1]))
+	_section_title("Животные: все кадры на всех биомах", origin)
+
+
+func _build_animals_world(origin: Vector2) -> void:
+	_ground(origin, MAP_ANIMALS_WORLD)
+	var decor := _decor_layer()
+	# Лес и опушка, трава на лугу, ковыль в степи.
+	for i in 150:
+		var p := origin + Vector2(rng.randf_range(6, 634), rng.randf_range(24, 356))
+		match _biome_at(MAP_ANIMALS_WORLD, p - origin):
+			Biome.FOREST:
+				_put(decor, ["fir", "pine", "pine", "birch", "bush"][rng.randi() % 5], p)
+			Biome.GRASS:
+				if rng.randf() < 0.06:
+					_put(decor, ["oak", "birch", "bush"][rng.randi() % 3], p)
+				else:
+					_put(decor, "grass" if rng.randf() < 0.5 else "grass_small", p)
+			Biome.STEPPE:
+				_put(decor, "grass_dry", p)
+			Biome.SWAMP:
+				_put(decor, "reeds", p)
+			Biome.TUNDRA:
+				if rng.randf() < 0.3:
+					_put(decor, "rock", p, 0.7)
+	# Стадо оленей пасётся на лугу, один идёт к стаду.
+	var herd := [[Vector2(300, 150), "eat", false], [Vector2(335, 170), "stand", true], [Vector2(270, 185), "eat", true],
+		[Vector2(318, 205), "sleep", false], [Vector2(360, 138), "eat", false]]
+	for d in herd:
+		_put_animal(decor, "deer", d[1], origin + d[0], d[2])
+	_add_walker(decor, "deer", origin + Vector2(410, 230), -1, origin.x + 340.0, origin.x + 470.0)
+	# Зайцы по краю луга и в степи.
+	for h in [[Vector2(200, 250), "eat", false], [Vector2(214, 262), "stand", true], [Vector2(505, 300), "sleep", false],
+			[Vector2(460, 95), "stand", false]]:
+		_put_animal(decor, "hare", h[1], origin + h[0], h[2])
+	_add_walker(decor, "hare", origin + Vector2(540, 250), 1, origin.x + 470.0, origin.x + 620.0)
+	# Волчья стая выходит из леса к стаду: вожак бросается вперёд.
+	_put_animal(decor, "wolf", "hunt", origin + Vector2(205, 140))
+	_add_walker(decor, "wolf", origin + Vector2(160, 120), 1, origin.x + 120.0, origin.x + 200.0)
+	_add_walker(decor, "wolf", origin + Vector2(150, 160), 1, origin.x + 110.0, origin.x + 190.0)
+	_put_animal(decor, "wolf", "sleep", origin + Vector2(70, 60))
+	# Медведь в лесу: один бредёт по опушке, другой спит, третий встал на дыбы на краю болота.
+	_add_walker(decor, "bear", origin + Vector2(90, 250), 1, origin.x + 60.0, origin.x + 150.0)
+	_put_animal(decor, "bear", "sleep", origin + Vector2(40, 140))
+	_put_animal(decor, "bear", "hunt", origin + Vector2(120, 330), true)
+	# Значки для карты мира (масштаб 1 — как на карте).
+	for icon in [["herd", "Стадо", Vector2(560, 50)], ["pack", "Стая", Vector2(604, 50)]]:
+		var s := Sprite2D.new()
+		s.texture = load(ANIMAL_DIR + "map_%s.svg" % icon[0])
+		s.centered = false
+		s.offset = -MAP_ICON_ANCHOR
+		s.scale = Vector2.ONE * SPRITE_SCALE
+		s.position = origin + icon[2]
+		s.z_index = 5
+		add_child(s)
+		_world_label(icon[1], origin + icon[2] + Vector2(0, 18), 8)
+	_section_title("Животные в мире; значки карты", origin)
+
+
+## Зверь в кадре frame; точка pos — середина под ногами (как у всех спрайтов).
+func _put_animal(layer: Node2D, kind: String, frame: String, pos: Vector2, flip := false) -> Sprite2D:
+	var s := Sprite2D.new()
+	s.texture = _animal_tex(kind, frame)
+	s.centered = false
+	s.offset = -ANIMAL_ANCHORS[kind]
+	s.position = pos
+	s.scale = Vector2(SPRITE_SCALE * (-1.0 if flip else 1.0), SPRITE_SCALE)
+	layer.add_child(s)
+	return s
+
+
+## Идущий зверь: ходит туда-обратно между min_x и max_x (координаты мира).
+func _add_walker(layer: Node2D, kind: String, pos: Vector2, dir: int, min_x: float, max_x: float) -> void:
+	var frames: Array = []
+	for fr in ANIMAL_FRAMES[kind]:
+		if fr.begins_with("walk_"):
+			frames.append(fr)
+	var s := _put_animal(layer, kind, frames[0], pos, dir < 0)
+	walkers.append({"sprite": s, "kind": kind, "frames": frames, "frame": rng.randi() % frames.size(),
+		"timer": rng.randf() / WALK_FPS[kind], "dir": dir, "min_x": min_x, "max_x": max_x})
+
+
+func _animal_tex(kind: String, frame: String) -> Texture2D:
+	var key := kind + "_" + frame
+	if not animal_textures.has(key):
+		animal_textures[key] = load(ANIMAL_DIR + key + ".svg")
+	return animal_textures[key]
 
 
 # ---------- Строительные блоки ----------

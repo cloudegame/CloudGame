@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="78" viewBox="0 0 84 78">
+  <!-- Благородный олень: лежит, спит. Смотрит вправо (влево — отражай по x). Экранный размер 28x26. Основание — (39, 72). Сгенерировано tools/gen_animals.py. -->
+  <g transform="scale(1.0000) translate(0 14)">
+  <ellipse cx="40" cy="57" rx="26" ry="4.5" fill="#1d2840" opacity="0.3"/>
+  <path d="M46 51.5 Q54 53 59 55.5" stroke="#45291a" stroke-width="4.8" fill="none" stroke-linecap="round"/>
+  <path d="M46 51.5 Q54 53 59 55.5" stroke="#6e4627" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+  <circle cx="59.5" cy="55.6" r="1.4" fill="#2a1a10"/>
+  <path d="M50 40.8 Q55 31 57 28" stroke="#45291a" stroke-width="9.7" fill="none" stroke-linecap="round"/>
+  <path d="M19 41 Q18.5 33 27 33 Q37 35 47 32.5 Q57.5 31.5 58 42 Q58 53 49 54 Q38 50.5 27 51.5 Q19 50.5 19 41 Z" fill="#9a6a3e" stroke="#45291a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M28 50.2 Q38 49.2 50 52.4" stroke="#d1ab7c" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+  <path d="M24 34.6 Q36 35.2 50 33.8" stroke="#c8965f" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <ellipse cx="21.5" cy="41" rx="3.4" ry="5.2" fill="#efe6d6"/>
+  <path d="M19.5 35.5 Q16.5 37 17 40" stroke="#45291a" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <path d="M19.5 35.5 Q16.5 37 17 40" stroke="#6e4627" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M50 40.8 Q55 31 57 28" stroke="#9a6a3e" stroke-width="7.5" fill="none" stroke-linecap="round"/>
+  <path d="M28 50.5 Q33 54.5 41 54.5" stroke="#45291a" stroke-width="4.6" fill="none" stroke-linecap="round"/>
+  <path d="M28 50.5 Q33 54.5 41 54.5" stroke="#9a6a3e" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <circle cx="42" cy="54.4" r="1.4" fill="#2a1a10"/>
+  <g transform="translate(58.5 26) rotate(8)">
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" transform="translate(2.5 0.5)" stroke="#5a4430" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" transform="translate(2.5 0.5)" stroke="#b8a27c" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+    <path d="M-2 -1 L-7 -6 L-4 1 Z" fill="#6e4627" stroke="#45291a" stroke-width="0.9" stroke-linejoin="round"/>
+    <path d="M-4 -3 Q1 -6.5 7 -3.5 Q11.5 -1 11 1.6 Q8 4 1 3.6 Q-4 3 -5 0 Z" fill="#9a6a3e" stroke="#45291a" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M4 2.6 Q8 3.4 10.5 1.6" stroke="#d1ab7c" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    <circle cx="10.6" cy="0.4" r="1.3" fill="#1e140c"/>
+    <path d="M1 -1.6 Q2.6 -0.6 4 -1.6" stroke="#1e140c" stroke-width="0.9" fill="none" stroke-linecap="round"/>
+    <path d="M-3 -3 L-9 -8 L-5 0 Z" fill="#9a6a3e" stroke="#45291a" stroke-width="0.9" stroke-linejoin="round"/>
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" stroke="#5a4430" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+    <path d="M-1 -4 Q-3 -12 -9 -18 M-3 -10 Q1 -14 2 -17 M-6 -15 Q-4 -19 -3 -22 M-8 -17 Q-12 -19 -15 -19" stroke="#e0cda6" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  </g>
+  </g>
+</svg>
