@@ -511,6 +511,21 @@ func _box_fits(box: Rect2, kind: String, region := 0, miss_allowed := LABEL_MISS
 	return true
 
 
+## Доля клеток под подписью, принадлежащих государству region.
+func _box_cover(box: Rect2, region: int) -> float:
+	var m = world.map
+	var nx := maxi(2, int(ceil(box.size.x)) + 1)
+	var ny := maxi(2, int(ceil(box.size.y)) + 1)
+	var hit := 0
+	for j in ny:
+		var y := clampi(int(box.position.y + box.size.y * j / (ny - 1)), 0, m.height - 1)
+		for i in nx:
+			var x := clampi(int(box.position.x + box.size.x * i / (nx - 1)), 0, m.width - 1)
+			if regions[m.index(x, y)] == region:
+				hit += 1
+	return float(hit) / float(nx * ny)
+
+
 func _icon_capital(c: Node2D, cell: Vector2, color: Color) -> void:
 	var z := camera.zoom.x
 	c.draw_set_transform_matrix(Transform2D(Vector2(1.0 / z, 0.0), Vector2(0.0, 1.0 / z), cell * CELL_PX))
@@ -923,9 +938,27 @@ func _build_state_labels() -> void:
 			if placed:
 				break
 		if not placed:
-			s.label_cell = Vector2(s.capital) + Vector2(0.5, 3.5)
-			s.font = STATE_LABEL_TIERS[-1][0]
-			s.spacing = STATE_LABEL_TIERS[-1][1]
+			# Совсем маленькая страна: самым мелким шрифтом туда, где под подписью больше всего её земли,
+			# но всё так же не на других подписях, не на столицах и не за краем карты.
+			var font_min: int = STATE_LABEL_TIERS[-1][0]
+			var spacing_min: float = STATE_LABEL_TIERS[-1][1]
+			var best := Vector2(s.capital) + Vector2(0.5, 3.5)
+			var best_cover := -1.0
+			var best_box := Rect2()
+			for p in cells:
+				var box := _label_box(p, text, font_min, spacing_min)
+				if not (_box_in_map(box) and _box_free(box)):
+					continue
+				var cover := _box_cover(box, region)
+				if cover > best_cover:
+					best_cover = cover
+					best = p
+					best_box = box
+			s.label_cell = best
+			s.font = font_min
+			s.spacing = spacing_min
+			if best_cover >= 0.0:
+				label_boxes.append(best_box)
 
 
 ## Горы: рядом с самой высокой вершиной, но у подножия — на тёмной земле без снега и светлого камня:
