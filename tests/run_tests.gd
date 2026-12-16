@@ -19,6 +19,7 @@ const WorldMap = preload("res://scripts/sim/world_map.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
+const NamesTests = preload("res://tests/test_names.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -53,6 +54,7 @@ func _initialize() -> void:
 		"test_time_control_speeds",
 		"test_game_world_steps_days",
 		"test_settlement_sprites_and_anchors",
+		"test_names",
 	]
 	for t in tests:
 		_current = t
@@ -439,4 +441,10 @@ func test_settlement_sprites_and_anchors() -> void:
 		_check(pal.grass.size() >= 2, "у биома %s есть цвета травы" % pal.name)
 		for f in pal.flowers:
 			_check(Showcase.ANCHORS.has("flowers_" + f), "цветок %s биома %s есть в наборе" % [f, pal.name])
+	_done()
+
+
+## Генератор названий: тесты в tests/test_names.gd.
+func test_names() -> void:
+	NamesTests.new(self).run_all()
 	_done()
