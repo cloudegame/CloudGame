@@ -8,7 +8,7 @@ extends Node
 ##   godot --path . -- --showcase
 ##
 ## Режим скриншотов (см. CLAUDE.md), аргументы после «--»:
-##   карта мира:  --screenshot=res://shots/world.png --seed=1 [--days=40] [--zoom=4] [--center=X,Y]
+##   карта мира:  --screenshot=res://shots/world.png --seed=1 [--continents=4] [--days=40] [--zoom=4] [--center=X,Y]
 ##                (--center — клетка карты; без него при --zoom камера встаёт на берег возле центра)
 ##   прототип:    --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1 [--possess]
 ##   лаборатория: --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y]

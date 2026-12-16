@@ -45,6 +45,7 @@ godot --path .                                 # запустить игру
 Игра умеет сама прокрутить мир, сохранить кадр и закрыться:
 ```
 godot --path . -- --screenshot=res://shots/world.png --seed=1 --days=40                    # карта мира целиком
+godot --path . -- --screenshot=res://shots/world4.png --seed=3 --continents=4              # мир с четырьмя континентами
 godot --path . -- --screenshot=res://shots/world_close.png --seed=1 --zoom=2 [--center=X,Y] # приближение
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
