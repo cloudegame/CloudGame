@@ -67,7 +67,7 @@ godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water] 
 ```
 git fetch --depth 1 origin screenshots
 git show FETCH_HEAD:pr-6/day.png > /tmp/day.png       # подставь номер своего PR
-git show FETCH_HEAD:pr-6/commit.txt                     # для какого коммита сняты кадры
+git show FETCH_HEAD:pr-6/commit.txt                     # для какого коммита сняты кадры (1-я строка — коммит ветки PR)
 ```
 Workflow «Screenshots» красный, если хоть один кадр не снят: игра упала или зависла, PNG нет или в логе есть `SCRIPT ERROR` / `Parse Error`. Логи игры по каждому кадру — артефакт `screenshot-logs` запуска.
 Новые кадры (другие масштабы, ракурсы, режимы) добавляются строками `shoot ...` в workflow и аргументами в `scripts/view/world_view.gd` (карта мира) или `scripts/view/prototype_view.gd` (прототип).
