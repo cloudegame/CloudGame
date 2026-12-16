@@ -19,6 +19,8 @@ const COLOR_WINDOW_LIGHT := Color("ffcf73")
 const COLOR_POSSESS_GLOW := Color(1.0, 0.95, 0.75, 0.9)
 const COLOR_LABEL := Color("f4ecd8")
 const COLOR_LABEL_OUTLINE := Color("2b2116")
+const COLOR_HUD_BACK := Color(0.05, 0.06, 0.08, 0.6)  # полупрозрачная подложка под подсказкой (#20)
+const HUD_PADDING := Vector2(8, 4)  # отступы текста подсказки от края подложки
 
 # Спрайты (SVG нарисованы в 3 раза крупнее экранного размера, см. docs/art-style.md).
 const TEX_FARMER := preload("res://assets/sprites/villagers/farmer_awake.svg")
@@ -60,6 +62,7 @@ var speed_index := 0
 var paused := false
 var accumulator := 0.0
 var hud: Label
+var hud_back: PanelContainer
 var camera: CameraController
 var message := ""
 var message_time := 0.0
@@ -98,12 +101,23 @@ func _ready() -> void:
 	# HUD в отдельном слое: не масштабируется и не двигается вместе с камерой.
 	var hud_layer := CanvasLayer.new()
 	add_child(hud_layer)
+	# Подложка под подсказкой: текст не сливается с подписями и избами под ним (#20).
+	hud_back = PanelContainer.new()
+	hud_back.position = Vector2(4, 4)
+	var style := StyleBoxFlat.new()
+	style.bg_color = COLOR_HUD_BACK
+	style.set_corner_radius_all(4)
+	style.content_margin_left = HUD_PADDING.x
+	style.content_margin_right = HUD_PADDING.x
+	style.content_margin_top = HUD_PADDING.y
+	style.content_margin_bottom = HUD_PADDING.y
+	hud_back.add_theme_stylebox_override("panel", style)
+	hud_layer.add_child(hud_back)
 	hud = Label.new()
-	hud.position = Vector2(10, 8)
 	hud.add_theme_color_override("font_color", Color.WHITE)
 	hud.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud.add_theme_constant_override("outline_size", 4)
-	hud_layer.add_child(hud)
+	hud_back.add_child(hud)
 
 	if shot_path != "":
 		_take_screenshot(shot_path, shot_ticks, shot_possess)
@@ -250,7 +264,10 @@ func _update_hud() -> void:
 	if message_time > 0.0:
 		lines.append("")
 		lines.append(message)
-	hud.text = "\n".join(lines)
+	var text := "\n".join(lines)
+	if text != hud.text:
+		hud.text = text
+		hud_back.reset_size()  # подложка сжимается, когда строк стало меньше
 
 
 ## Расставить декор: деревья леса и пучки травы. Один раз при запуске.
@@ -338,7 +355,8 @@ func _draw() -> void:
 				draw_rect(Rect2(wp - Vector2(2.5, 1.8), Vector2(5, 3.6)), light)
 				_glow(wp, WINDOW_GLOW_SIZE, Color(light, light.a * 0.55))
 
-	_label(font, world.field_pos + Vector2(-40, -88), "Поле")
+	# Подпись поля — под ним: над полем лежит подсказка в левом верхнем углу (#20).
+	_label(font, world.field_pos + Vector2(-40, 72), "Поле")
 	_label(font, world.forest_pos + Vector2(-40, -108), "Лес")
 	_label(font, world.market_pos + Vector2(-40, -36), "Рынок")
 

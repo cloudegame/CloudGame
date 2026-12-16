@@ -54,6 +54,7 @@ func _initialize() -> void:
 		"test_villagers_sleep_at_night",
 		"test_possess_only_sleeping",
 		"test_possessed_villager_not_moved_by_ai",
+		"test_player_work_takes_time",
 		"test_release_returns_control_to_ai",
 		"test_determinism",
 		"test_village_survives_30_days",
@@ -69,6 +70,7 @@ func _initialize() -> void:
 		"test_scheduler_one_year",
 		"test_scheduler_unsubscribe_during_call",
 		"test_world_params_clamped",
+		"test_world_params_limits_give_land_and_sea",
 		"test_time_control_speeds",
 		"test_game_world_steps_days",
 		"test_settlement_sprites_and_anchors",
@@ -182,6 +184,32 @@ func test_possessed_villager_not_moved_by_ai() -> void:
 	var pos: Vector2 = v.position
 	_run_until(world, 2, 12)  # наступил день, ИИ повёл бы его на работу
 	_check(v.position == pos, "ИИ не должен двигать тело, которым управляет игрок")
+	_done()
+
+
+# #21: работа игрока (клавиша E) идёт игровое время, как у ИИ, а не даёт товар мгновенно.
+func test_player_work_takes_time() -> void:
+	var world = World.new(3, 24)
+	_run_until(world, 2, 3)
+	var v = _find_sleeper(world)
+	_check(v != null and world.possess(v.id), "вселение в спящего")
+	if v == null:
+		_done()
+		return
+	v.position = v.work
+	var product: String = v.product()
+	var before: int = v.get(product)
+	for i in 50:
+		v.player_action(world)
+	_check(v.get(product) == before, "нажатия E без хода времени не дают товара")
+	_check(v.state == Villager.State.WORKING, "после E у места работы житель работает")
+	for i in Villager.TICKS_PER_PRODUCT:
+		world.tick()
+	_check(v.get(product) == before + 1, "за TICKS_PER_PRODUCT тиков работы — ровно +1 товар")
+	v.position = v.work + Vector2(Villager.INTERACT_DIST * 2.0, 0)
+	for i in Villager.TICKS_PER_PRODUCT * 2:
+		world.tick()
+	_check(v.get(product) == before + 1, "вдали от места работы товар не прибавляется")
 	_done()
 
 
@@ -454,6 +482,20 @@ func test_world_params_clamped() -> void:
 		tiny.map.width == WorldParams.MIN_SIZE and tiny.map.height == WorldParams.MIN_SIZE,
 		"нулевой размер мира поднят до минимума"
 	)
+	_done()
+
+
+# #25: на границах пределов WorldParams мир собирается, в нём есть суша и море,
+# а размер не превышает такого, который генерируется за секунды.
+func test_world_params_limits_give_land_and_sea() -> void:
+	var p = WorldParams.from_dict({"width": 100000, "height": 100000, "sea_level": 5.0})
+	_check(p.width <= 2048 and p.height <= 2048, "наибольший размер мира не больше 2048: %d×%d" % [p.width, p.height])
+	_check(p.sea_level == WorldParams.MAX_SEA_LEVEL, "уровень моря обрезан до предела")
+	for sea in [WorldParams.MIN_SEA_LEVEL, WorldParams.MAX_SEA_LEVEL, -1.0, 1.0]:
+		var w = GameWorld.new({"seed": 1, "width": 128, "height": 64, "sea_level": sea})
+		var land: float = w.map.land_fraction()
+		_check(land > 0.05 and land < 0.8, "уровень моря %.1f: есть суша и море (суши %.2f)" % [sea, land])
+		_check(w.map.is_sea(0, 0), "уровень моря %.1f: край карты — море" % sea)
 	_done()
 
 

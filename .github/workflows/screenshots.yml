@@ -146,6 +146,9 @@ jobs:
         env:
           DEST: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
           TOKEN: ${{ github.token }}
+          # Для PR GITHUB_SHA — служебный merge-коммит, которого нет в ветке (#24).
+          # Первой строкой commit.txt пишем коммит ветки PR, второй — merge-коммит, по которому сняты кадры.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           ls shots/*.png >/dev/null 2>&1 || { echo "Нет скриншотов"; exit 0; }
           mkdir /tmp/pub && cd /tmp/pub
@@ -162,9 +165,12 @@ jobs:
             fi
             rm -rf "$DEST" && mkdir -p "$DEST"
             cp "$GITHUB_WORKSPACE"/shots/*.png "$DEST"/
-            echo "${GITHUB_SHA}" > "$DEST/commit.txt"
+            echo "${HEAD_SHA}" > "$DEST/commit.txt"
+            if [ "${HEAD_SHA}" != "${GITHUB_SHA}" ]; then
+              echo "merge ${GITHUB_SHA}" >> "$DEST/commit.txt"
+            fi
             git add -A
-            git commit -q -m "Скриншоты ${DEST} (${GITHUB_SHA::7})" || return 0
+            git commit -q -m "Скриншоты ${DEST} (${HEAD_SHA::7})" || return 0
             git push -q origin screenshots
           }
           for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
