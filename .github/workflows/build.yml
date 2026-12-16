@@ -35,8 +35,22 @@ jobs:
       - name: Import project
         run: godot --headless --import
 
+      # Godot не меняет код выхода при ошибках скрипта (SCRIPT ERROR) внутри кода игры,
+      # поэтому кроме кода выхода проверяем лог: ошибки скриптов и итоговая строка раннера.
       - name: Run tests
-        run: godot --headless -s res://tests/run_tests.gd
+        shell: bash
+        run: |
+          set +e
+          godot --headless -s res://tests/run_tests.gd 2>&1 | tee test.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -ne 0 ]; then echo "::error::Тесты провалены (код выхода $code)"; exit 1; fi
+          if grep -qE "SCRIPT ERROR|Parse Error" test.log; then
+            echo "::error::В выводе тестов есть ошибки скриптов:"
+            grep -m 5 -E -A2 "SCRIPT ERROR|Parse Error" test.log
+            exit 1
+          fi
+          if ! grep -q "^Тестов: " test.log; then echo "::error::Раннер тестов не дошёл до итога"; exit 1; fi
 
       - name: Export Windows .exe
         run: |
