@@ -1,0 +1,29 @@
+# ВРЕМЕННЫЙ: один раз форматирует код в ветке agent/44-gdlint и кладёт отчёт линтера. Удаляется в том же PR.
+name: Lint autofix (tmp)
+on:
+  push:
+    branches: [agent/44-gdlint]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "gdtoolkit==4.*"
+      - name: format and report
+        run: |
+          pip show gdtoolkit | head -2 > lint_report.txt
+          gdformat --line-length=120 scripts tests >> lint_report.txt 2>&1 || true
+          echo "=== gdlint" >> lint_report.txt
+          gdlint scripts tests >> lint_report.txt 2>&1 || true
+          echo "=== gdlint --dump-default-config" >> lint_report.txt
+          (cd /tmp && gdlint --dump-default-config >/dev/null 2>&1; cat /tmp/gdlintrc) >> lint_report.txt 2>&1 || true
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A scripts tests lint_report.txt
+          git commit -m "Временно: автоформатирование gdformat и отчёт gdlint" || true
+          git push
