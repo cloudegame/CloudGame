@@ -82,5 +82,5 @@ func test_swamp_replaces_beach() -> void:
 func test_shader_params_match_uniforms() -> void:
 	var code: String = load("res://assets/shaders/terrain.gdshader").code
 	for key in Ecotone.shader_params():
-		runner._check(code.contains("uniform float " + key) or code.contains("uniform vec2 " + key),
-			"в terrain.gdshader есть uniform %s" % key)
+		var found := code.contains("uniform float " + key) or code.contains("uniform vec2 " + key)
+		runner._check(found, "в terrain.gdshader есть uniform %s" % key)

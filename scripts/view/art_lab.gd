@@ -39,14 +39,14 @@ const TEX_REEDS := preload("res://assets/sprites/nature/reeds.svg")
 const TEX_ROCK := preload("res://assets/sprites/nature/rock.svg")
 
 const SPRITE_SCALE := 1.0 / 3.0
-const SECTION := Vector2(640, 360)          # размер одного раздела лаборатории, пиксели мира
-const TRANSITIONS_Y := SECTION.y * 3.0      # ниже основных разделов — переходы между биомами (ecotone_lab.gd)
-const TRANSITIONS_H := 320.0 * 6.0 + 720.0   # шесть полос-разрезов и общий вид
+const SECTION := Vector2(640, 360)  # размер одного раздела лаборатории, пиксели мира
+const TRANSITIONS_Y := SECTION.y * 3.0  # ниже основных разделов — переходы между биомами (ecotone_lab.gd)
+const TRANSITIONS_H := 320.0 * 6.0 + 720.0  # шесть полос-разрезов и общий вид
 const LAB_SIZE := Vector2(SECTION.x * 2.0, TRANSITIONS_Y + TRANSITIONS_H)
-const COLOR_NIGHT := Color(0.32, 0.37, 0.6)     # CanvasModulate ночью (как в витрине поселения)
-const CELL_PX := 64.0                       # клетка карты биомов в лаборатории
+const COLOR_NIGHT := Color(0.32, 0.37, 0.6)  # CanvasModulate ночью (как в витрине поселения)
+const CELL_PX := 64.0  # клетка карты биомов в лаборатории
 const DECOR_SEED := 20261216
-const GROUND_BORDER_WARP := 0.75            # border_warp в ground.gdshader (по умолчанию)
+const GROUND_BORDER_WARP := 0.75  # border_warp в ground.gdshader (по умолчанию)
 
 const BIOME_NAMES := [
 	"Трава", "Лесная подстилка", "Степь", "Песок пустыни", "Снег", "Тундра", "Болото", "Камень гор", "Пляж"
@@ -218,7 +218,7 @@ func _ready() -> void:
 
 	camera = CameraController.new()
 	camera.world_rect = Rect2(Vector2.ZERO, LAB_SIZE)
-	camera.zoom_min = 0.25     # переходы биомов проверяем на любом масштабе
+	camera.zoom_min = 0.25  # переходы биомов проверяем на любом масштабе
 	camera.zoom_max = 6.0
 	add_child(camera)
 	camera.make_current()
@@ -654,10 +654,12 @@ func _shader_material(shader: Shader, params := {}) -> ShaderMaterial:
 ## поэтому деревья и трава не выстраиваются «ступеньками» по клеткам, а повторяют край на земле.
 func _biome_at(map: Array, local: Vector2) -> int:
 	var k := 1.0 / (CELL_PX * 1.1)
-	var warp := Vector2(NatureNoise.fbm4(local.x * k, local.y * k),
-		NatureNoise.fbm4(local.x * k + 31.7, local.y * k + 31.7)) - Vector2(0.5, 0.5)
-	var fringe := Vector2(NatureNoise.fbm3(local.x / 11.0, local.y / 11.0),
-		NatureNoise.fbm3(local.x / 11.0 + 7.7, local.y / 11.0 + 7.7)) - Vector2(0.5, 0.5)
+	var wx := NatureNoise.fbm4(local.x * k, local.y * k)
+	var wy := NatureNoise.fbm4(local.x * k + 31.7, local.y * k + 31.7)
+	var warp := Vector2(wx, wy) - Vector2(0.5, 0.5)
+	var fx := NatureNoise.fbm3(local.x / 11.0, local.y / 11.0)
+	var fy := NatureNoise.fbm3(local.x / 11.0 + 7.7, local.y / 11.0 + 7.7)
+	var fringe := Vector2(fx, fy) - Vector2(0.5, 0.5)
 	var c := local / CELL_PX + warp * 2.0 * GROUND_BORDER_WARP + fringe * 0.22
 	var cx := clampi(floori(c.x), 0, map[0].size() - 1)
 	var cy := clampi(floori(c.y), 0, map.size() - 1)

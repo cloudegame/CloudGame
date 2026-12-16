@@ -7,13 +7,13 @@ extends RefCounted
 ## Центр клетки (x, y) — точка ((x + 0.5) * cell_px, (y + 0.5) * cell_px) в пикселях поля.
 ## Сейчас поля пробные (лаборатория); потом программист заполнит их из генерации мира (#9).
 
-const SLOPE_STEP_PX := 8.0     # шаг разности для крутизны (так же в шейдере)
-const SLOPE_K := 10.0          # крутизна = изменение высоты на клетку × SLOPE_K (0.05 на клетку → 0.5)
+const SLOPE_STEP_PX := 8.0  # шаг разности для крутизны (так же в шейдере)
+const SLOPE_K := 10.0  # крутизна = изменение высоты на клетку × SLOPE_K (0.05 на клетку → 0.5)
 
 var cols: int
 var rows: int
 var cell_px: float
-var data := PackedFloat32Array()   # по 4 числа на клетку: влажность, температура, высота, плодородие
+var data := PackedFloat32Array()  # по 4 числа на клетку: влажность, температура, высота, плодородие
 
 
 func _init(columns: int, row_count: int, cell_size_px: float) -> void:
@@ -108,5 +108,7 @@ static func _bspline(t: float) -> PackedFloat32Array:
 	var t2 := t * t
 	var t3 := t2 * t
 	var u := 1.0 - t
-	return PackedFloat32Array([u * u * u / 6.0, (4.0 - 6.0 * t2 + 3.0 * t3) / 6.0,
-		(1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) / 6.0, t3 / 6.0])
+	var w0 := u * u * u / 6.0
+	var w1 := (4.0 - 6.0 * t2 + 3.0 * t3) / 6.0
+	var w2 := (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) / 6.0
+	return PackedFloat32Array([w0, w1, w2, t3 / 6.0])

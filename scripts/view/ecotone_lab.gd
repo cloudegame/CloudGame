@@ -15,14 +15,14 @@ const SHADER_SEA := preload("res://assets/shaders/sea.gdshader")
 const SHADER_WIND := preload("res://assets/shaders/wind_sway.gdshader")
 
 const SPRITE_SCALE := 1.0 / 3.0
-const CELL_PX := 32.0                   # клетка пробного поля
-const STRIP := Vector2(1280, 320)       # одна полоса-разрез
-const LANDSCAPE := Vector2(1280, 720)   # общий вид
-const TREE_STEP := 13.0                 # шаг сетки кандидатов для деревьев, пиксели
-const GRASS_STEP := 8.0                 # шаг для травы, кустов и камней
-const SINGLE_TREE := 0.05               # одиночные деревья среди степи (доля от лесистости)
-const GRASS_MIN_ZOOM := 0.75            # трава-спрайты видны только вблизи
-const SEA_DEPTH := 0.22                 # перепад высоты до «глубокого» моря
+const CELL_PX := 32.0  # клетка пробного поля
+const STRIP := Vector2(1280, 320)  # одна полоса-разрез
+const LANDSCAPE := Vector2(1280, 720)  # общий вид
+const TREE_STEP := 13.0  # шаг сетки кандидатов для деревьев, пиксели
+const GRASS_STEP := 8.0  # шаг для травы, кустов и камней
+const SINGLE_TREE := 0.05  # одиночные деревья среди степи (доля от лесистости)
+const GRASS_MIN_ZOOM := 0.75  # трава-спрайты видны только вблизи
+const SEA_DEPTH := 0.22  # перепад высоты до «глубокого» моря
 const SEED := 381
 
 const SPRITES := {
@@ -50,15 +50,16 @@ const GRASS_TUNDRA := Color("a09a72")
 const SHRUB_GREEN := Color("8fb558")
 const SHRUB_DRY := Color("b8b878")
 
-# Полосы-разрезы: ключ, название, подписи зон слева направо.
-# Полосы-разрезы: ключ, название, подписи зон (доля ширины, текст).
+# Подписи зон полос: (доля ширины, текст).
+const LABELS_MOUNTAINS := [[0.2, "Лес"], [0.5, "Луга, кустарник"], [0.7, "Камень"], [0.9, "Снег"]]
+const LABELS_COAST := [[0.2, "Крутой берег"], [0.8, "Пологий берег"]]
+# Полосы-разрезы: ключ, название, подписи зон.
 const STRIPS := [
 	["forest_steppe", "Лес → лесостепь → степь", [[0.15, "Лес"], [0.5, "Лесостепь"], [0.85, "Степь"]]],
 	["steppe_desert", "Степь → полупустыня → пустыня", [[0.15, "Степь"], [0.5, "Полупустыня"], [0.85, "Пустыня"]]],
 	["taiga_tundra", "Тайга → лесотундра → тундра", [[0.15, "Тайга"], [0.55, "Лесотундра"], [0.88, "Тундра"]]],
-	["mountains", "Горы по высоте: лес → луга и кустарник → камень → снег",
-		[[0.2, "Лес"], [0.5, "Луга, кустарник"], [0.7, "Камень"], [0.9, "Снег"]]],
-	["coast", "Побережье: крутой берег — узкий пляж, пологий — широкий", [[0.2, "Крутой берег"], [0.8, "Пологий берег"]]],
+	["mountains", "Горы по высоте: лес → луга и кустарник → камень → снег", LABELS_MOUNTAINS],
+	["coast", "Побережье: крутой берег — узкий пляж, пологий — широкий", LABELS_COAST],
 	["swamp", "Болото → лес: камыш и кочки", [[0.12, "Болото"], [0.4, "Заболоченный лес"], [0.8, "Лес"]]],
 ]
 
@@ -99,6 +100,7 @@ func set_camera_zoom(z: float) -> void:
 
 
 # ---------- Пробные поля ----------
+
 
 func _strip_field(kind: String) -> TerrainField:
 	var cols := int(STRIP.x / CELL_PX)
@@ -165,14 +167,15 @@ func _landscape_field() -> TerrainField:
 			h += ridge * 0.35 * smoothstep(0.55, 0.15, y) * smoothstep(0.75, 0.35, x)
 			# Север холодный, юг жаркий; на юге сухо, у моря и на северо-западе влажно.
 			var t := lerpf(0.1, 0.85, y) + (NatureNoise.fbm3(cx * 0.12, cy * 0.12 + 50.0) - 0.5) * 0.15
-			var m := 0.75 - smoothstep(0.45, 1.0, y) * 0.75 * smoothstep(0.75, 0.3, x) \
-				+ (NatureNoise.fbm3(cx * 0.14 + 9.0, cy * 0.14) - 0.5) * 0.35
+			var m := 0.75 - smoothstep(0.45, 1.0, y) * 0.75 * smoothstep(0.75, 0.3, x)
+			m += (NatureNoise.fbm3(cx * 0.14 + 9.0, cy * 0.14) - 0.5) * 0.35
 			var fert := NatureNoise.fbm3(cx * 0.2 + 70.0, cy * 0.2)
 			f.set_cell(cx, cy, m, t, h, fert)
 	return f
 
 
 # ---------- Земля, вода, растения ----------
+
 
 func _region(field: TerrainField, origin: Vector2, with_sea: bool) -> void:
 	var rect := ColorRect.new()
@@ -250,13 +253,14 @@ func _plant_ground_cover(field: TerrainField, layer: Node2D, grass: Node2D) -> v
 			var r := rng.randf()
 			# Кусты: опушки и перелески, горный и тундровый кустарник.
 			var edge: float = smoothstep(0.05, 0.35, d.forest) * (1.0 - smoothstep(0.6, 0.95, d.forest))
-			var shrub_p: float = open * (0.022 * edge + 0.008 * d.tundra * (1.0 - d.rock) + 0.003 * d.grass * (1.0 - d.dryness))
+			var shrub_w: float = 0.022 * edge + 0.008 * d.tundra * (1.0 - d.rock) + 0.003 * d.grass * (1.0 - d.dryness)
+			var shrub_p: float = open * shrub_w
 			if r < shrub_p:
 				if d.dryness < 0.3 and d.tundra < 0.3 and rng.randf() < 0.5:
 					_put(layer, "bush", p, 0.8)
 				else:
-					_put(layer, "shrub", p, lerpf(1.0, 0.55, d.tundra),
-						SHRUB_GREEN.lerp(SHRUB_DRY, d.dryness).lerp(GRASS_TUNDRA, d.tundra * 0.6))
+					var shrub_tint := SHRUB_GREEN.lerp(SHRUB_DRY, d.dryness).lerp(GRASS_TUNDRA, d.tundra * 0.6)
+					_put(layer, "shrub", p, lerpf(1.0, 0.55, d.tundra), shrub_tint)
 				continue
 			r -= shrub_p
 			# Камни: кручи, высокогорье, тундра, сухая земля.
@@ -280,7 +284,8 @@ func _plant_ground_cover(field: TerrainField, layer: Node2D, grass: Node2D) -> v
 				continue
 			r -= flower_p
 			# Трава: чем суше — тем реже, ниже и желтее; в степи — ковыль.
-			var grass_p: float = open * (d.grass * lerpf(0.3, 0.12, d.dryness) + d.earth * 0.08 + d.tundra * 0.07) * (0.6 + 0.4 * d.fertility)
+			var grass_w: float = d.grass * lerpf(0.3, 0.12, d.dryness) + d.earth * 0.08 + d.tundra * 0.07
+			var grass_p: float = open * grass_w * (0.6 + 0.4 * d.fertility)
 			if r < grass_p:
 				var tint := GRASS_LUSH.lerp(GRASS_STEPPE, smoothstep(0.0, 0.7, d.dryness))
 				tint = tint.lerp(GRASS_DESERT, smoothstep(0.7, 1.0, d.dryness) * (1.0 - smoothstep(0.1, 0.25, d.grass)))
@@ -310,6 +315,7 @@ func _put(layer: Node2D, kind: String, pos: Vector2, k := 1.0, tint := Color.WHI
 
 
 # ---------- Подписи ----------
+
 
 func _make_label(text: String, font_size: int) -> Label:
 	var l := Label.new()
