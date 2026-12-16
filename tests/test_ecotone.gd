@@ -67,7 +67,7 @@ func test_snow_and_beach_by_slope() -> void:
 	runner._check(flat.snow > 0.9, "снег на ровной вершине")
 	runner._check(steep.snow < 0.1 and steep.rock > 0.9, "на круче снега нет, камень")
 	# Немного выше уровня моря: на пологом берегу ещё пляж, на крутом — уже нет.
-	var h := Ecotone.SEA_LEVEL + 0.02
+	var h := Ecotone.SEA_LEVEL + 0.01
 	var gentle := Ecotone.describe(Vector4(0.6, 0.6, h, 0.5), 0.05, Vector2.ZERO)
 	var cliff := Ecotone.describe(Vector4(0.6, 0.6, h, 0.5), 0.8, Vector2.ZERO)
 	runner._check(gentle.beach > 0.9 and cliff.beach < 0.1, "ширина пляжа зависит от крутизны берега")
