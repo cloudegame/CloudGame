@@ -15,7 +15,12 @@ const RANGE := "range"  # горный хребет
 const SEA := "sea"
 const FOREST := "forest"
 const CONTINENT := "continent"
-const KINDS := [MALE, FEMALE, SETTLEMENT, STATE, RIVER, LAKE, MOUNTAIN, RANGE, SEA, FOREST, CONTINENT]
+const ISLAND := "island"
+const BAY := "bay"              # залив
+const OCEAN := "ocean"
+const DESERT := "desert"
+const KINDS := [MALE, FEMALE, SETTLEMENT, STATE, RIVER, LAKE, MOUNTAIN, RANGE, SEA, FOREST, CONTINENT,
+	ISLAND, BAY, OCEAN, DESERT]
 
 # --- Заготовка «ранний славянский» (из неё каждый язык берёт своё подмножество) ---
 ## Одиночные согласные в начале слога.
@@ -66,6 +71,10 @@ const BASE_ENDINGS := {
 	SEA: ["ское", "ное", "ово", "иное", "ецкое", "ажское"],
 	FOREST: ["ница", "бор", "щина", "ье", "вина", "уха", "ава", "ея", "ник"],
 	CONTINENT: ["ия", "ан", "ора", "ея", "ида", "ань", "ира", "ур", "ода"],
+	ISLAND: ["ов", "ин", "ея", "ара", "ос", "ица", "ань", "ура"],
+	BAY: ["ский", "ный", "овый", "инский", "ецкий", "ажский"],
+	OCEAN: ["ский", "ный", "овый", "инский", "ецкий", "ейский"],
+	DESERT: ["ань", "ыш", "ава", "ея", "ур", "ага", "ина", "уть"],
 }
 ## Приставки (иногда ставятся перед основой).
 const BASE_PREFIXES := {
@@ -83,6 +92,10 @@ const TITLES := {
 	MOUNTAIN: "гора %s",
 	RANGE: "%s горы",
 	SEA: "%s море",
+	ISLAND: "остров %s",
+	BAY: "%s залив",
+	OCEAN: "%s океан",
+	DESERT: "пустыня %s",
 }
 
 ## Сколько слогов в основе для разных видов: [мин, макс].
@@ -98,6 +111,10 @@ const STEM_SYLLABLES := {
 	SEA: [1, 2],
 	FOREST: [1, 2],
 	CONTINENT: [1, 2],
+	ISLAND: [1, 2],
+	BAY: [1, 2],
+	OCEAN: [1, 2],
+	DESERT: [1, 2],
 }
 ## Начала окончаний, перед которыми гласная основы выпадает и соединительная гласная
 ## не вставляется («Сюну» + «ские» → «Сюнские», «Сило» + «ье» → «Силье»).

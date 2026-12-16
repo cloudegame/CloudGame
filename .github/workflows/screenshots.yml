@@ -66,6 +66,9 @@ jobs:
           shoot world_seed2 --seed=2
           shoot world_seed3 --seed=3
           shoot world_4continents --seed=3 --continents=4
+          # Подписи объектов при среднем приближении: заливы, острова, леса, пустыни, притоки.
+          shoot world_labels --seed=1 --zoom=0.55
+          shoot world_4continents_labels --seed=3 --continents=4 --zoom=0.55
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1

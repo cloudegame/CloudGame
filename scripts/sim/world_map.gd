@@ -72,9 +72,18 @@ var flow_to := PackedInt32Array()  # куда стекает вода из кл�
 var river_flow := PackedFloat32Array()  # расход воды через клетку (сумма дождя со всего бассейна выше)
 var river_min_flow := 1.0  # с какого расхода начинается река (задаёт генератор)
 
-## Географические объекты: континенты, хребты, реки, озёра. Словари с ключом "kind" и полем "name"
-## (пока пустым — названия даст генератор названий).
+## Географические объекты: словари с ключом "kind" ("continent", "ocean", "sea", "bay", "island",
+## "range", "peak", "river", "lake", "forest", "desert"). У каждого: "name" и "title" (подпись целиком),
+## "language" (язык происхождения названия), "year" (год, когда дано), "label" (точка подписи
+## в координатах клеток) и "label_angle" (поворот подписи, радианы). Заполняет geo_names.gd.
 var features: Array = []
+
+## Номер морской области у каждой клетки моря (поле "region" у объекта ocean/sea/bay), -1 у остальных.
+var sea_region := PackedInt32Array()
+
+## Языки, на которых даны названия: идентификатор → Language. Древний язык мира — LANGUAGE_ANCIENT.
+const LANGUAGE_ANCIENT := "ancient"
+var languages := {}
 
 
 func _init(w: int, h: int, chunk: int) -> void:
@@ -153,6 +162,19 @@ func features_of(kind: String) -> Array:
 		if f["kind"] == kind:
 			out.append(f)
 	return out
+
+
+## Морская область (объект ocean/sea/bay), в которую входит клетка, или пустой словарь.
+func sea_at(x: int, y: int) -> Dictionary:
+	if sea_region.is_empty():
+		return {}
+	var r := sea_region[y * width + x]
+	if r < 0:
+		return {}
+	for f in features:
+		if f.get("region", -1) == r and (f["kind"] == "ocean" or f["kind"] == "sea" or f["kind"] == "bay"):
+			return f
+	return {}
 
 
 ## Участок, в котором лежит клетка.

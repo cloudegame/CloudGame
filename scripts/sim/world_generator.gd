@@ -1,12 +1,14 @@
 extends RefCounted
 ## Генератор мира (этап B): континенты, острова, рельеф с горными хребтами, климат, реки, озёра, биомы.
 ## Порядок: рельеф и континенты (здесь) → климат (climate.gd) → реки и озёра (hydrology.gd)
-## → биомы, лесистость, плодородие (biomes.gd) → список географических объектов.
+## → биомы, лесистость, плодородие (biomes.gd) → список географических объектов
+## → моря и заливы, подписи и названия на древнем языке (geo_names.gd, seas.gd).
 ## Случайность только из rng мира: одинаковые параметры → одинаковый мир. Без узлов Godot.
 
 const Climate = preload("res://scripts/sim/climate.gd")
 const Hydrology = preload("res://scripts/sim/hydrology.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
+const GeoNames = preload("res://scripts/sim/geo_names.gd")
 
 # --- Суша и море ---
 const LAND_FRACTION := 0.34  # доля суши при уровне моря 0 (на Земле около 0.29)
@@ -114,6 +116,7 @@ func run(m, p, r: RandomNumberGenerator) -> void:
 	Hydrology.generate(self)
 	Biomes.generate(self)
 	_collect_features()
+	GeoNames.generate(self)
 
 
 ## Низкочастотный шум с зерном из rng мира.
