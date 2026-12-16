@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="84" height="78" viewBox="0 0 84 78">
   <!-- Благородный олень: идёт, кадр 2. Смотрит вправо (влево — отражай по x). Экранный размер 28x26. Основание — (39, 72). Сгенерировано tools/gen_animals.py. -->
-  <g transform="translate(0 14)">
+  <g transform="scale(1.0000) translate(0 14)">
   <ellipse cx="40" cy="57" rx="25" ry="4" fill="#1d2840" opacity="0.3"/>
   <path d="M52.5 36 L55.7 46 L58.3 56.2" stroke="#45291a" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M52.5 36 L55.7 46 L58.3 56.2" stroke="#6e4627" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="36" height="33" viewBox="0 0 36 33">
-  <!-- Заяц-русак: идёт, кадр 0. Смотрит вправо (влево — отражай по x). Экранный размер 12x11. Основание — (18, 31). Сгенерировано tools/gen_animals.py. -->
-  <g transform="translate(0 4)">
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="45" viewBox="0 0 48 45">
+  <!-- Заяц-русак: идёт, кадр 0. Смотрит вправо (влево — отражай по x). Экранный размер 16x15. Основание — (24, 40). Сгенерировано tools/gen_animals.py. -->
+  <g transform="scale(1.3333) translate(0 3)">
   <ellipse cx="18" cy="26.5" rx="11" ry="2.6" fill="#1d2840" opacity="0.3"/>
   <path d="M22 21 L23 23.8 L23.5 26.8" stroke="#3e3020" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M22 21 L23 23.8 L23.5 26.8" stroke="#66543a" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>

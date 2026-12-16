@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="54" viewBox="0 0 72 54">
   <!-- Волк: идёт, кадр 0. Смотрит вправо (влево — отражай по x). Экранный размер 24x18. Основание — (33, 50). Сгенерировано tools/gen_animals.py. -->
-  <g transform="translate(0 5)">
+  <g transform="scale(1.0000) translate(0 5)">
   <ellipse cx="33" cy="44" rx="20" ry="3.4" fill="#1d2840" opacity="0.3"/>
   <path d="M45 27 L43 35 L41.6 43.1" stroke="#2e2c2a" stroke-width="4.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M45 27 L43 35 L41.6 43.1" stroke="#5a5752" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>

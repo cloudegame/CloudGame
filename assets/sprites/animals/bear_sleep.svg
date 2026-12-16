@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="84" height="66" viewBox="0 0 84 66">
   <!-- Бурый медведь: лежит, спит. Смотрит вправо (влево — отражай по x). Экранный размер 28x22. Основание — (42, 63). Сгенерировано tools/gen_animals.py. -->
-  <g transform="translate(0 7)">
+  <g transform="scale(1.0000) translate(0 7)">
   <ellipse cx="42" cy="55" rx="27" ry="4.2" fill="#1d2840" opacity="0.3"/>
   <path d="M14 46 Q12 32 28 30 Q44 27 56 33 Q64 38 62 46 Q58 54 42 54 Q16 55 14 46 Z" fill="#6e4a2c" stroke="#2a180c" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M20 37 Q34 29.5 52 32" stroke="#9a7048" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M20 37 Q34 29.5 52 32" stroke="#ab7f52" stroke-width="2" fill="none" stroke-linecap="round"/>
   <g stroke="#4c311c" stroke-width="1.1" fill="none" stroke-linecap="round" opacity="0.8"><path d="M30 36 q2 3 1 6"/><path d="M40 34 q2 3 1 6"/><path d="M22 42 q2 3 1 5"/></g>
   <path d="M50 51 Q58 52.5 66 51" stroke="#2a180c" stroke-width="6.6" fill="none" stroke-linecap="round"/>
   <path d="M50 51 Q58 52.5 66 51" stroke="#4c311c" stroke-width="4.6" fill="none" stroke-linecap="round"/>

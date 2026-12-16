@@ -25,9 +25,9 @@ def f(v):
     return ("%.1f" % v).rstrip("0").rstrip(".")
 
 
-def svg(w, h, comment, body, pad=(0, 0)):
-    if pad != (0, 0):
-        body = f'  <g transform="translate({f(pad[0])} {f(pad[1])})">\n' + body + '  </g>\n'
+def svg(w, h, comment, body, pad=(0, 0), k=1.0):
+    if pad != (0, 0) or k != 1.0:
+        body = f'  <g transform="scale({k:.4f}) translate({f(pad[0])} {f(pad[1])})">\n' + body + '  </g>\n'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">\n'
             f'  <!-- {comment} -->\n' + body + '</svg>\n')
 
@@ -173,7 +173,8 @@ def deer(frame):
 
 # ---------------------------------------------------------------- заяц
 HARE = dict(body="#8c7656", dark="#66543a", belly="#ddd0b2", line="#3e3020", ear_tip="#2a2018")
-HARE_W, HARE_H, HARE_G = 36, 33, 27
+HARE_W, HARE_H, HARE_G = 48, 45, 27
+HARE_K = 4.0 / 3.0      # заяц нарисован мельче и увеличен: иначе издалека его не разглядеть
 
 
 def hare_head(x, y, angle, ears="up", sleeping=False):
@@ -358,7 +359,7 @@ def wolf(frame):
 
 
 # ---------------------------------------------------------------- медведь
-BEAR = dict(body="#6e4a2c", dark="#4c311c", belly="#8e6640", line="#2a180c", hl="#9a7048", muzzle="#a88058")
+BEAR = dict(body="#6e4a2c", dark="#4c311c", belly="#8e6640", line="#2a180c", hl="#ab7f52", muzzle="#a88058")
 BEAR_W, BEAR_H, BEAR_G = 84, 66, 56
 
 
@@ -490,12 +491,12 @@ def _wolf_silhouette(col):
 
 
 # ---------------------------------------------------------------- сборка
-# имя, функция, размер SVG, сдвиг рисунка, x точки привязки (до сдвига), земля (до сдвига), название, кадры
+# имя, функция, размер SVG, сдвиг рисунка, x точки привязки (до сдвига), земля (до сдвига), увеличение, название, кадры
 SPECS = [
-    ("deer", deer, DEER_W, DEER_H, (0, 14), 39, DEER_G, "Благородный олень", ["stand", "walk_0", "walk_1", "walk_2", "eat", "sleep"]),
-    ("hare", hare, HARE_W, HARE_H, (0, 4), 18, HARE_G, "Заяц-русак", ["stand", "walk_0", "walk_1", "eat", "sleep"]),
-    ("wolf", wolf, WOLF_W, WOLF_H, (0, 5), 33, WOLF_G, "Волк", ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"]),
-    ("bear", bear, BEAR_W, BEAR_H, (0, 7), 42, BEAR_G, "Бурый медведь", ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"]),
+    ("deer", deer, DEER_W, DEER_H, (0, 14), 39, DEER_G, 1.0, "Благородный олень", ["stand", "walk_0", "walk_1", "walk_2", "eat", "sleep"]),
+    ("hare", hare, HARE_W, HARE_H, (0, 3), 18, HARE_G, HARE_K, "Заяц-русак", ["stand", "walk_0", "walk_1", "eat", "sleep"]),
+    ("wolf", wolf, WOLF_W, WOLF_H, (0, 5), 33, WOLF_G, 1.0, "Волк", ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"]),
+    ("bear", bear, BEAR_W, BEAR_H, (0, 7), 42, BEAR_G, 1.0, "Бурый медведь", ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"]),
 ]
 
 FRAME_NAMES = {"stand": "стоит", "walk_0": "идёт, кадр 0", "walk_1": "идёт, кадр 1", "walk_2": "идёт, кадр 2",
@@ -504,13 +505,14 @@ FRAME_NAMES = {"stand": "стоит", "walk_0": "идёт, кадр 0", "walk_1"
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for name, fn, w, h, pad, ax, g, title, frames in SPECS:
-        print(f"{name}: SVG {w}x{h}, экран {w / 3:.0f}x{h / 3:.0f}, привязка ({ax + pad[0]}, {g + pad[1]})")
+    for name, fn, w, h, pad, ax, g, k, title, frames in SPECS:
+        anchor = f"({f((ax + pad[0]) * k)}, {f((g + pad[1]) * k)})"
+        print(f"{name}: SVG {w}x{h}, экран {w / 3:.0f}x{h / 3:.0f}, привязка {anchor}")
         for fr in frames:
             comment = (f"{title}: {FRAME_NAMES[fr]}. Смотрит вправо (влево — отражай по x). "
-                       f"Экранный размер {w // 3}x{h // 3}. Основание — ({ax + pad[0]}, {g + pad[1]}). Сгенерировано tools/gen_animals.py.")
+                       f"Экранный размер {w // 3}x{h // 3}. Основание — {anchor}. Сгенерировано tools/gen_animals.py.")
             with open(os.path.join(OUT, f"{name}_{fr}.svg"), "w") as fh:
-                fh.write(svg(w, h, comment, fn(fr), pad))
+                fh.write(svg(w, h, comment, fn(fr), pad, k))
     for kind, title in [("herd", "Значок карты: стадо травоядных"), ("pack", "Значок карты: стая хищников")]:
         with open(os.path.join(OUT, f"map_{kind}.svg"), "w") as fh:
             fh.write(svg(72, 72, f"{title}. Экранный размер 24x24, точка привязки — центр (36, 36). Сгенерировано tools/gen_animals.py.", icon(kind)))

@@ -64,7 +64,7 @@ const VIEWS := {
 # Дикие животные (assets/sprites/animals/, README там же): точка основания в пикселях SVG и кадры.
 const ANIMAL_DIR := "res://assets/sprites/animals/"
 const ANIMAL_ANCHORS := {
-	"deer": Vector2(39, 72), "hare": Vector2(18, 31), "wolf": Vector2(33, 50), "bear": Vector2(42, 63),
+	"deer": Vector2(39, 72), "hare": Vector2(24, 40), "wolf": Vector2(33, 50), "bear": Vector2(42, 63),
 }
 const ANIMAL_FRAMES := {
 	"deer": ["stand", "walk_0", "walk_1", "walk_2", "eat", "sleep"],
@@ -72,7 +72,6 @@ const ANIMAL_FRAMES := {
 	"wolf": ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"],
 	"bear": ["stand", "walk_0", "walk_1", "walk_2", "hunt", "sleep"],
 }
-const ANIMAL_NAMES := {"deer": "Олень", "hare": "Заяц", "wolf": "Волк", "bear": "Медведь"}
 const WALK_FPS := {"deer": 6.0, "hare": 5.0, "wolf": 7.0, "bear": 4.5}       # кадров шага в секунду
 const WALK_SPEED := {"deer": 9.0, "hare": 14.0, "wolf": 12.0, "bear": 6.0}   # пикселей мира в секунду
 const MAP_ICON_ANCHOR := Vector2(36, 36)
@@ -111,7 +110,7 @@ const MAP_FLORA := [
 	[0, 0, 0, 0, 0, 0, 2, 2, 2, 2],
 ]
 # Раздел «Животные»: каждая колонка — свой биом, чтобы проверить, как звери читаются на любой земле.
-const ANIMAL_COLUMN_BIOMES := [0, 1, 2, 3, 4, 5, 6, 7, 8, 1]
+const ANIMAL_COLUMN_BIOMES := [0, 1, 2, 3, 4, 5, 6, 7, 8, 0]
 const ANIMAL_ROWS := [["deer", 96.0], ["hare", 166.0], ["wolf", 250.0], ["bear", 340.0]]
 # Раздел «Животные в мире»: лес слева, луг, степь справа внизу, тундра справа вверху.
 const MAP_ANIMALS_WORLD := [

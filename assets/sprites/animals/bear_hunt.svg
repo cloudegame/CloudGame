@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="84" height="66" viewBox="0 0 84 66">
   <!-- Бурый медведь: охотится. Смотрит вправо (влево — отражай по x). Экранный размер 28x22. Основание — (42, 63). Сгенерировано tools/gen_animals.py. -->
-  <g transform="translate(0 7)">
+  <g transform="scale(1.0000) translate(0 7)">
   <ellipse cx="42" cy="55" rx="18" ry="3.6" fill="#1d2840" opacity="0.3"/>
   <path d="M38 44 L39.1 50.2 L39.3 56.4" stroke="#2a180c" stroke-width="6.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M38 44 L39.1 50.2 L39.3 56.4" stroke="#4c311c" stroke-width="5.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
@@ -9,7 +9,7 @@
   <path d="M51 18 L59.5 18.3 L65 24.8" stroke="#4c311c" stroke-width="4.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <ellipse cx="65.8" cy="24.8" rx="3.6" ry="2.2" fill="#4c311c" stroke="#2a180c" stroke-width="0.9"/>
   <path d="M30 46 Q24 34 30 21 Q36 9 46 9 Q55 10 55 22 Q55 36 49 46 Q40 51 30 46 Z" fill="#6e4a2c" stroke="#2a180c" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M31 24 Q37 11 47 10.5" stroke="#9a7048" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M31 24 Q37 11 47 10.5" stroke="#ab7f52" stroke-width="2" fill="none" stroke-linecap="round"/>
   <path d="M47 20 Q53 29 49 42" stroke="#8e6640" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.8"/>
   <g stroke="#4c311c" stroke-width="1.1" fill="none" stroke-linecap="round" opacity="0.8"><path d="M34 26 q2 3 1 6"/><path d="M38 36 q2 3 1 6"/></g>
   <g transform="translate(52 6) rotate(-16) scale(1.2)">
