@@ -6,18 +6,23 @@ extends Node
 ##   godot --path . -- --art-lab
 ## Витрина деталей поселения (scenes/settlement_showcase.tscn):
 ##   godot --path . -- --showcase
+## Лаборатория карты мира художника (scenes/map_lab.tscn): природная и политическая карта, переход к местности:
+##   godot --path . -- --map-lab
 ##
 ## Режим скриншотов (см. CLAUDE.md), аргументы после «--»:
 ##   карта мира:  --screenshot=res://shots/world.png --seed=1 [--continents=4] [--days=40] [--zoom=4] [--center=X,Y]
 ##                (--center — клетка карты; без него при --zoom камера встаёт на берег возле центра)
 ##   прототип:    --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1 [--possess]
 ##   лаборатория: --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y]
+##   карта (лаб.): --map-lab --screenshot=res://shots/map_world.png [--seed=1] [--zoom=0.2] [--center=X,Y]
+##                 [--view=world|mid|political|political_mid|transition|close]
 ##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
 
 const WorldView = preload("res://scripts/view/world_view.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
+const MAP_LAB_SCENE := "res://scenes/map_lab.tscn"
 
 
 func _ready() -> void:
@@ -29,6 +34,10 @@ func _ready() -> void:
 	# Витрина деталей поселения художника: тоже отдельная сцена.
 	if "--showcase" in args:
 		get_tree().change_scene_to_file.call_deferred(SHOWCASE_SCENE)
+		return
+	# Лаборатория карты мира художника.
+	if "--map-lab" in args:
+		get_tree().change_scene_to_file.call_deferred(MAP_LAB_SCENE)
 		return
 	if "--prototype" in args:
 		add_child(load(PROTOTYPE_SCENE).instantiate())

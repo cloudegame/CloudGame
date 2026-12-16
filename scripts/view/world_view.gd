@@ -28,6 +28,26 @@ const COLOR_LAKE := Color("4f8fb8")
 const COLOR_RIVER := Color("3f80b4")
 const RIVER_MIN_PX := 1.5  # самая тонкая река — не тоньше стольких пикселей мира
 
+# Подписи географических объектов (временные, до настоящей карты #34): размер шрифта на экране
+# и с какого приближения (доля от масштаба «карта целиком») видна подпись. 0 — видна всегда.
+const LABEL_STYLES := {
+	"continent": [22, 0.0, Color("fff4d6")],
+	"ocean": [20, 0.0, Color("cfe6ff")],
+	"sea": [14, 0.0, Color("cfe6ff")],
+	"bay": [12, 1.6, Color("cfe6ff")],
+	"island": [12, 1.6, Color("fff4d6")],
+	"range": [13, 0.0, Color("f0dcc0")],
+	"peak": [11, 2.5, Color("f0dcc0")],
+	"river": [11, 1.6, Color("d6ecff")],
+	"lake": [11, 2.5, Color("d6ecff")],
+	"forest": [12, 1.6, Color("dff0c8")],
+	"desert": [12, 1.6, Color("fff0c0")],
+}
+const RIVER_MAJOR_ZOOM := 1.0  # главные реки видны с этого масштаба (доля от «карта целиком»), притоки — по стилю
+const LABEL_OUTLINE := 4
+const COLOR_LABEL_OUTLINE := Color(0, 0, 0, 0.75)
+const PEAK_MARK_PX := 3.0  # значок вершины на экране
+
 # Цвета биомов на карте (номер биома в WorldMap → цвет). Гамма — из docs/art-style.md.
 const BIOME_COLORS := [
 	Color("3a78a6"),  # вода
@@ -49,6 +69,8 @@ var camera: CameraController
 var map_texture: ImageTexture
 var hud: Label
 var river_lines: Array = []  # [ширина в пикселях мира, PackedVector2Array отрезков]
+var labels: Array = []  # [текст, точка в пикселях мира, угол, размер шрифта, мин. масштаб, цвет, вид]
+var fit_zoom := 1.0
 
 
 func _ready() -> void:
@@ -87,6 +109,7 @@ func _ready() -> void:
 	)
 	map_texture = ImageTexture.create_from_image(_render_map_image())
 	river_lines = _build_river_lines()
+	labels = _build_labels()
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	var map_size := _map_size_px()
@@ -96,6 +119,7 @@ func _ready() -> void:
 	camera.make_current()
 	var view := get_viewport_rect().size
 	var fit := minf(view.x / map_size.x, view.y / map_size.y) * FIT_MARGIN
+	fit_zoom = fit
 	camera.zoom_min = fit * ZOOM_OUT_LIMIT
 	camera.zoom_max = ZOOM_IN_MAX
 	camera.zoom = Vector2(fit, fit)
@@ -189,6 +213,9 @@ func _update_hud(cell: Vector2i) -> void:
 				% [cell.x, cell.y, ch.x, ch.y, kind, m.heights[i], m.temperature[i], m.moisture[i]]
 			)
 		)
+		var sea: Dictionary = m.sea_at(cell.x, cell.y)
+		if not sea.is_empty():
+			lines.append(sea["title"])
 		if not m.is_water(cell.x, cell.y) or m.is_river(cell.x, cell.y):
 			lines.append("Лесистость %.2f, плодородие %.2f" % [m.forest[i], m.fertility[i]])
 	lines.append("1/2/3 — скорость, Пробел — пауза.  Колесо — масштаб, правая кнопка или стрелки — двигать")
@@ -203,6 +230,44 @@ func _draw() -> void:
 		draw_multiline(item[1], COLOR_RIVER, item[0])
 	if camera.zoom.x >= CHUNK_GRID_ZOOM:
 		_draw_chunk_grid(view_rect)
+	_draw_labels(view_rect)
+
+
+## Подписи объектов: постоянного размера на экране, мелкие объекты — только при приближении.
+func _draw_labels(view_rect: Rect2) -> void:
+	var font := ThemeDB.fallback_font
+	var z := camera.zoom.x
+	var rel := z / fit_zoom
+	var inv := 1.0 / z
+	for l in labels:
+		if rel < l[4] or not view_rect.has_point(l[1]):
+			continue
+		if l[6] == "peak":
+			draw_set_transform(l[1], 0.0, Vector2(inv, inv))
+			var r := PEAK_MARK_PX
+			draw_colored_polygon(PackedVector2Array([Vector2(0, -r), Vector2(r, r * 0.8), Vector2(-r, r * 0.8)]), l[5])
+			draw_set_transform(l[1] + Vector2(0, -r * 2.0 * inv), 0.0, Vector2(inv, inv))
+		else:
+			draw_set_transform(l[1], l[2], Vector2(inv, inv))
+		var size := font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[3])
+		var pos := Vector2(-size.x * 0.5, size.y * 0.3)
+		draw_string_outline(font, pos, l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[3], LABEL_OUTLINE, COLOR_LABEL_OUTLINE)
+		draw_string(font, pos, l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[3], l[5])
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Подписи из списка географических объектов мира (названия даёт генератор мира).
+func _build_labels() -> Array:
+	var out := []
+	for f in world.map.features:
+		var style: Array = LABEL_STYLES.get(f["kind"], [])
+		if style.is_empty() or f.get("title", "") == "":
+			continue
+		var min_zoom: float = style[1]
+		if f["kind"] == "river" and not f.has("tributary_of"):
+			min_zoom = RIVER_MAJOR_ZOOM
+		out.append([f["title"], f["label"] * CELL_PX, f["label_angle"], style[0], min_zoom, style[2], f["kind"]])
+	return out
 
 
 ## Границы участков — только те, что попадают в кадр.

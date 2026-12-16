@@ -66,6 +66,9 @@ jobs:
           shoot world_seed2 --seed=2
           shoot world_seed3 --seed=3
           shoot world_4continents --seed=3 --continents=4
+          # Подписи объектов при среднем приближении: заливы, острова, леса, пустыни, притоки.
+          shoot world_labels --seed=1 --zoom=0.55
+          shoot world_4continents_labels --seed=3 --continents=4 --zoom=0.55
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1
@@ -98,6 +101,13 @@ jobs:
           shoot eco_snowline_close --art-lab --zoom=2 --center=900,2200
           shoot eco_beach_close --art-lab --zoom=2 --center=950,2560
           shoot eco_swamp_close --art-lab --zoom=3 --center=300,2840
+          # Лаборатория карты мира (scenes/map_lab.tscn): природная и политическая карта, средний масштаб, переход к местности.
+          shoot map_world --map-lab --view=world
+          shoot map_mid --map-lab --view=mid
+          shoot map_political --map-lab --view=political
+          shoot map_political_mid --map-lab --view=political_mid
+          shoot map_transition --map-lab --view=transition
+          shoot map_close --map-lab --view=close
           # Витрина деталей поселения (scenes/settlement_showcase.tscn): деревня днём и ночью, крупные планы, биомы.
           shoot showcase --showcase
           shoot showcase_night --showcase --night
