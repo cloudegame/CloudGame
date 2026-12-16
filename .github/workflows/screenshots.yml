@@ -83,6 +83,21 @@ jobs:
           shoot art_lab_animals_world --art-lab --view=animals_world
           shoot art_lab_animals_world_night --art-lab --view=animals_world --night
           shoot art_lab_animals_close --art-lab --zoom=3 --center=224,950
+          # Переходы между биомами (экотоны, задача #38): каждый разрез, общий вид, крупные планы.
+          shoot eco_forest_steppe --art-lab --view=forest_steppe
+          shoot eco_steppe_desert --art-lab --view=steppe_desert
+          shoot eco_taiga_tundra --art-lab --view=taiga_tundra
+          shoot eco_mountains --art-lab --view=mountains
+          shoot eco_coast --art-lab --view=coast
+          shoot eco_swamp --art-lab --view=swamp
+          shoot eco_landscape --art-lab --view=landscape
+          shoot eco_landscape_far --art-lab --view=landscape_far
+          shoot eco_landscape_night --art-lab --view=landscape --night
+          shoot eco_forest_edge_close --art-lab --zoom=3 --center=700,1240
+          shoot eco_semidesert_close --art-lab --zoom=3 --center=560,1560
+          shoot eco_snowline_close --art-lab --zoom=2 --center=900,2200
+          shoot eco_beach_close --art-lab --zoom=2 --center=950,2560
+          shoot eco_swamp_close --art-lab --zoom=3 --center=300,2840
           # Витрина деталей поселения (scenes/settlement_showcase.tscn): деревня днём и ночью, крупные планы, биомы.
           shoot showcase --showcase
           shoot showcase_night --showcase --night
