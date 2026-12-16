@@ -513,8 +513,16 @@ func test_names() -> void:
 # Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
 const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
 const GEN_MEDIUM := {"width": 256, "height": 128}
-const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
-	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+const DIRS8 := [
+	Vector2i(1, 0),
+	Vector2i(-1, 0),
+	Vector2i(0, 1),
+	Vector2i(0, -1),
+	Vector2i(1, 1),
+	Vector2i(-1, 1),
+	Vector2i(1, -1),
+	Vector2i(-1, -1)
+]
 
 var _gen_cache := {}
 
@@ -577,7 +585,10 @@ func test_worldgen_continent_count() -> void:
 		var big_island := 0
 		for comp in _components(m, func(i): return m.continent[i] == WorldMap.ISLAND):
 			big_island = maxi(big_island, comp.size())
-		_check(big_island < smallest, "острова (до %d клеток) меньше самого маленького континента (%d)" % [big_island, smallest])
+		_check(
+			big_island < smallest,
+			"острова (до %d клеток) меньше самого маленького континента (%d)" % [big_island, smallest]
+		)
 		var touching := false
 		for i in m.cell_count():
 			var c: int = m.continent[i]
@@ -760,8 +771,12 @@ func test_worldgen_features() -> void:
 
 ## Крайние параметры (крошечный мир, много континентов, крайний уровень моря) не ломают генерацию.
 func test_worldgen_extreme_params() -> void:
-	for d in [{"width": 16, "height": 16, "continents": 16}, {"width": 16, "height": 16, "sea_level": 1.0},
-			{"width": 40, "height": 20, "sea_level": -1.0}, {"width": 64, "height": 32, "continents": 3}]:
+	for d in [
+		{"width": 16, "height": 16, "continents": 16},
+		{"width": 16, "height": 16, "sea_level": 1.0},
+		{"width": 40, "height": 20, "sea_level": -1.0},
+		{"width": 64, "height": 32, "continents": 3}
+	]:
 		d["seed"] = 3
 		var w = GameWorld.new(d)
 		var m = w.map

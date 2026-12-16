@@ -1,0 +1,69 @@
+Name: gdtoolkit
+Version: 4.8.0
+reformatted scripts/sim/biomes.gd
+reformatted scripts/sim/hydrology.gd
+reformatted scripts/sim/world_map.gd
+reformatted scripts/sim/world_generator.gd
+reformatted scripts/sim/climate.gd
+reformatted scripts/view/world_view.gd
+reformatted tests/run_tests.gd
+7 files reformatted, 18 files left unchanged.
+=== gdlint
+scripts/sim/world_generator.gd:217: Error: Definition out of order in global scope (class-definitions-order)
+scripts/sim/world_generator.gd:312: Error: Definition out of order in global scope (class-definitions-order)
+scripts/sim/world_generator.gd:313: Error: Definition out of order in global scope (class-definitions-order)
+scripts/sim/world_generator.gd:314: Error: Definition out of order in global scope (class-definitions-order)
+tests/run_tests.gd:514: Error: Definition out of order in global scope (class-definitions-order)
+tests/run_tests.gd:515: Error: Definition out of order in global scope (class-definitions-order)
+tests/run_tests.gd:516: Error: Definition out of order in global scope (class-definitions-order)
+tests/run_tests.gd:527: Error: Definition out of order in global scope (class-definitions-order)
+Failure: 8 problems found
+=== gdlint --dump-default-config
+class-definitions-order:
+- tools
+- classnames
+- extends
+- docstrings
+- signals
+- enums
+- consts
+- staticvars
+- exports
+- pubvars
+- prvvars
+- onreadypubvars
+- onreadyprvvars
+- others
+class-load-variable-name: (([A-Z][a-z0-9]*)+|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
+class-name: ([A-Z][a-z0-9]*)+
+class-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+comparison-with-itself: null
+constant-name: _?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*
+disable: []
+duplicated-load: null
+enum-element-name: '[A-Z][A-Z0-9]*(_[A-Z0-9]+)*'
+enum-name: ([A-Z][a-z0-9]*)+
+excluded_directories: !!set
+  .git: null
+expression-not-assigned: null
+function-argument-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+function-arguments-number: 10
+function-name: (_on_([A-Z][a-z0-9]*)+(_[a-z0-9]+)*|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
+function-preload-variable-name: (([A-Z][a-z0-9]*)+|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
+function-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+load-constant-name: (([A-Z][a-z0-9]*)+|_?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*)
+loop-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
+max-file-lines: 1000
+max-line-length: 100
+max-public-methods: 20
+max-returns: 6
+mixed-tabs-and-spaces: null
+no-elif-return: null
+no-else-return: null
+signal-name: '[a-z][a-z0-9]*(_[a-z0-9]+)*'
+sub-class-name: _?([A-Z][a-z0-9]*)+
+tab-characters: 1
+trailing-whitespace: null
+unnecessary-pass: null
+unused-argument: null
+unused-variable: null
