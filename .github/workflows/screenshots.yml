@@ -79,6 +79,13 @@ jobs:
           shoot art_lab_animals_world --art-lab --view=animals_world
           shoot art_lab_animals_world_night --art-lab --view=animals_world --night
           shoot art_lab_animals_close --art-lab --zoom=3 --center=224,950
+          # Лаборатория карты мира (scenes/map_lab.tscn): природная и политическая карта, средний масштаб, переход к местности.
+          shoot map_world --map-lab --view=world
+          shoot map_mid --map-lab --view=mid
+          shoot map_political --map-lab --view=political
+          shoot map_political_mid --map-lab --view=political_mid
+          shoot map_transition --map-lab --view=transition
+          shoot map_close --map-lab --view=close
           # Витрина деталей поселения (scenes/settlement_showcase.tscn): деревня днём и ночью, крупные планы, биомы.
           shoot showcase --showcase
           shoot showcase_night --showcase --night
