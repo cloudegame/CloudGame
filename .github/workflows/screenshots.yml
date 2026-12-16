@@ -58,6 +58,12 @@ jobs:
           shoot art_lab_flora --art-lab --view=flora
           shoot art_lab_combo --art-lab --view=combo
           shoot art_lab_close --art-lab --zoom=4 --center=1010,200
+          # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
+          shoot art_lab_animals --art-lab --view=animals
+          shoot art_lab_animals_night --art-lab --view=animals --night
+          shoot art_lab_animals_world --art-lab --view=animals_world
+          shoot art_lab_animals_world_night --art-lab --view=animals_world --night
+          shoot art_lab_animals_close --art-lab --zoom=3 --center=224,950
           # Витрина деталей поселения (scenes/settlement_showcase.tscn): деревня днём и ночью, крупные планы, биомы.
           shoot showcase --showcase
           shoot showcase_night --showcase --night
