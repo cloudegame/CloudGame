@@ -4,9 +4,9 @@ extends RefCounted
 const GOODS := ["food", "wood"]
 const MIN_PRICE := 1.0
 const MAX_PRICE := 50.0
-const SELL_SPREAD := 0.9   # рынок покупает у жителей на 10% дешевле, чем продаёт
-const SPOILAGE := 0.05     # доля запаса, которая портится за сутки
-const TARGET_STOCK := 40   # нормальный запас товара на рынке
+const SELL_SPREAD := 0.9  # рынок покупает у жителей на 10% дешевле, чем продаёт
+const SPOILAGE := 0.05  # доля запаса, которая портится за сутки
+const TARGET_STOCK := 40  # нормальный запас товара на рынке
 const PRICE_SMOOTHING := 0.4
 const BASE_PRICES := {"food": 5.0, "wood": 4.0}
 

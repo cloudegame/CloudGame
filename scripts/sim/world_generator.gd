@@ -9,57 +9,65 @@ const Hydrology = preload("res://scripts/sim/hydrology.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 
 # --- Суша и море ---
-const LAND_FRACTION := 0.34          # доля суши при уровне моря 0 (на Земле около 0.29)
-const SEA_LEVEL_LAND_EFFECT := 0.4   # уровень моря выше на 0.1 → суши меньше на 4%
+const LAND_FRACTION := 0.34  # доля суши при уровне моря 0 (на Земле около 0.29)
+const SEA_LEVEL_LAND_EFFECT := 0.4  # уровень моря выше на 0.1 → суши меньше на 4%
 const MIN_LAND_FRACTION := 0.08
 const MAX_LAND_FRACTION := 0.7
-const CONTINENT_SHARE := 0.9         # какая доля суши приходится на континенты (остальное — острова)
-const EDGE_FALLOFF := 0.16           # доля меньшей стороны карты у края, где суша уходит в море
-const EDGE_DEPTH := 1.4              # насколько сильно опускаем край карты
+const CONTINENT_SHARE := 0.9  # какая доля суши приходится на континенты (остальное — острова)
+const EDGE_FALLOFF := 0.16  # доля меньшей стороны карты у края, где суша уходит в море
+const EDGE_DEPTH := 1.4  # насколько сильно опускаем край карты
 
 # --- Форма континентов ---
 const CONTINENT_SIZE_SPREAD := 0.25  # размеры континентов отличаются до ±25%
-const CONTINENT_MAX_ASPECT := 1.8    # насколько континент может быть вытянут
-const CONTINENT_CANDIDATES := 24     # попыток выбрать место для центра (берём самое далёкое от других)
-const WARP_FREQUENCY := 2.5          # искажение формы: «пятен» по ширине карты
-const WARP_STRENGTH := 0.45          # сила искажения в долях радиуса континента
-const COAST_FREQUENCY := 7.0         # извилистость берегов: «пятен» по ширине карты
+const CONTINENT_MAX_ASPECT := 1.8  # насколько континент может быть вытянут
+const CONTINENT_CANDIDATES := 24  # попыток выбрать место для центра (берём самое далёкое от других)
+const WARP_FREQUENCY := 2.5  # искажение формы: «пятен» по ширине карты
+const WARP_STRENGTH := 0.45  # сила искажения в долях радиуса континента
+const COAST_FREQUENCY := 7.0  # извилистость берегов: «пятен» по ширине карты
 const COAST_OCTAVES := 5
-const COAST_NOISE := 0.42            # вклад шума берегов (заливы, полуострова)
-const STRAIT_WIDTH := 0.14           # ширина пролива между континентами (в единицах поля формы)
-const STRAIT_DEPTH := 3.0            # пролив гарантированно морской
+const COAST_NOISE := 0.42  # вклад шума берегов (заливы, полуострова)
+const STRAIT_WIDTH := 0.14  # ширина пролива между континентами (в единицах поля формы)
+const STRAIT_DEPTH := 3.0  # пролив гарантированно морской
 
 # --- Острова и архипелаги ---
 const ARCHIPELAGO_PER_CELLS := 9000  # один архипелаг на столько клеток карты
 const ISLANDS_PER_ARCHIPELAGO := Vector2i(2, 6)
-const ISLAND_RADIUS := Vector2(2.0, 6.0)   # радиус острова в клетках
-const ISLAND_SPREAD := 14.0          # разброс островов вокруг центра архипелага, клеток
+const ISLAND_RADIUS := Vector2(2.0, 6.0)  # радиус острова в клетках
+const ISLAND_SPREAD := 14.0  # разброс островов вокруг центра архипелага, клеток
 const ISLAND_HEIGHT := 0.9
 
 # --- Рельеф суши (высота над морем от 0 до 1) ---
-const LOWLAND_SCALE := 0.32          # вклад «тела» континента: внутренние равнины выше прибрежных
-const COAST_PLAIN_CELLS := 6.0       # на столько клеток от моря тянется низкая прибрежная равнина
+const LOWLAND_SCALE := 0.32  # вклад «тела» континента: внутренние равнины выше прибрежных
+const COAST_PLAIN_CELLS := 6.0  # на столько клеток от моря тянется низкая прибрежная равнина
 const HILLS_FREQUENCY := 10.0
-const HILLS_SCALE := 0.1             # холмы и увалы
+const HILLS_SCALE := 0.1  # холмы и увалы
 const RANGES_PER_CONTINENT := Vector2i(2, 4)  # горных хребтов на континент (у больших — больше)
-const RANGE_LENGTH := Vector2(0.7, 1.5)       # длина хребта в долях радиуса континента
-const RANGE_WIDTH := Vector2(9.0, 16.0)       # полуширина хребта с предгорьями, клеток
-const RANGE_TURN := 0.025            # насколько хребет изгибается на каждом шаге, радиан
-const RANGE_STEP := 2.0              # шаг по хребту, клеток
-const MOUNTAIN_SCALE := 0.95         # высота хребтов
-const RIDGE_FREQUENCY := 16.0        # вершины и седловины вдоль хребта
-const ENCLOSED_WATER_DEPTH := 0.06   # глубина низин, где вода окружена сушей (будущие озёра)
+const RANGE_LENGTH := Vector2(0.7, 1.5)  # длина хребта в долях радиуса континента
+const RANGE_WIDTH := Vector2(9.0, 16.0)  # полуширина хребта с предгорьями, клеток
+const RANGE_TURN := 0.025  # насколько хребет изгибается на каждом шаге, радиан
+const RANGE_STEP := 2.0  # шаг по хребту, клеток
+const MOUNTAIN_SCALE := 0.95  # высота хребтов
+const RIDGE_FREQUENCY := 16.0  # вершины и седловины вдоль хребта
+const ENCLOSED_WATER_DEPTH := 0.06  # глубина низин, где вода окружена сушей (будущие озёра)
 const MIN_LAND_ELEVATION := 0.004
 
 # --- Глубина моря (от 0 у берега до 1 в самой глубокой части) ---
-const SHELF_CELLS := 5.0             # ширина мелководного шельфа
+const SHELF_CELLS := 5.0  # ширина мелководного шельфа
 const SHELF_DEPTH := 0.12
-const DEEP_SEA_CELLS := 16.0         # за столько клеток от берега дно опускается до глубины
+const DEEP_SEA_CELLS := 16.0  # за столько клеток от берега дно опускается до глубины
 const SEA_FLOOR_NOISE := 0.08
 
 const NEIGHBORS_4 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-const NEIGHBORS_8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
-	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+const NEIGHBORS_8 := [
+	Vector2i(1, 0),
+	Vector2i(-1, 0),
+	Vector2i(0, 1),
+	Vector2i(0, -1),
+	Vector2i(1, 1),
+	Vector2i(-1, 1),
+	Vector2i(1, -1),
+	Vector2i(-1, -1)
+]
 
 var map
 var params
@@ -69,14 +77,18 @@ var h: int
 var n: int
 
 ## Промежуточные данные, которые нужны следующим шагам.
-var raw := PackedFloat32Array()          # «поле суши» до порога
-var owner := PackedByteArray()           # чьей зоне (номер континента - 1) принадлежит клетка
-var ocean := PackedByteArray()           # 1 — открытое море (связано с краем карты)
-var elevation := PackedFloat32Array()    # высота над морем 0…1 у суши, < 0 у воды
+var raw := PackedFloat32Array()  # «поле суши» до порога
+var owner := PackedByteArray()  # чьей зоне (номер континента - 1) принадлежит клетка
+var ocean := PackedByteArray()  # 1 — открытое море (связано с краем карты)
+var elevation := PackedFloat32Array()  # высота над морем 0…1 у суши, < 0 у воды
 var dist_to_ocean := PackedInt32Array()  # у суши: клеток до моря; у моря: клеток до суши
-var continents: Array = []               # {center, radius, ...}
-var ranges: Array = []                   # хребты: {continent, points}
-var flow_order := PackedInt32Array()     # клетки суши в порядке от моря вверх по течению
+var continents: Array = []  # {center, radius, ...}
+var ranges: Array = []  # хребты: {continent, points}
+var flow_order := PackedInt32Array()  # клетки суши в порядке от моря вверх по течению
+var _strait_gap := PackedFloat32Array()  # разница двух сильнейших полей континентов
+var _threshold := 0.0
+var _raw_max := 1.0
+var _raw_min := -1.0
 
 
 static func generate(m, p, r: RandomNumberGenerator) -> void:
@@ -117,6 +129,7 @@ func make_noise(freq_per_width: float, octaves: int, kind := FastNoiseLite.TYPE_
 
 # ---------------------------------------------------------------- континенты
 
+
 func _target_land_fraction() -> float:
 	return clampf(LAND_FRACTION - params.sea_level * SEA_LEVEL_LAND_EFFECT, MIN_LAND_FRACTION, MAX_LAND_FRACTION)
 
@@ -146,14 +159,19 @@ func _place_continents() -> void:
 		var radius := base_r * rng.randf_range(1.0 - CONTINENT_SIZE_SPREAD, 1.0 + CONTINENT_SIZE_SPREAD)
 		# Карта вдвое шире, чем высока, поэтому континенты чаще вытянуты с запада на восток.
 		var angle := rng.randf_range(-0.6, 0.6) if rng.randf() < 0.75 else rng.randf_range(0.6, PI - 0.6)
-		continents.append({
-			"center": best,
-			"radius": radius,
-			"a": radius * sqrt(aspect),   # полуось вдоль направления
-			"b": radius / sqrt(aspect),   # поперёк
-			"cos": cos(angle),
-			"sin": sin(angle),
-		})
+		(
+			continents
+			. append(
+				{
+					"center": best,
+					"radius": radius,
+					"a": radius * sqrt(aspect),  # полуось вдоль направления
+					"b": radius / sqrt(aspect),  # поперёк
+					"cos": cos(angle),
+					"sin": sin(angle),
+				}
+			)
+		)
 
 
 ## Поле формы: у каждого континента 1 в центре и 0 на краю эллипса (с искажением шумом).
@@ -198,9 +216,6 @@ func _build_raw_field() -> void:
 			second[i] = f1 - f2 if count > 1 else INF
 	# Запомним разницу двух сильнейших полей: там, где она мала, пройдёт пролив.
 	_strait_gap = second
-
-
-var _strait_gap := PackedFloat32Array()
 
 
 ## Архипелаги в открытом море: группы маленьких островов.
@@ -295,11 +310,6 @@ func _cut_land() -> void:
 				queue.append(ni)
 
 
-var _threshold := 0.0
-var _raw_max := 1.0
-var _raw_min := -1.0
-
-
 ## Массивы суши (всё, что не открытое море) по 8 соседям. Самый большой массив в зоне континента —
 ## сам континент, остальные — острова. Так число континентов всегда равно параметру.
 func _label_continents() -> void:
@@ -361,6 +371,7 @@ func _label_continents() -> void:
 
 # ---------------------------------------------------------------- рельеф
 
+
 ## Расстояние в клетках (по 8 соседям): у суши — до открытого моря, у моря — до суши.
 func _distance_to_coast() -> void:
 	dist_to_ocean.resize(n)
@@ -420,7 +431,9 @@ func _build_ranges() -> PackedFloat32Array:
 			var points := PackedVector2Array()
 			var along: float = rng.randf_range(-0.5, 0.5) * c["a"]
 			var across: float = rng.randf_range(-0.5, 0.5) * c["b"]
-			var pos: Vector2 = Vector2(c["center"]) + Vector2(c["cos"], c["sin"]) * along + Vector2(-c["sin"], c["cos"]) * across
+			var pos: Vector2 = (
+				Vector2(c["center"]) + Vector2(c["cos"], c["sin"]) * along + Vector2(-c["sin"], c["cos"]) * across
+			)
 			# Хребты чаще идут вдоль континента, но не всегда.
 			var dir: float = atan2(c["sin"], c["cos"]) + rng.randf_range(-0.5, 0.5)
 			var length: float = rng.randf_range(RANGE_LENGTH.x, RANGE_LENGTH.y) * c["radius"]
@@ -475,8 +488,10 @@ func _build_elevation() -> void:
 			var e: float
 			if ocean[i] == 1:
 				var d := float(dist_to_ocean[i])
-				e = -(SHELF_DEPTH * minf(d / SHELF_CELLS, 1.0)
-					+ (1.0 - SHELF_DEPTH) * smoothstep(SHELF_CELLS, DEEP_SEA_CELLS, d))
+				e = -(
+					SHELF_DEPTH * minf(d / SHELF_CELLS, 1.0)
+					+ (1.0 - SHELF_DEPTH) * smoothstep(SHELF_CELLS, DEEP_SEA_CELLS, d)
+				)
 				e += floor_noise.get_noise_2d(x, y) * SEA_FLOOR_NOISE * smoothstep(0.0, SHELF_CELLS, d)
 				e = clampf(e, -1.0, -MIN_LAND_ELEVATION)
 				map.heights[i] = sea + e * (1.0 + sea)
@@ -491,7 +506,10 @@ func _build_elevation() -> void:
 				var crest := peaks.get_noise_2d(x, y) * 0.5 + 0.5
 				var mountain := pow(ridge[i], 0.8) * (0.2 + 0.8 * crest * crest)
 				var hill := (hills.get_noise_2d(x, y) * 0.5 + 0.5) * HILLS_SCALE
-				e = (body * LOWLAND_SCALE + hill) * (0.25 + 0.75 * coastal) + mountain * MOUNTAIN_SCALE * (0.5 + 0.5 * coastal)
+				e = (
+					(body * LOWLAND_SCALE + hill) * (0.25 + 0.75 * coastal)
+					+ mountain * MOUNTAIN_SCALE * (0.5 + 0.5 * coastal)
+				)
 				e = clampf(e, MIN_LAND_ELEVATION, 1.0)
 				map.heights[i] = sea + e * (1.0 - sea)
 			elevation[i] = e
@@ -499,6 +517,7 @@ func _build_elevation() -> void:
 
 
 # ---------------------------------------------------------------- объекты
+
 
 ## Континенты, хребты, реки и озёра с местом под название.
 func _collect_features() -> void:
@@ -513,8 +532,9 @@ func _collect_features() -> void:
 	for k in continents.size():
 		var cells: int = sums[k][1]
 		var center: Vector2 = sums[k][0] / float(maxi(cells, 1))
-		map.features.append({"kind": "continent", "id": k + 1, "cells": cells,
-			"center": Vector2i(center.round()), "name": ""})
+		map.features.append(
+			{"kind": "continent", "id": k + 1, "cells": cells, "center": Vector2i(center.round()), "name": ""}
+		)
 	for r in ranges:
 		# Только часть хребта, которая на суше.
 		var pts := PackedVector2Array()
