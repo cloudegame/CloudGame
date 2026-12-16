@@ -21,6 +21,7 @@ const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
+const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
@@ -81,6 +82,7 @@ func _initialize() -> void:
 		"test_worldgen_climate",
 		"test_worldgen_features",
 		"test_worldgen_extreme_params",
+		"test_ecotone",
 		"test_geo_names_unique",
 		"test_geo_names_deterministic",
 		"test_geo_seas_cover_ocean",
@@ -786,6 +788,12 @@ func test_worldgen_extreme_params() -> void:
 		var m = w.map
 		_check(m.biome.size() == m.cell_count() and m.forest.size() == m.cell_count(), "мир %s создан целиком" % str(d))
 		_check(m.is_sea(0, 0), "мир %s: край карты — море" % str(d))
+	_done()
+
+
+## Переходы между биомами (отображение): тесты в tests/test_ecotone.gd.
+func test_ecotone() -> void:
+	EcotoneTests.new(self).run_all()
 	_done()
 
 

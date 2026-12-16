@@ -8,6 +8,8 @@ extends Node2D
 ## Виды (--view): overview — всё сразу, biomes — текстуры биомов, water — море, река, озеро,
 ## flora — деревья и трава на ветру, combo — всё вместе как кусочек живого мира,
 ## animals — все кадры диких животных на всех биомах, animals_world — животные в живом лесу и на лугу.
+## Переходы между биомами (ниже): forest_steppe, steppe_desert, taiga_tundra, mountains, coast, swamp,
+## landscape — общий вид, landscape_far — он же издалека.
 ## --night (или клавиша N) — ночь: то же затемнение, что в витрине поселения.
 ##
 ## Масштаб тот же, что в игре: спрайты SVG рисуются втрое крупнее и уменьшаются (SPRITE_SCALE).
@@ -16,6 +18,8 @@ extends Node2D
 enum Biome { GRASS, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH }
 
 const CameraController = preload("res://scripts/view/camera_controller.gd")
+const EcotoneLab = preload("res://scripts/view/ecotone_lab.gd")
+const NatureNoise = preload("res://scripts/view/nature_noise.gd")
 
 const SHADER_GROUND := preload("res://assets/shaders/ground.gdshader")
 const SHADER_SEA := preload("res://assets/shaders/sea.gdshader")
@@ -36,10 +40,13 @@ const TEX_ROCK := preload("res://assets/sprites/nature/rock.svg")
 
 const SPRITE_SCALE := 1.0 / 3.0
 const SECTION := Vector2(640, 360)  # размер одного раздела лаборатории, пиксели мира
-const LAB_SIZE := Vector2(SECTION.x * 2.0, SECTION.y * 3.0)
+const TRANSITIONS_Y := SECTION.y * 3.0  # ниже основных разделов — переходы между биомами (ecotone_lab.gd)
+const TRANSITIONS_H := 320.0 * 6.0 + 720.0  # шесть полос-разрезов и общий вид
+const LAB_SIZE := Vector2(SECTION.x * 2.0, TRANSITIONS_Y + TRANSITIONS_H)
 const COLOR_NIGHT := Color(0.32, 0.37, 0.6)  # CanvasModulate ночью (как в витрине поселения)
 const CELL_PX := 64.0  # клетка карты биомов в лаборатории
 const DECOR_SEED := 20261216
+const GROUND_BORDER_WARP := 0.75  # border_warp в ground.gdshader (по умолчанию)
 
 const BIOME_NAMES := [
 	"Трава", "Лесная подстилка", "Степь", "Песок пустыни", "Снег", "Тундра", "Болото", "Камень гор", "Пляж"
@@ -68,6 +75,15 @@ const VIEWS := {
 	"combo": [Vector2(960, 540), 2.0],
 	"animals": [Vector2(320, 900), 2.0],
 	"animals_world": [Vector2(960, 900), 2.0],
+	# Переходы между биомами: каждый разрез целиком (масштаб 1) и общий вид.
+	"forest_steppe": [Vector2(640, TRANSITIONS_Y + 160), 1.0],
+	"steppe_desert": [Vector2(640, TRANSITIONS_Y + 480), 1.0],
+	"taiga_tundra": [Vector2(640, TRANSITIONS_Y + 800), 1.0],
+	"mountains": [Vector2(640, TRANSITIONS_Y + 1120), 1.0],
+	"coast": [Vector2(640, TRANSITIONS_Y + 1440), 1.0],
+	"swamp": [Vector2(640, TRANSITIONS_Y + 1760), 1.0],
+	"landscape": [Vector2(640, TRANSITIONS_Y + 2280), 1.0],
+	"landscape_far": [Vector2(640, TRANSITIONS_Y + 2280), 0.5],
 }
 
 # Дикие животные (assets/sprites/animals/, README там же): точка основания в пикселях SVG и кадры.
@@ -156,6 +172,7 @@ var wind_material: ShaderMaterial
 var night_modulate: CanvasModulate
 var walkers: Array = []  # идущие звери: спрайт, вид, кадр, таймер, скорость
 var animal_textures := {}
+var ecotones: Node2D
 
 
 func _ready() -> void:
@@ -191,6 +208,9 @@ func _ready() -> void:
 	_build_combo(SECTION)
 	_build_animals(Vector2(0, SECTION.y * 2.0))
 	_build_animals_world(Vector2(SECTION.x, SECTION.y * 2.0))
+	ecotones = EcotoneLab.new()
+	add_child(ecotones)
+	ecotones.build(Vector2(0, TRANSITIONS_Y))
 
 	night_modulate = CanvasModulate.new()
 	add_child(night_modulate)
@@ -198,6 +218,8 @@ func _ready() -> void:
 
 	camera = CameraController.new()
 	camera.world_rect = Rect2(Vector2.ZERO, LAB_SIZE)
+	camera.zoom_min = 0.25  # переходы биомов проверяем на любом масштабе
+	camera.zoom_max = 6.0
 	add_child(camera)
 	camera.make_current()
 	_set_view(view if VIEWS.has(view) else "overview")
@@ -423,6 +445,7 @@ func _build_combo(origin: Vector2) -> void:
 
 
 func _process(delta: float) -> void:
+	ecotones.set_camera_zoom(camera.zoom.x)
 	# Идущие звери: перебираем кадры шага и двигаем по разделу (у края — разворот).
 	for w in walkers:
 		var s: Sprite2D = w.sprite
@@ -627,9 +650,19 @@ func _shader_material(shader: Shader, params := {}) -> ShaderMaterial:
 	return m
 
 
+## Биом под точкой — с тем же изгибом границ, что рисует ground.gdshader (шум перенесён в NatureNoise),
+## поэтому деревья и трава не выстраиваются «ступеньками» по клеткам, а повторяют край на земле.
 func _biome_at(map: Array, local: Vector2) -> int:
-	var cx := clampi(int(local.x / CELL_PX), 0, map[0].size() - 1)
-	var cy := clampi(int(local.y / CELL_PX), 0, map.size() - 1)
+	var k := 1.0 / (CELL_PX * 1.1)
+	var wx := NatureNoise.fbm4(local.x * k, local.y * k)
+	var wy := NatureNoise.fbm4(local.x * k + 31.7, local.y * k + 31.7)
+	var warp := Vector2(wx, wy) - Vector2(0.5, 0.5)
+	var fx := NatureNoise.fbm3(local.x / 11.0, local.y / 11.0)
+	var fy := NatureNoise.fbm3(local.x / 11.0 + 7.7, local.y / 11.0 + 7.7)
+	var fringe := Vector2(fx, fy) - Vector2(0.5, 0.5)
+	var c := local / CELL_PX + warp * 2.0 * GROUND_BORDER_WARP + fringe * 0.22
+	var cx := clampi(floori(c.x), 0, map[0].size() - 1)
+	var cy := clampi(floori(c.y), 0, map.size() - 1)
 	return map[cy][cx]
 
 
