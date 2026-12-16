@@ -34,13 +34,22 @@ func subscriber_count(period: Period) -> int:
 
 
 ## Прожить один игровой день: сдвинуть календарь и вызвать подписчиков.
+## Подписчики перебираются по копии списка: система может отписаться (или подписать другую)
+## прямо во время своего вызова, и это не должно сбивать обход остальных.
 func step_day() -> void:
 	calendar.advance_day()
-	for cb in _subscribers[Period.DAILY]:
-		cb.call(calendar)
+	_call_all(Period.DAILY)
 	if calendar.is_month_start():
-		for cb in _subscribers[Period.MONTHLY]:
-			cb.call(calendar)
+		_call_all(Period.MONTHLY)
 	if calendar.is_year_start():
-		for cb in _subscribers[Period.YEARLY]:
+		_call_all(Period.YEARLY)
+
+
+func _call_all(period: Period) -> void:
+	var list: Array = _subscribers[period]
+	if list.is_empty():
+		return
+	for cb in list.duplicate():
+		# Отписанный раньше в этом же шаге (другим подписчиком) уже не вызываем.
+		if cb.is_valid() and list.has(cb):
 			cb.call(calendar)

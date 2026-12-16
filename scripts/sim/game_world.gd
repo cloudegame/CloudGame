@@ -24,6 +24,7 @@ func _init(p = null) -> void:
 		params = WorldParams.from_dict(p)
 	else:
 		params = p
+		params.clamp_values()  # параметры могли собрать вручную, без from_dict
 	rng.seed = params.seed_value
 	map = WorldMap.new(params.width, params.height, params.chunk_size)
 	NoiseMapGenerator.generate(map, params, rng)

@@ -42,6 +42,8 @@ func _initialize() -> void:
 		"test_calendar_month_and_year",
 		"test_scheduler_periods",
 		"test_scheduler_one_year",
+		"test_scheduler_unsubscribe_during_call",
+		"test_world_params_clamped",
 		"test_time_control_speeds",
 		"test_game_world_steps_days",
 	]
@@ -289,6 +291,51 @@ func test_scheduler_one_year() -> void:
 	s.subscribe(Scheduler.Period.DAILY, cb)
 	s.unsubscribe(Scheduler.Period.DAILY, cb)
 	_check(s.subscriber_count(Scheduler.Period.DAILY) == 1, "отписка убирает систему")
+
+
+# Система отписывается прямо в своём вызове — следующий подписчик всё равно должен сработать.
+func test_scheduler_unsubscribe_during_call() -> void:
+	for period in [Scheduler.Period.DAILY, Scheduler.Period.MONTHLY, Scheduler.Period.YEARLY]:
+		var s = Scheduler.new()
+		s.calendar.total_days = Calendar.DAYS_PER_YEAR - 1  # следующий день — начало месяца и года
+		var calls := []
+		var a_ref := [null]
+		var a := func(_cal):
+			calls.append("a")
+			s.unsubscribe(period, a_ref[0])
+		a_ref[0] = a
+		s.subscribe(period, a)
+		s.subscribe(period, func(_cal): calls.append("b"))
+		s.step_day()
+		_check(calls == ["a", "b"], "период %d: b вызван после отписки a, вызовы: %s" % [period, str(calls)])
+		_check(s.subscriber_count(period) == 1, "период %d: a отписался" % period)
+	# Подписчик отписывает другого, ещё не вызванного: тот в этом шаге уже не срабатывает.
+	var s2 = Scheduler.new()
+	var calls2 := []
+	var c := func(_cal): calls2.append("c")
+	var killer := func(_cal):
+		calls2.append("a")
+		s2.unsubscribe(Scheduler.Period.DAILY, c)
+	s2.subscribe(Scheduler.Period.DAILY, killer)
+	s2.subscribe(Scheduler.Period.DAILY, c)
+	s2.step_day()
+	_check(calls2 == ["a"], "отписанный в том же шаге подписчик не вызывается: %s" % str(calls2))
+
+
+# Нулевые и отрицательные размеры не должны ломать мир.
+func test_world_params_clamped() -> void:
+	var p = WorldParams.from_dict({"width": 0, "height": -5, "chunk_size": 0, "continents": -1})
+	_check(p.width >= WorldParams.MIN_SIZE and p.height >= WorldParams.MIN_SIZE, "размер мира не меньше минимума")
+	_check(p.chunk_size >= WorldParams.MIN_CHUNK_SIZE, "участок не меньше минимума")
+	_check(p.continents >= WorldParams.MIN_CONTINENTS, "континентов хотя бы один")
+	var w = GameWorld.new({"seed": 1, "chunk_size": 0})
+	_check(w.params.chunk_size == WorldParams.MIN_CHUNK_SIZE, "chunk_size = 0 поднят до минимума")
+	_check(w.map.cell_count() == w.params.width * w.params.height and w.map.heights.size() == w.map.cell_count(), "мир с chunk_size = 0 создан целиком")
+	_check(w.map.chunks_x > 0 and w.map.chunks_y > 0, "у мира есть участки")
+	var land: float = w.map.land_fraction()
+	_check(land > 0.0 and land < 1.0, "в мире с chunk_size = 0 есть суша и море")
+	var tiny = GameWorld.new({"seed": 1, "width": 0, "height": -3})
+	_check(tiny.map.width == WorldParams.MIN_SIZE and tiny.map.height == WorldParams.MIN_SIZE, "нулевой размер мира поднят до минимума")
 
 
 func test_time_control_speeds() -> void:
