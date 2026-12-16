@@ -3,7 +3,9 @@
 // Как подключить: прямоугольник (ColorRect или Sprite2D) на всю карту мира, материал с этим шейдером и три картинки
 // размером с карту (или кратно больше):
 //   height_map — FORMAT_RF, высота клетки как в WorldMap.heights (примерно -1..1), фильтр линейный;
-//   biome_map  — FORMAT_R8, номер биома карты / 255 (номера ниже), фильтр ближайший;
+//                читается кубическим B-сплайном — берег и рельеф гладкие, клеток не видно;
+//   biome_map  — FORMAT_R8, номер биома карты / 255 (номера ниже); цвета биомов смешиваются по весам
+//                16 соседних клеток (B-сплайн), граница биома — плавная кривая;
 //                клеткам моря ставьте 8 (пляж): там, где изрезанный берег заходит в клетку моря, будет песок;
 //   water_map  — FORMAT_R8, реки и озёра 0..1 (удобно рисовать вчетверо крупнее карты, с мягким краем).
 // Номера биомов карты (0–8 совпадают с ground.gdshader, 9 — только на карте):
@@ -17,9 +19,13 @@
 shader_type canvas_item;
 
 #include "res://assets/shaders/noise.gdshaderinc"
+#include "res://assets/shaders/map_smooth.gdshaderinc"
 
 uniform sampler2D height_map : filter_linear, repeat_disable;
 uniform sampler2D biome_map : filter_nearest, repeat_disable;
+uniform sampler2D sea_map : filter_linear, repeat_disable;    // гладкая глубина моря 0 (берег) … 1 (открытое море)
+uniform sampler2D lake_map : filter_linear, repeat_disable;   // FORMAT_R8 размером с карту: 1 — клетка озера
+uniform vec2 water_size = vec2(2048.0, 1024.0);   // размер картинки рек (обычно map_cells × 4)
 uniform sampler2D water_map : filter_linear, repeat_disable;
 uniform vec2 map_cells = vec2(512.0, 256.0);
 uniform float sea_level = 0.0;
@@ -61,13 +67,10 @@ vec3 biome_base(int id) {
 	return hex3(0x527650);                // тайга
 }
 
-int biome_at(vec2 cell) {
-	vec2 c = clamp(floor(cell), vec2(0.0), map_cells - 1.0);
-	return int(texture(biome_map, (c + 0.5) / map_cells).r * 255.0 + 0.5);
-}
+const int BIOME_COUNT = 10;
 
 float height_at(vec2 uv) {
-	return texture(height_map, uv).r;
+	return map_bspline(height_map, uv, map_cells).r;
 }
 
 // Пятно-«крона»: ячеистый шум, тёмная крона и тень, сдвинутая вправо-вниз (свет сверху-слева).
@@ -164,32 +167,61 @@ void fragment() {
 	vec3 col;
 	if (d_sea > 0.0) {
 		// ---------- Море ----------
-		col = mix(SEA_SHALLOW, SEA_MID, smoothstep(0.0, 0.06, d_sea));
-		col = mix(col, SEA_DEEP, smoothstep(0.05, 0.28, d_sea));
-		col = mix(col, SEA_ABYSS, smoothstep(0.35, 0.7, d_sea));
+		// Глубина для цвета — гладкое поле (расстояние до суши и размытое дно): изолинии круглые, без ступеней.
+		float sd = map_bspline(sea_map, UV, map_cells).r;
+		col = mix(SEA_SHALLOW, SEA_MID, smoothstep(0.02, 0.2, sd));
+		col = mix(col, SEA_DEEP, smoothstep(0.2, 0.55, sd));
+		col = mix(col, SEA_ABYSS, smoothstep(0.6, 0.95, sd));
 		// Мазки краски на воде.
 		col *= 0.96 + 0.07 * nz_fbm3(q * vec2(0.08, 0.16) + 4.0);
 		// Береговые линии-«волны» на мелководье: две-три тонкие линии вдоль берега, дальше бледнее.
-		float fw = max(fwidth(d_sea), 1e-5);
+		// Линии идут по гладкому полю глубины (смесь настоящего берега и поля расстояния).
+		float wl = min(d_sea * 6.0, sd * 0.5 + d_sea * 2.0);
+		float fw = max(fwidth(wl), 1e-5);
 		for (int i = 0; i < 3; i++) {
-			float level = 0.018 + float(i) * 0.026;
-			float line = 1.0 - smoothstep(0.2, 0.9, abs(d_sea - level) / fw);
+			float level = 0.05 + float(i) * 0.06;
+			float line = 1.0 - smoothstep(0.2, 0.9, abs(wl - level) / fw);
 			col = mix(col, SEA_LINE, line * (0.38 - float(i) * 0.11));
 		}
 	} else {
 		// ---------- Суша ----------
-		// Биом: мягкое смешивание четырёх соседних клеток с изрезанной шумом границей.
+		// Биом: доли биомов под точкой по 16 соседним клеткам (веса B-сплайна) — граница плавная, без клеток.
+		// Координаты чуть сдвинуты шумом, чтобы граница была живой, а не повторяла сетку.
 		vec2 warp = (vec2(nz_fbm3(q * 0.16), nz_fbm3(q * 0.16 + 17.3)) - 0.5) * 4.0
 			+ (vec2(nz_fbm3(q * 0.6 + 5.1), nz_fbm3(q * 0.6 + 41.7)) - 0.5) * 0.7;
-		vec2 c = q + warp - 0.5;
-		vec2 ci = floor(c);
-		vec2 f = smoothstep(0.25, 0.75, fract(c));
-		int b00 = biome_at(ci);
-		int b10 = biome_at(ci + vec2(1.0, 0.0));
-		int b01 = biome_at(ci + vec2(0.0, 1.0));
-		int b11 = biome_at(ci + vec2(1.0, 1.0));
-		col = mix(mix(biome_base(b00), biome_base(b10), f.x), mix(biome_base(b01), biome_base(b11), f.x), f.y);
-		int dom = biome_at(q + warp);
+		vec2 st = q + warp - 0.5;
+		vec2 ci = floor(st);
+		vec2 w0;
+		vec2 w1;
+		vec2 w2;
+		vec2 w3;
+		map_bspline_weights(st - ci, w0, w1, w2, w3);
+		vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x);
+		vec4 wy = vec4(w0.y, w1.y, w2.y, w3.y);
+		float bw[BIOME_COUNT];
+		for (int k = 0; k < BIOME_COUNT; k++) {
+			bw[k] = 0.0;
+		}
+		for (int j = 0; j < 4; j++) {
+			for (int i = 0; i < 4; i++) {
+				int id = clamp(map_id_at(biome_map, ci + vec2(float(i - 1), float(j - 1)), map_cells), 0, BIOME_COUNT - 1);
+				bw[id] += wx[i] * wy[j];
+			}
+		}
+		// Основной цвет — смесь по долям; узор — двух главных биомов, у границы плавно меняется один на другой.
+		col = vec3(0.0);
+		int dom = 0;
+		int sec = 0;
+		for (int k = 0; k < BIOME_COUNT; k++) {
+			col += biome_base(k) * bw[k];
+			if (bw[k] > bw[dom]) {
+				sec = dom;
+				dom = k;
+			} else if (k != dom && (bw[k] > bw[sec] || sec == dom)) {
+				sec = k;
+			}
+		}
+		float snow_k = bw[4];
 
 		// Отмывка рельефа: наклон по соседним клеткам и мелкий шум для «скал».
 		vec2 e = 1.0 / map_cells;
@@ -200,8 +232,7 @@ void fragment() {
 		float shade_soft = clamp(dot(n_soft, L) / L.z, 0.45, 1.35);
 		float above = max(h - sea_level, 0.0);
 		float rough = 0.01 + 0.035 * smoothstep(0.3, 0.7, above);
-		// Доля снега под пикселем (из тех же четырёх соседних клеток): на снегу «скалы» почти не рисуем.
-		float snow_k = mix(mix(float(b00 == 4), float(b10 == 4), f.x), mix(float(b01 == 4), float(b11 == 4), f.x), f.y);
+		// На снегу «скалы» почти не рисуем (snow_k — доля снега под точкой).
 		rough *= 1.0 - 0.8 * snow_k;
 		float n0 = nz_fbm3(q * 0.45);
 		gx += (nz_fbm3(q * 0.45 + vec2(0.3, 0.0)) - n0) * rough * 6.0;
@@ -211,7 +242,12 @@ void fragment() {
 		// На белом снеге мелкий шум превращается в рябь: там свет только по рельефу клеток (гладкий).
 		shade = mix(shade, mix(shade_soft, 1.0, 0.25), snow_k);
 
-		col = biome_pattern(dom, col, q, px, shade, shade_soft);
+		vec3 pat = biome_pattern(dom, col, q, px, shade, shade_soft);
+		if (sec != dom && bw[sec] > 0.05) {
+			float k2 = 0.5 - 0.5 * smoothstep(0.0, 0.35, bw[dom] - bw[sec]);
+			pat = mix(pat, biome_pattern(sec, col, q, px, shade, shade_soft), k2);
+		}
+		col = pat;
 		// Свет тёплый, тень холодная.
 		vec3 lit = col * mix(SHADOW_TINT * 1.4, LIGHT_TINT, smoothstep(0.45, 1.0, shade));
 		col = mix(col * shade, lit * max(shade, 0.85), 0.5);
@@ -219,7 +255,8 @@ void fragment() {
 		col *= 0.96 + 0.1 * smoothstep(0.2, 0.75, above);
 
 		// Реки и озёра.
-		float wv = texture(water_map, UV).r;
+		float wv = max(map_bspline(water_map, UV, water_size).r,
+			smoothstep(0.25, 0.75, map_bspline(lake_map, UV, map_cells).r));
 		float river = smoothstep(0.42, 0.58, wv);
 		float edge = smoothstep(0.18, 0.4, wv) * (1.0 - river);
 		col = mix(col, RIVER_EDGE, edge * 0.55);
