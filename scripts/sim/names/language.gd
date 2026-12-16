@@ -16,11 +16,12 @@ const SEA := "sea"
 const FOREST := "forest"
 const CONTINENT := "continent"
 const ISLAND := "island"
-const BAY := "bay"              # залив
+const BAY := "bay"  # залив
 const OCEAN := "ocean"
 const DESERT := "desert"
-const KINDS := [MALE, FEMALE, SETTLEMENT, STATE, RIVER, LAKE, MOUNTAIN, RANGE, SEA, FOREST, CONTINENT,
-	ISLAND, BAY, OCEAN, DESERT]
+const KINDS := [
+	MALE, FEMALE, SETTLEMENT, STATE, RIVER, LAKE, MOUNTAIN, RANGE, SEA, FOREST, CONTINENT, ISLAND, BAY, OCEAN, DESERT
+]
 
 # --- Заготовка «ранний славянский» (из неё каждый язык берёт своё подмножество) ---
 ## Одиночные согласные в начале слога.

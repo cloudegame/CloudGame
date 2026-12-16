@@ -28,6 +28,7 @@ const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
 # Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
 const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
 const GEN_MEDIUM := {"width": 256, "height": 128}
+const SEA_KINDS := ["ocean", "sea", "bay"]  # виды морских областей (#40)
 const DIRS8 := [
 	Vector2i(1, 0),
 	Vector2i(-1, 0),
@@ -790,8 +791,6 @@ func test_worldgen_extreme_params() -> void:
 
 # ---------------------------------------------------------------- названия и моря (#40)
 
-const SEA_KINDS := ["ocean", "sea", "bay"]
-
 
 ## Все объекты названы, названия не повторяются, у каждого есть язык, год и место подписи.
 func test_geo_names_unique() -> void:
@@ -803,8 +802,14 @@ func test_geo_names_unique() -> void:
 		var bad := 0
 		for f in m.features:
 			var name: String = f.get("name", "")
-			if name == "" or f.get("title", "") == "" or f.get("language", "") != WorldMap.LANGUAGE_ANCIENT \
-					or f.get("year", -1) != GeoNames.ANCIENT_YEAR or not f.has("label") or not f.has("label_angle"):
+			if (
+				name == ""
+				or f.get("title", "") == ""
+				or f.get("language", "") != WorldMap.LANGUAGE_ANCIENT
+				or f.get("year", -1) != GeoNames.ANCIENT_YEAR
+				or not f.has("label")
+				or not f.has("label_angle")
+			):
 				bad += 1
 				continue
 			var lp: Vector2 = f["label"]
@@ -815,8 +820,13 @@ func test_geo_names_unique() -> void:
 			seen[name.to_lower()] = true
 			if not GeoNames.NAME_KINDS.has(f["kind"]):
 				bad += 1
-		_check(bad == 0, "seed %d: у всех %d объектов есть название, язык, год и подпись (без них %d)" % [
-			cfg[0], m.features.size(), bad])
+		_check(
+			bad == 0,
+			(
+				"seed %d: у всех %d объектов есть название, язык, год и подпись (без них %d)"
+				% [cfg[0], m.features.size(), bad]
+			)
+		)
 		_check(dups == 0, "seed %d: названия не повторяются (повторов %d)" % [cfg[0], dups])
 	_done()
 
@@ -859,15 +869,19 @@ func test_geo_seas_cover_ocean() -> void:
 				bad += 1
 			elif is_sea:
 				counted[r] = counted.get(r, 0) + 1
-		_check(bad == 0, "seed %d: каждая клетка моря — ровно в одной области, суша — ни в одной (нарушений %d)" % [
-			cfg[0], bad])
+		_check(
+			bad == 0,
+			"seed %d: каждая клетка моря — ровно в одной области, суша — ни в одной (нарушений %d)" % [cfg[0], bad]
+		)
 		var sizes_ok := true
 		for r in regions:
 			sizes_ok = sizes_ok and counted.get(r, 0) == regions[r]["cells"]
 		_check(sizes_ok, "seed %d: размер области совпадает с числом её клеток" % cfg[0])
 		var seas: int = m.features_of("sea").size() + m.features_of("bay").size()
-		_check(seas >= cfg[2] and seas <= cfg[3], "seed %d, континентов %d: морей и заливов %d (ожидается %d…%d)" % [
-			cfg[0], cfg[1], seas, cfg[2], cfg[3]])
+		_check(
+			seas >= cfg[2] and seas <= cfg[3],
+			"seed %d, континентов %d: морей и заливов %d (ожидается %d…%d)" % [cfg[0], cfg[1], seas, cfg[2], cfg[3]]
+		)
 		_check(m.features_of("ocean").size() >= 1, "seed %d: есть хотя бы один океан" % cfg[0])
 	_done()
 

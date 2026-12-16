@@ -43,10 +43,10 @@ const LABEL_STYLES := {
 	"forest": [12, 1.6, Color("dff0c8")],
 	"desert": [12, 1.6, Color("fff0c0")],
 }
-const RIVER_MAJOR_ZOOM := 1.0        # главные реки видны с этого масштаба (доля от «карта целиком»), притоки — по стилю
+const RIVER_MAJOR_ZOOM := 1.0  # главные реки видны с этого масштаба (доля от «карта целиком»), притоки — по стилю
 const LABEL_OUTLINE := 4
 const COLOR_LABEL_OUTLINE := Color(0, 0, 0, 0.75)
-const PEAK_MARK_PX := 3.0            # значок вершины на экране
+const PEAK_MARK_PX := 3.0  # значок вершины на экране
 
 # Цвета биомов на карте (номер биома в WorldMap → цвет). Гамма — из docs/art-style.md.
 const BIOME_COLORS := [

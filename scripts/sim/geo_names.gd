@@ -14,15 +14,15 @@ const Seas = preload("res://scripts/sim/seas.gd")
 ## Год древних названий: 0 — до начала истории (летосчисление мира начинается с 1 года).
 const ANCIENT_YEAR := 0
 
-const LARGE_ISLAND_CELLS := 60        # остров меньше — без названия (не попадает в объекты)
-const PEAK_MIN_ELEVATION := 0.6       # вершина не ниже этой высоты над морем (0…1)
-const PEAK_SPACING := 30              # вершины не ближе друг к другу, клеток
-const PEAKS_PER_CONTINENT := 3        # сколько вершин называть (на каждый континент)
-const FOREST_MIN_CELLS := 250         # меньший лесной участок — не массив
+const LARGE_ISLAND_CELLS := 60  # остров меньше — без названия (не попадает в объекты)
+const PEAK_MIN_ELEVATION := 0.6  # вершина не ниже этой высоты над морем (0…1)
+const PEAK_SPACING := 30  # вершины не ближе друг к другу, клеток
+const PEAKS_PER_CONTINENT := 3  # сколько вершин называть (на каждый континент)
+const FOREST_MIN_CELLS := 250  # меньший лесной участок — не массив
 const DESERT_MIN_CELLS := 150
-const TRIBUTARY_MIN_LENGTH := 22      # притоки короче (клеток от истока) без названия
-const TRIBUTARY_LEVELS := 3           # притоки притоков — до этой глубины
-const RIVER_LABEL_SPAN := 0.15        # направление подписи реки — по участку русла ±15% от середины
+const TRIBUTARY_MIN_LENGTH := 22  # притоки короче (клеток от истока) без названия
+const TRIBUTARY_LEVELS := 3  # притоки притоков — до этой глубины
+const RIVER_LABEL_SPAN := 0.15  # направление подписи реки — по участку русла ±15% от середины
 
 ## Порядок, в котором объекты получают названия, и вид названия в языке.
 const NAME_KINDS := {
@@ -40,8 +40,16 @@ const NAME_KINDS := {
 }
 
 const DIRS4 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
-	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+const DIRS8 := [
+	Vector2i(1, 0),
+	Vector2i(-1, 0),
+	Vector2i(0, 1),
+	Vector2i(0, -1),
+	Vector2i(1, 1),
+	Vector2i(-1, 1),
+	Vector2i(1, -1),
+	Vector2i(-1, -1)
+]
 
 
 ## g — генератор мира (world_generator.gd) после сбора основных объектов.
@@ -50,8 +58,11 @@ static func generate(g) -> void:
 	map.features.append_array(Seas.generate(g))
 	map.features.append_array(_islands(g))
 	map.features.append_array(_peaks(g))
-	map.features.append_array(_biome_massifs(g, [map.BIOME_TAIGA, map.BIOME_MIXED_FOREST,
-		map.BIOME_BROADLEAF_FOREST], "forest", FOREST_MIN_CELLS))
+	map.features.append_array(
+		_biome_massifs(
+			g, [map.BIOME_TAIGA, map.BIOME_MIXED_FOREST, map.BIOME_BROADLEAF_FOREST], "forest", FOREST_MIN_CELLS
+		)
+	)
 	map.features.append_array(_biome_massifs(g, [map.BIOME_DESERT], "desert", DESERT_MIN_CELLS))
 	_trace_rivers(g)
 	_place_labels(g)
@@ -59,6 +70,7 @@ static func generate(g) -> void:
 
 
 # ---------------------------------------------------------------- новые объекты
+
 
 ## Крупные острова: связные массивы суши, не входящие в континенты.
 static func _islands(g) -> Array:
@@ -105,8 +117,15 @@ static func _peaks(g) -> Array:
 		if near:
 			continue
 		picked.append(p)
-		out.append({"kind": "peak", "cell": Vector2i(p), "elevation": g.elevation[i],
-			"label": p + Vector2(0.5, 0.5), "name": ""})
+		out.append(
+			{
+				"kind": "peak",
+				"cell": Vector2i(p),
+				"elevation": g.elevation[i],
+				"label": p + Vector2(0.5, 0.5),
+				"name": ""
+			}
+		)
 	return out
 
 
@@ -117,7 +136,9 @@ static func _biome_massifs(g, biomes: Array, kind: String, min_cells: int) -> Ar
 	for b in biomes:
 		for comp in _components(map.width, map.height, func(i): return map.biome[i] == b, DIRS4):
 			if comp.size() >= min_cells:
-				out.append({"kind": kind, "biome": b, "cells": comp.size(), "label": _central_cell(map, comp), "name": ""})
+				out.append(
+					{"kind": kind, "biome": b, "cells": comp.size(), "label": _central_cell(map, comp), "name": ""}
+				)
 	return out
 
 
@@ -171,10 +192,19 @@ static func _trace_rivers(g) -> void:
 			if on_stem[j] == 1:
 				continue
 			var p: int = map.flow_to[j]
-			map.features.append({"kind": "river", "mouth": Vector2i(j % map.width, j / map.width),
-				"flow": map.river_flow[j], "length": length[j], "into": "river",
-				"tributary_of": Vector2i(p % map.width, p / map.width), "level": level + 1,
-				"points": _stem(map, j, upstream, on_stem), "name": ""})
+			map.features.append(
+				{
+					"kind": "river",
+					"mouth": Vector2i(j % map.width, j / map.width),
+					"flow": map.river_flow[j],
+					"length": length[j],
+					"into": "river",
+					"tributary_of": Vector2i(p % map.width, p / map.width),
+					"level": level + 1,
+					"points": _stem(map, j, upstream, on_stem),
+					"name": ""
+				}
+			)
 
 
 static func _stem(map, start: int, upstream: PackedInt32Array, on_stem: PackedByteArray) -> PackedVector2Array:
@@ -188,6 +218,7 @@ static func _stem(map, start: int, upstream: PackedInt32Array, on_stem: PackedBy
 
 
 # ---------------------------------------------------------------- подписи
+
 
 ## Место (в координатах клеток) и угол подписи для объектов, у которых их ещё нет.
 static func _place_labels(g) -> void:
@@ -228,6 +259,7 @@ static func _readable_angle(dir: Vector2) -> float:
 
 # ---------------------------------------------------------------- названия
 
+
 ## Древний язык мира и названия всех объектов на нём (уникальные, через один реестр).
 static func _give_names(g) -> void:
 	var map = g.map
@@ -247,6 +279,7 @@ static func _give_names(g) -> void:
 
 
 # ---------------------------------------------------------------- помощники
+
 
 ## Связные области клеток, для которых pred(i) истинно.
 static func _components(w: int, h: int, pred: Callable, dirs: Array) -> Array:

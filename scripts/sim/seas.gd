@@ -8,24 +8,24 @@ extends RefCounted
 ## 3. Мелкие обрывки присоединяются к соседней области. Каждая клетка моря принадлежит ровно одной области.
 ## Без узлов Godot. Случайность не нужна: деление зависит только от формы берегов.
 
-const SAMPLE_STEP := 4               # шаг грубой сетки для оценки закрытости, клеток
-const RAY_COUNT := 16                # лучей из каждой точки
-const RAY_LENGTH := 40.0             # длина луча, клеток
-const RAY_STEP := 2.0                # шаг по лучу, клеток
-const BAY_ENCLOSURE := 0.62          # с такой закрытости вода — залив или внутреннее море
-const OPEN_MAX_ENCLOSURE := 0.4      # открытый океан не бывает закрытее этого
-const OPEN_OCEAN_DIST := 12          # открытый океан не ближе к суше, клеток
-const BAY_MIN_CELLS := 60            # меньший закрытый участок — не отдельный залив
-const BAY_MAX_CELLS := 1500          # больший закрытый участок — внутреннее море, а не залив
-const OCEAN_MIN_CELLS := 2500        # меньший участок открытой воды — не океан, а часть моря
-const SEA_MIN_CELLS := 400           # меньший прибрежный участок присоединяется к соседнему
-const SEA_SPACING := 120             # окраинные моря примерно такого поперечника, клеток
+const SAMPLE_STEP := 4  # шаг грубой сетки для оценки закрытости, клеток
+const RAY_COUNT := 16  # лучей из каждой точки
+const RAY_LENGTH := 40.0  # длина луча, клеток
+const RAY_STEP := 2.0  # шаг по лучу, клеток
+const BAY_ENCLOSURE := 0.62  # с такой закрытости вода — залив или внутреннее море
+const OPEN_MAX_ENCLOSURE := 0.4  # открытый океан не бывает закрытее этого
+const OPEN_OCEAN_DIST := 12  # открытый океан не ближе к суше, клеток
+const BAY_MIN_CELLS := 60  # меньший закрытый участок — не отдельный залив
+const BAY_MAX_CELLS := 1500  # больший закрытый участок — внутреннее море, а не залив
+const OCEAN_MIN_CELLS := 2500  # меньший участок открытой воды — не океан, а часть моря
+const SEA_MIN_CELLS := 400  # меньший прибрежный участок присоединяется к соседнему
+const SEA_SPACING := 120  # окраинные моря примерно такого поперечника, клеток
 
 const KIND_OCEAN := "ocean"
 const KIND_SEA := "sea"
 const KIND_BAY := "bay"
 
-const CLASS_NONE := 0                # не море
+const CLASS_NONE := 0  # не море
 const CLASS_CLOSED := 1
 const CLASS_OPEN := 2
 const CLASS_MARGINAL := 3
@@ -305,6 +305,14 @@ static func _region_features(map, region: PackedInt32Array, kinds: Array) -> Arr
 	for r in kinds.size():
 		if cells[r] == 0:
 			continue  # область целиком поглощена соседями (не бывает, но на всякий случай)
-		out.append({"kind": kinds[r], "region": r, "cells": cells[r],
-			"label": Vector2(best[r] % w, best[r] / w) + Vector2(0.5, 0.5), "label_angle": 0.0, "name": ""})
+		out.append(
+			{
+				"kind": kinds[r],
+				"region": r,
+				"cells": cells[r],
+				"label": Vector2(best[r] % w, best[r] / w) + Vector2(0.5, 0.5),
+				"label_angle": 0.0,
+				"name": ""
+			}
+		)
 	return out

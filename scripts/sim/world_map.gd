@@ -50,6 +50,8 @@ const NO_CELL := -1
 const RIVER_MIN_WIDTH := 0.25
 const RIVER_WIDTH_PER_DOUBLING := 0.22
 const RIVER_MAX_WIDTH := 1.6
+## Идентификатор древнего языка мира в languages.
+const LANGUAGE_ANCIENT := "ancient"
 
 var width: int
 var height: int
@@ -82,7 +84,6 @@ var features: Array = []
 var sea_region := PackedInt32Array()
 
 ## Языки, на которых даны названия: идентификатор → Language. Древний язык мира — LANGUAGE_ANCIENT.
-const LANGUAGE_ANCIENT := "ancient"
 var languages := {}
 
 
