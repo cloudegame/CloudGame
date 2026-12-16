@@ -4,9 +4,9 @@ extends RefCounted
 ## Порядок вызова в одном дне: сначала ежедневные, затем ежемесячные (если начался месяц),
 ## затем ежегодные (если начался год). Внутри одного периода — в порядке подписки.
 
-const Calendar = preload("res://scripts/sim/calendar.gd")
-
 enum Period { DAILY, MONTHLY, YEARLY }
+
+const Calendar = preload("res://scripts/sim/calendar.gd")
 
 var calendar
 var _subscribers := {

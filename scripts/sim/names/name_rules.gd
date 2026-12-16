@@ -207,6 +207,14 @@ static func readability_problem(word: String) -> String:
 		return "слишком длинное"
 	if BAD_FIRST.contains(w[0]):
 		return "плохая первая буква"
+	var problem := _letters_problem(w)
+	if problem == "":
+		problem = _pattern_problem(w)
+	return problem
+
+
+## Проверка букв по порядку: чужие буквы, знаки, длинные цепочки согласных и гласных.
+static func _letters_problem(w: String) -> String:
 	var cons_run := 0
 	var vow_run := 0
 	var at_start := true  # пока не встретилась гласная
@@ -230,6 +238,11 @@ static func readability_problem(word: String) -> String:
 			return "много согласных подряд"
 		if vow_run > MAX_VOWEL_RUN:
 			return "много гласных подряд"
+	return ""
+
+
+## Проверка сочетаний: повтор слога, запрещённые пары и нежелательные слова.
+static func _pattern_problem(w: String) -> String:
 	for i in range(w.length() - 3):
 		if w.substr(i, 2) == w.substr(i + 2, 2):
 			return "повтор слога «%s»" % w.substr(i, 2)

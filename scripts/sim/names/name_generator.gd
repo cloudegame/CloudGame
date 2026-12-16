@@ -74,8 +74,8 @@ func count() -> int:
 
 
 func _make_word(kind: String, extra_syllables: int) -> String:
-	var range_: Array = Language.STEM_SYLLABLES[kind]
-	var syllables := rng.randi_range(range_[0], range_[1]) + extra_syllables
+	var syllable_range: Array = Language.STEM_SYLLABLES[kind]
+	var syllables := rng.randi_range(syllable_range[0], syllable_range[1]) + extra_syllables
 	var stem := _make_stem(syllables)
 	var endings: Array = language.endings[kind]
 	var word := _join(stem, endings[rng.randi_range(0, endings.size() - 1)])

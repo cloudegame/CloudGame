@@ -181,7 +181,7 @@ func _trade(market) -> void:
 
 
 ## Вызывается раз в сутки (в полночь).
-func daily_update(world) -> void:
+func daily_update(_world) -> void:
 	if wood >= WOOD_PER_DAY:
 		wood -= WOOD_PER_DAY
 	else:

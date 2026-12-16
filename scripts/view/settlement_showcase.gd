@@ -337,7 +337,8 @@ func _build_village() -> void:
 	_path(path_layer, [Vector2(515, 202), Vector2(505, 150), Vector2(489, 106)], PATH_WIDTH)  # к загону
 	_path(path_layer, [Vector2(332, 206), Vector2(338, 250), Vector2(316, 302)], PATH_WIDTH)  # к кузнице
 	_path(path_layer, [Vector2(440, 206), Vector2(476, 246), Vector2(545, 280)], PATH_WIDTH)  # к мосткам
-	_path(path_layer, [Vector2(196, 206), Vector2(188, 270), Vector2(150, 318), Vector2(120, 336)], PATH_WIDTH)  # к лесоруба
+	# к лесоруба
+	_path(path_layer, [Vector2(196, 206), Vector2(188, 270), Vector2(150, 318), Vector2(120, 336)], PATH_WIDTH)
 	_patch(path_layer, Vector2(296, 184), Vector2(2.6, 1.9))  # площадь у колодца
 	_patch(path_layer, Vector2(300, 306), Vector2(1.7, 1.1))  # двор кузницы
 	_patch(path_layer, Vector2(128, 326), Vector2(1.9, 1.3))  # делянка лесоруба

@@ -3,13 +3,17 @@ extends Node2D
 ## Только отображение, ядро симуляции не используется.
 ##
 ## Запуск:  godot --path . -- --art-lab
-## Скриншот: godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y] [--wait=1.5]
+## Скриншот: godot --path . -- --art-lab --screenshot=res://shots/art_lab.png
+##           [--view=water] [--zoom=3] [--center=X,Y] [--wait=1.5]
 ## Виды (--view): overview — всё сразу, biomes — текстуры биомов, water — море, река, озеро,
 ## flora — деревья и трава на ветру, combo — всё вместе как кусочек живого мира,
 ## animals — все кадры диких животных на всех биомах, animals_world — животные в живом лесу и на лугу.
 ## --night (или клавиша N) — ночь: то же затемнение, что в витрине поселения.
 ##
 ## Масштаб тот же, что в игре: спрайты SVG рисуются втрое крупнее и уменьшаются (SPRITE_SCALE).
+
+# Номера биомов — как в assets/shaders/ground.gdshader.
+enum Biome { GRASS, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH }
 
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 
@@ -37,8 +41,6 @@ const COLOR_NIGHT := Color(0.32, 0.37, 0.6)  # CanvasModulate ночью (как
 const CELL_PX := 64.0  # клетка карты биомов в лаборатории
 const DECOR_SEED := 20261216
 
-# Номера биомов — как в assets/shaders/ground.gdshader.
-enum Biome { GRASS, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH }
 const BIOME_NAMES := [
 	"Трава", "Лесная подстилка", "Степь", "Песок пустыни", "Снег", "Тундра", "Болото", "Камень гор", "Пляж"
 ]
