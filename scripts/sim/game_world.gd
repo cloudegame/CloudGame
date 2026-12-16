@@ -7,7 +7,7 @@ const WorldParams = preload("res://scripts/sim/world_params.gd")
 const WorldMap = preload("res://scripts/sim/world_map.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const Scheduler = preload("res://scripts/sim/scheduler.gd")
-const NoiseMapGenerator = preload("res://scripts/sim/noise_map_generator.gd")
+const WorldGenerator = preload("res://scripts/sim/world_generator.gd")
 
 var params
 var rng := RandomNumberGenerator.new()
@@ -27,7 +27,7 @@ func _init(p = null) -> void:
 		params.clamp_values()  # параметры могли собрать вручную, без from_dict
 	rng.seed = params.seed_value
 	map = WorldMap.new(params.width, params.height, params.chunk_size)
-	NoiseMapGenerator.generate(map, params, rng)
+	WorldGenerator.generate(map, params, rng)
 	calendar = Calendar.new()
 	scheduler = Scheduler.new(calendar)
 

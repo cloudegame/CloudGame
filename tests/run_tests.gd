@@ -20,6 +20,7 @@ const Calendar = preload("res://scripts/sim/calendar.gd")
 const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
+const Biomes = preload("res://scripts/sim/biomes.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -55,6 +56,15 @@ func _initialize() -> void:
 		"test_game_world_steps_days",
 		"test_settlement_sprites_and_anchors",
 		"test_names",
+		"test_worldgen_continent_count",
+		"test_worldgen_land_fraction",
+		"test_worldgen_rivers_flow_down",
+		"test_worldgen_lakes_in_lowlands",
+		"test_worldgen_all_biomes",
+		"test_worldgen_nature_ranges",
+		"test_worldgen_climate",
+		"test_worldgen_features",
+		"test_worldgen_extreme_params",
 	]
 	for t in tests:
 		_current = t
@@ -447,4 +457,266 @@ func test_settlement_sprites_and_anchors() -> void:
 ## Генератор названий: тесты в tests/test_names.gd.
 func test_names() -> void:
 	NamesTests.new(self).run_all()
+	_done()
+
+
+# ---------------------------------------------------------------- генерация мира (этап B)
+
+# Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
+const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
+const GEN_MEDIUM := {"width": 256, "height": 128}
+const DIRS8 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+
+var _gen_cache := {}
+
+
+## Мир для тестов генерации (создаётся один раз на набор параметров).
+func _gen_world(seed_value: int, continents := 1, medium := true):
+	var key := "%d/%d/%s" % [seed_value, continents, medium]
+	if not _gen_cache.has(key):
+		var d := {"seed": seed_value, "continents": continents}
+		if medium:
+			d.merge(GEN_MEDIUM)
+		_gen_cache[key] = GameWorld.new(d)
+	return _gen_cache[key]
+
+
+## Связные области клеток, для которых pred(i) истинно (по 8 соседям). Возвращает массив массивов индексов.
+func _components(m, pred: Callable) -> Array:
+	var seen := PackedByteArray()
+	seen.resize(m.cell_count())
+	var out := []
+	for start in m.cell_count():
+		if seen[start] == 1 or not pred.call(start):
+			continue
+		var cells := PackedInt32Array([start])
+		seen[start] = 1
+		var head := 0
+		while head < cells.size():
+			var c: int = cells[head]
+			head += 1
+			for d in DIRS8:
+				var x: int = c % m.width + d.x
+				var y: int = c / m.width + d.y
+				if not m.in_bounds(x, y):
+					continue
+				var ni: int = m.index(x, y)
+				if seen[ni] == 0 and pred.call(ni):
+					seen[ni] = 1
+					cells.append(ni)
+		out.append(cells)
+	return out
+
+
+## Число континентов совпадает с параметром: каждый континент — один массив суши,
+## континенты не касаются друг друга, острова меньше самого маленького континента.
+func test_worldgen_continent_count() -> void:
+	for cfg in [[1, 1], [5, 2], [3, 4], [8, 4]]:
+		var w = GameWorld.new({"seed": cfg[0], "continents": cfg[1]})
+		var m = w.map
+		var ids := {}
+		var smallest := 1 << 30
+		for k in range(1, cfg[1] + 1):
+			var comps := _components(m, func(i): return m.continent[i] == k)
+			ids[k] = comps.size()
+			if comps.size() == 1:
+				smallest = mini(smallest, comps[0].size())
+		var ok := true
+		for k in range(1, cfg[1] + 1):
+			ok = ok and ids[k] == 1
+		_check(ok, "seed %d, континентов %d: каждый континент — один массив суши %s" % [cfg[0], cfg[1], str(ids)])
+		var big_island := 0
+		for comp in _components(m, func(i): return m.continent[i] == WorldMap.ISLAND):
+			big_island = maxi(big_island, comp.size())
+		_check(big_island < smallest, "острова (до %d клеток) меньше самого маленького континента (%d)" % [big_island, smallest])
+		var touching := false
+		for i in m.cell_count():
+			var c: int = m.continent[i]
+			if c == WorldMap.CONTINENT_NONE:
+				continue
+			for d in DIRS8:
+				var x: int = i % m.width + d.x
+				var y: int = i / m.width + d.y
+				if m.in_bounds(x, y):
+					var o: int = m.continent[m.index(x, y)]
+					if o != WorldMap.CONTINENT_NONE and o != c:
+						touching = true
+		_check(not touching, "seed %d: разные массивы суши разделены морем" % cfg[0])
+		_check(m.features_of("continent").size() == cfg[1], "в списке объектов %d континентов" % cfg[1])
+	_done()
+
+
+func test_worldgen_land_fraction() -> void:
+	for s in GEN_SEEDS:
+		var land: float = _gen_world(s).map.land_fraction()
+		_check(land > 0.2 and land < 0.45, "seed %d: суши %.0f%% (ожидается 20…45%%)" % [s, land * 100.0])
+	var low = GameWorld.new({"seed": 1, "sea_level": 0.3, "width": 256, "height": 128})
+	_check(low.map.land_fraction() < _gen_world(1).map.land_fraction(), "уровень моря выше → суши меньше")
+	_done()
+
+
+## Каждая река течёт только вниз и заканчивается в море или озере; вниз по течению река не уже.
+func test_worldgen_rivers_flow_down() -> void:
+	var total := 0
+	for s in [1, 2, 3]:
+		var m = _gen_world(s, 1, s != 1).map
+		var bad_slope := 0
+		var bad_end := 0
+		var bad_width := 0
+		for i in m.cell_count():
+			if (m.water[i] & WorldMap.WATER_RIVER) == 0:
+				continue
+			total += 1
+			var c: int = i
+			var steps := 0
+			while true:
+				var nxt: int = m.flow_to[c]
+				if nxt < 0:
+					bad_end += 1
+					break
+				if m.heights[nxt] >= m.heights[c]:
+					bad_slope += 1
+					break
+				if m.river_width(nxt) > 0.0 and m.river_width(nxt) < m.river_width(c):
+					bad_width += 1
+				if (m.water[nxt] & (WorldMap.WATER_SEA | WorldMap.WATER_LAKE)) != 0:
+					break
+				if (m.water[nxt] & WorldMap.WATER_RIVER) == 0:
+					bad_end += 1  # река «исчезла» на суше
+					break
+				c = nxt
+				steps += 1
+				if steps > m.cell_count():
+					bad_end += 1
+					break
+		_check(bad_slope == 0, "seed %d: реки текут только вниз (нарушений %d)" % [s, bad_slope])
+		_check(bad_end == 0, "seed %d: реки кончаются в море или озере (нарушений %d)" % [s, bad_end])
+		_check(bad_width == 0, "seed %d: вниз по течению река не сужается (нарушений %d)" % [s, bad_width])
+	_check(total > 0, "реки есть")
+	var rivers: Array = _gen_world(1, 1, false).map.features_of("river")
+	_check(rivers.size() >= 5, "в стандартном мире хотя бы 5 больших рек, их %d" % rivers.size())
+	_done()
+
+
+## Озёра лежат в низинах: дно озера не выше берега.
+func test_worldgen_lakes_in_lowlands() -> void:
+	var lakes_total := 0
+	for s in GEN_SEEDS:
+		var m = _gen_world(s).map
+		var lakes := _components(m, func(i): return (m.water[i] & WorldMap.WATER_LAKE) != 0)
+		lakes_total += lakes.size()
+		var bad := 0
+		for lake in lakes:
+			var bed := -INF
+			var shore := INF
+			for c in lake:
+				bed = maxf(bed, m.heights[c])
+				for d in DIRS8:
+					var x: int = c % m.width + d.x
+					var y: int = c / m.width + d.y
+					if not m.in_bounds(x, y):
+						continue
+					var ni: int = m.index(x, y)
+					if (m.water[ni] & (WorldMap.WATER_LAKE | WorldMap.WATER_SEA)) == 0:
+						shore = minf(shore, m.heights[ni])
+			if bed > shore:
+				bad += 1
+		_check(bad == 0, "seed %d: все озёра в низинах (выше берега: %d из %d)" % [s, bad, lakes.size()])
+	_check(lakes_total >= GEN_SEEDS.size(), "озёра встречаются: %d на %d мирах" % [lakes_total, GEN_SEEDS.size()])
+	_done()
+
+
+func test_worldgen_all_biomes() -> void:
+	var seen := {}
+	for s in GEN_SEEDS:
+		var m = _gen_world(s).map
+		for i in m.cell_count():
+			seen[m.biome[i]] = true
+	var missing := []
+	for b in range(1, WorldMap.BIOME_COUNT):
+		if not seen.has(b):
+			missing.append(WorldMap.BIOME_NAMES[b])
+	_check(missing.is_empty(), "на наборе seed встречаются все биомы, нет: %s" % str(missing))
+	# Таблица «температура × влажность»: крайние случаи.
+	_check(Biomes.lookup(-20.0, 0.5) == WorldMap.BIOME_TUNDRA, "холодно → тундра")
+	_check(Biomes.lookup(25.0, 0.0) == WorldMap.BIOME_DESERT, "жарко и сухо → пустыня")
+	_check(Biomes.lookup(0.0, 0.6) == WorldMap.BIOME_TAIGA, "прохладно и влажно → тайга")
+	_done()
+
+
+## Лесистость и плодородие в пределах 0…1, у воды 0; в лесах лесистость выше, чем в степи.
+func test_worldgen_nature_ranges() -> void:
+	var m = _gen_world(1).map
+	var bad := 0
+	var forest_sum := {}
+	var forest_cnt := {}
+	for i in m.cell_count():
+		var f: float = m.forest[i]
+		var s: float = m.fertility[i]
+		if f < 0.0 or f > 1.0 or s < 0.0 or s > 1.0:
+			bad += 1
+		if (m.water[i] & (WorldMap.WATER_SEA | WorldMap.WATER_LAKE)) != 0 and (f != 0.0 or s != 0.0):
+			bad += 1
+		var b: int = m.biome[i]
+		forest_sum[b] = forest_sum.get(b, 0.0) + f
+		forest_cnt[b] = forest_cnt.get(b, 0) + 1
+	_check(bad == 0, "лесистость и плодородие в пределах 0…1, у воды 0 (нарушений %d)" % bad)
+	var taiga: float = forest_sum.get(WorldMap.BIOME_TAIGA, 0.0) / maxf(1.0, forest_cnt.get(WorldMap.BIOME_TAIGA, 0))
+	var steppe: float = forest_sum.get(WorldMap.BIOME_STEPPE, 0.0) / maxf(1.0, forest_cnt.get(WorldMap.BIOME_STEPPE, 0))
+	_check(taiga > steppe + 0.3, "в тайге лесистость (%.2f) намного выше, чем в степи (%.2f)" % [taiga, steppe])
+	# Свойства изменяемые: их можно менять (вырубка), и это не ломает карту.
+	m.forest[m.index(10, 10)] = 0.0
+	_check(m.forest[m.index(10, 10)] == 0.0, "лесистость клетки можно изменить")
+	_done()
+
+
+func test_worldgen_climate() -> void:
+	var m = _gen_world(2).map
+	var north := 0.0
+	var south := 0.0
+	for x in m.width:
+		north += m.temperature[m.index(x, 2)]
+		south += m.temperature[m.index(x, m.height - 3)]
+	_check(north < south, "на севере холоднее, чем на юге (%.1f < %.1f)" % [north / m.width, south / m.width])
+	var hi_t := 0.0
+	var hi_n := 0
+	var lo_t := 0.0
+	var lo_n := 0
+	var bad := 0
+	for i in m.cell_count():
+		if m.moisture[i] < 0.0 or m.moisture[i] > 1.0:
+			bad += 1
+		if m.biome[i] == WorldMap.BIOME_MOUNTAIN:
+			hi_t += m.temperature[i]
+			hi_n += 1
+		elif m.biome[i] != WorldMap.BIOME_NONE:
+			lo_t += m.temperature[i]
+			lo_n += 1
+	_check(bad == 0, "влажность в пределах 0…1")
+	_check(hi_n > 0 and hi_t / hi_n < lo_t / maxi(lo_n, 1), "в горах в среднем холоднее, чем на равнинах")
+	_done()
+
+
+func test_worldgen_features() -> void:
+	var m = _gen_world(1, 1, false).map
+	for kind in ["continent", "range", "river", "lake"]:
+		var list: Array = m.features_of(kind)
+		_check(not list.is_empty(), "в стандартном мире есть объекты вида %s" % kind)
+		for f in list:
+			if not f.has("name"):
+				_fail("у объекта %s нет поля под название" % kind)
+				break
+	_done()
+
+
+## Крайние параметры (крошечный мир, много континентов, крайний уровень моря) не ломают генерацию.
+func test_worldgen_extreme_params() -> void:
+	for d in [{"width": 16, "height": 16, "continents": 16}, {"width": 16, "height": 16, "sea_level": 1.0},
+			{"width": 40, "height": 20, "sea_level": -1.0}, {"width": 64, "height": 32, "continents": 3}]:
+		d["seed"] = 3
+		var w = GameWorld.new(d)
+		var m = w.map
+		_check(m.biome.size() == m.cell_count() and m.forest.size() == m.cell_count(), "мир %s создан целиком" % str(d))
+		_check(m.is_sea(0, 0), "мир %s: край карты — море" % str(d))
 	_done()

@@ -2,6 +2,7 @@ extends RefCounted
 ## Карта мира: прямоугольная сетка клеток, разбитая на участки (чанки).
 ## Данные клеток лежат в плоских массивах (индекс клетки = y * width + x) — это быстро и экономно,
 ## даже когда клеток сотни тысяч. Без узлов Godot.
+## Верх карты — север (холодно), низ — юг (жарко). Ветер дует с запада на восток.
 
 ## Признаки воды в клетке (битовые флаги, можно сочетать).
 const WATER_NONE := 0
@@ -9,8 +10,35 @@ const WATER_SEA := 1
 const WATER_RIVER := 2
 const WATER_LAKE := 4
 
-## Биом пока не задан (генератор биомов появится на этапе B).
+## Биомы суши. У воды (море, озеро) биом BIOME_NONE.
 const BIOME_NONE := 0
+const BIOME_TUNDRA := 1
+const BIOME_TAIGA := 2
+const BIOME_MIXED_FOREST := 3       # смешанный лес
+const BIOME_BROADLEAF_FOREST := 4   # широколиственный лес
+const BIOME_STEPPE := 5
+const BIOME_DESERT := 6
+const BIOME_SWAMP := 7
+const BIOME_MOUNTAIN := 8
+const BIOME_SNOW := 9               # снега и ледники высоко в горах и на крайнем севере
+const BIOME_COAST := 10             # побережье: пляжи и низкие берега у моря
+const BIOME_COUNT := 11
+
+const BIOME_NAMES := ["вода", "тундра", "тайга", "смешанный лес", "широколиственный лес", "степь",
+	"пустыня", "болото", "горы", "снега", "побережье"]
+
+## Номер континента в клетке: 0 — вода, 1…N — континенты, ISLAND — острова.
+const CONTINENT_NONE := 0
+const ISLAND := 255
+
+## Нет клетки ниже по течению (море или край карты).
+const NO_CELL := -1
+
+## Ширина реки (в клетках) от расхода воды: самая тонкая река — RIVER_MIN_WIDTH,
+## каждое удвоение расхода добавляет RIVER_WIDTH_PER_DOUBLING, но не больше RIVER_MAX_WIDTH.
+const RIVER_MIN_WIDTH := 0.25
+const RIVER_WIDTH_PER_DOUBLING := 0.22
+const RIVER_MAX_WIDTH := 1.6
 
 var width: int
 var height: int
@@ -19,10 +47,23 @@ var chunks_x: int   # участков по горизонтали
 var chunks_y: int   # участков по вертикали
 
 var heights := PackedFloat32Array()       # высота: < уровня моря — вода, примерно от -1 до 1
-var temperature := PackedFloat32Array()   # температура, °C
+var temperature := PackedFloat32Array()   # средняя температура, °C
 var moisture := PackedFloat32Array()      # влажность, от 0 до 1
-var biome := PackedByteArray()            # номер биома
+var biome := PackedByteArray()            # номер биома BIOME_*
 var water := PackedByteArray()            # флаги WATER_*
+
+## Изменяемые свойства природы (их потом будут менять люди и катаклизмы).
+var forest := PackedFloat32Array()        # лесистость, от 0 до 1
+var fertility := PackedFloat32Array()     # плодородие почвы, от 0 до 1
+
+var continent := PackedByteArray()        # номер континента (CONTINENT_NONE, 1…N, ISLAND)
+var flow_to := PackedInt32Array()         # куда стекает вода из клетки (индекс клетки или NO_CELL)
+var river_flow := PackedFloat32Array()    # расход воды через клетку (сумма дождя со всего бассейна выше)
+var river_min_flow := 1.0                 # с какого расхода начинается река (задаёт генератор)
+
+## Географические объекты: континенты, хребты, реки, озёра. Словари с ключом "kind" и полем "name"
+## (пока пустым — названия даст генератор названий).
+var features: Array = []
 
 
 func _init(w: int, h: int, chunk: int) -> void:
@@ -38,6 +79,12 @@ func _init(w: int, h: int, chunk: int) -> void:
 	moisture.resize(n)
 	biome.resize(n)
 	water.resize(n)
+	forest.resize(n)
+	fertility.resize(n)
+	continent.resize(n)
+	flow_to.resize(n)
+	flow_to.fill(NO_CELL)
+	river_flow.resize(n)
 
 
 func cell_count() -> int:
@@ -68,6 +115,35 @@ func is_sea(x: int, y: int) -> bool:
 	return (water[y * width + x] & WATER_SEA) != 0
 
 
+func is_lake(x: int, y: int) -> bool:
+	return (water[y * width + x] & WATER_LAKE) != 0
+
+
+func is_river(x: int, y: int) -> bool:
+	return (water[y * width + x] & WATER_RIVER) != 0
+
+
+## Ширина реки в клетке (в долях клетки); 0 — реки нет.
+func river_width(i: int) -> float:
+	if (water[i] & WATER_RIVER) == 0:
+		return 0.0
+	var doublings := log(maxf(river_flow[i], river_min_flow) / river_min_flow) / log(2.0)
+	return minf(RIVER_MIN_WIDTH + doublings * RIVER_WIDTH_PER_DOUBLING, RIVER_MAX_WIDTH)
+
+
+func biome_name(i: int) -> String:
+	return BIOME_NAMES[biome[i]]
+
+
+## Географические объекты одного вида ("continent", "range", "river", "lake").
+func features_of(kind: String) -> Array:
+	var out := []
+	for f in features:
+		if f["kind"] == kind:
+			out.append(f)
+	return out
+
+
 ## Участок, в котором лежит клетка.
 func chunk_of(x: int, y: int) -> Vector2i:
 	return Vector2i(x / chunk_size, y / chunk_size)
@@ -84,10 +160,10 @@ func chunk_count() -> int:
 	return chunks_x * chunks_y
 
 
-## Доля суши среди всех клеток (для проверок генератора).
+## Доля суши среди всех клеток (реки считаются сушей: это земля с рекой).
 func land_fraction() -> float:
 	var land := 0
 	for i in water.size():
-		if water[i] == WATER_NONE:
+		if (water[i] & (WATER_SEA | WATER_LAKE)) == 0:
 			land += 1
 	return float(land) / maxf(1.0, float(water.size()))
