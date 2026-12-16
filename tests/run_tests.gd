@@ -21,12 +21,14 @@ const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
+const GeoNames = preload("res://scripts/sim/geo_names.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
 # Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
 const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
 const GEN_MEDIUM := {"width": 256, "height": 128}
+const SEA_KINDS := ["ocean", "sea", "bay"]  # виды морских областей (#40)
 const DIRS8 := [
 	Vector2i(1, 0),
 	Vector2i(-1, 0),
@@ -79,6 +81,10 @@ func _initialize() -> void:
 		"test_worldgen_climate",
 		"test_worldgen_features",
 		"test_worldgen_extreme_params",
+		"test_geo_names_unique",
+		"test_geo_names_deterministic",
+		"test_geo_seas_cover_ocean",
+		"test_geo_feature_kinds",
 	]
 	for t in tests:
 		_current = t
@@ -780,4 +786,136 @@ func test_worldgen_extreme_params() -> void:
 		var m = w.map
 		_check(m.biome.size() == m.cell_count() and m.forest.size() == m.cell_count(), "мир %s создан целиком" % str(d))
 		_check(m.is_sea(0, 0), "мир %s: край карты — море" % str(d))
+	_done()
+
+
+# ---------------------------------------------------------------- названия и моря (#40)
+
+
+## Все объекты названы, названия не повторяются, у каждого есть язык, год и место подписи.
+func test_geo_names_unique() -> void:
+	for cfg in [[1, 1], [3, 4]]:
+		var m = _gen_world(cfg[0], cfg[1], false).map
+		_check(m.languages.has(WorldMap.LANGUAGE_ANCIENT), "seed %d: у мира есть древний язык" % cfg[0])
+		var seen := {}
+		var dups := 0
+		var bad := 0
+		for f in m.features:
+			var name: String = f.get("name", "")
+			if (
+				name == ""
+				or f.get("title", "") == ""
+				or f.get("language", "") != WorldMap.LANGUAGE_ANCIENT
+				or f.get("year", -1) != GeoNames.ANCIENT_YEAR
+				or not f.has("label")
+				or not f.has("label_angle")
+			):
+				bad += 1
+				continue
+			var lp: Vector2 = f["label"]
+			if lp.x < 0 or lp.y < 0 or lp.x > m.width or lp.y > m.height:
+				bad += 1
+			if seen.has(name.to_lower()):
+				dups += 1
+			seen[name.to_lower()] = true
+			if not GeoNames.NAME_KINDS.has(f["kind"]):
+				bad += 1
+		_check(
+			bad == 0,
+			(
+				"seed %d: у всех %d объектов есть название, язык, год и подпись (без них %d)"
+				% [cfg[0], m.features.size(), bad]
+			)
+		)
+		_check(dups == 0, "seed %d: названия не повторяются (повторов %d)" % [cfg[0], dups])
+	_done()
+
+
+## Один seed — одни и те же названия; другой seed — другие.
+func test_geo_names_deterministic() -> void:
+	var a = GameWorld.new({"seed": 9, "width": 256, "height": 128})
+	var b = GameWorld.new({"seed": 9, "width": 256, "height": 128})
+	var c = GameWorld.new({"seed": 10, "width": 256, "height": 128})
+	var na := []
+	var nb := []
+	var nc := []
+	for f in a.map.features:
+		na.append(f["kind"] + ":" + f["name"])
+	for f in b.map.features:
+		nb.append(f["kind"] + ":" + f["name"])
+	for f in c.map.features:
+		nc.append(f["kind"] + ":" + f["name"])
+	_check(na == nb, "одинаковый seed — одинаковые названия")
+	_check(na != nc, "другой seed — другие названия")
+	_check(a.map.sea_region == b.map.sea_region, "одинаковый seed — одинаковые моря")
+	_done()
+
+
+## Каждая клетка моря принадлежит ровно одной области (океан, море или залив); число морей разумно.
+func test_geo_seas_cover_ocean() -> void:
+	for cfg in [[1, 1, 3, 40], [2, 1, 3, 40], [3, 4, 4, 60], [8, 4, 4, 60]]:
+		var m = _gen_world(cfg[0], cfg[1], false).map
+		var regions := {}
+		for f in m.features:
+			if SEA_KINDS.has(f["kind"]):
+				_check(not regions.has(f["region"]), "seed %d: область %d описана один раз" % [cfg[0], f["region"]])
+				regions[f["region"]] = f
+		var counted := {}
+		var bad := 0
+		for i in m.cell_count():
+			var r: int = m.sea_region[i]
+			var is_sea: bool = (m.water[i] & WorldMap.WATER_SEA) != 0
+			if is_sea != (r >= 0) or (is_sea and not regions.has(r)):
+				bad += 1
+			elif is_sea:
+				counted[r] = counted.get(r, 0) + 1
+		_check(
+			bad == 0,
+			"seed %d: каждая клетка моря — ровно в одной области, суша — ни в одной (нарушений %d)" % [cfg[0], bad]
+		)
+		var sizes_ok := true
+		for r in regions:
+			sizes_ok = sizes_ok and counted.get(r, 0) == regions[r]["cells"]
+		_check(sizes_ok, "seed %d: размер области совпадает с числом её клеток" % cfg[0])
+		var seas: int = m.features_of("sea").size() + m.features_of("bay").size()
+		_check(
+			seas >= cfg[2] and seas <= cfg[3],
+			"seed %d, континентов %d: морей и заливов %d (ожидается %d…%d)" % [cfg[0], cfg[1], seas, cfg[2], cfg[3]]
+		)
+		_check(m.features_of("ocean").size() >= 1, "seed %d: есть хотя бы один океан" % cfg[0])
+	_done()
+
+
+## Есть все виды объектов из задачи; реки — с руслом, горы и реки — с подписью вдоль.
+func test_geo_feature_kinds() -> void:
+	var kinds := {}
+	for s in [1, 2]:
+		for f in _gen_world(s, 1, false).map.features:
+			kinds[f["kind"]] = true
+	for k in GeoNames.NAME_KINDS:
+		_check(kinds.has(k), "в мирах seed 1 и 2 есть объекты вида %s" % k)
+	var m = _gen_world(1, 1, false).map
+	var bad_river := 0
+	var tributaries := 0
+	for f in m.features_of("river"):
+		var pts: PackedVector2Array = f.get("points", PackedVector2Array())
+		if pts.size() < 2:
+			bad_river += 1
+			continue
+		var mouth := Vector2(f["mouth"]) + Vector2(0.5, 0.5)
+		if pts[0] != mouth:
+			bad_river += 1
+		for p in pts:
+			if not m.is_river(int(p.x), int(p.y)):
+				bad_river += 1
+				break
+		if f.has("tributary_of"):
+			tributaries += 1
+	_check(bad_river == 0, "русла рек идут от устья по клеткам реки (нарушений %d)" % bad_river)
+	_check(tributaries > 0, "у крупных рек названы притоки (%d)" % tributaries)
+	var bad_angle := 0
+	for f in m.features:
+		if absf(f["label_angle"]) > PI / 2.0 + 0.001:
+			bad_angle += 1
+	_check(bad_angle == 0, "подписи не перевёрнуты вверх ногами")
 	_done()
