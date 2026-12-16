@@ -2,4 +2,10 @@
 
 Все спрайты в `assets/sprites/` нарисованы для проекта вручную в SVG (агент-художник).
 Все шейдеры и процедурные текстуры в `assets/shaders/` написаны для проекта (агент-художник); текстуры природы генерируются шумом прямо в шейдерах, готовых картинок не используется.
-Внешних ассетов пока нет.
+Интерфейс (`assets/ui/`, задача #33): текстуры пергамента и дерева сгенерированы кодом (`tools/gen_ui_textures.py`),
+иконки нарисованы в SVG генератором `tools/gen_ui_icons.py` (агент-художник).
+
+## Внешние ассеты
+| Файл | Что | Автор | Лицензия |
+|---|---|---|---|
+| `assets/ui/fonts/Lora-Variable.ttf`, `Lora-Italic-Variable.ttf` | шрифт Lora 3.008 (кириллица, переменная насыщенность 400–700) | The Lora Project Authors (Cyreal), https://github.com/cyrealtype/Lora-Cyrillic | SIL Open Font License 1.1, текст — `assets/ui/fonts/OFL.txt` |

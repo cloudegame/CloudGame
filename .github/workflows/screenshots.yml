@@ -116,6 +116,13 @@ jobs:
           shoot showcase_work --showcase --view=work
           shoot showcase_biomes --showcase --view=biomes
           shoot showcase_close --showcase --zoom=6 --center=470,90
+          # Лаборатория интерфейса (задача #33): карточки, панели времени и режимов карты, иконки, гербы.
+          shoot ui_overview --ui-lab --view=overview
+          shoot ui_state --ui-lab --view=state
+          shoot ui_settlement --ui-lab --view=settlement
+          shoot ui_nature --ui-lab --view=nature
+          shoot ui_icons --ui-lab --view=icons
+          shoot ui_arms --ui-lab --view=arms
           ls -la shots
           if [ -n "$failed" ]; then
             echo "::error::Не сняты кадры:$failed"

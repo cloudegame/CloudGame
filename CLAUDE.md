@@ -61,6 +61,7 @@ godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess
 godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water]            # лаборатория природы художника
+godot --path . -- --ui-lab --screenshot=res://shots/ui_overview.png [--view=state]          # лаборатория интерфейса
 ```
 Игра открывается на карте мира; прототип деревни (вселение) запускается только с `--prototype`.
 Локально нужно окно (видеокарта). **В облаке скриншоты снимает GitHub**: workflow «Screenshots» (`.github/workflows/screenshots.yml`) на каждый pull request и push в `main` запускает игру с программной отрисовкой и кладёт PNG в ветку `screenshots`: папка `pr-<номер PR>/` или `main/`. Посмотреть (картинку можно открыть инструментом чтения файлов):
