@@ -69,6 +69,7 @@ func _initialize() -> void:
 		"test_scheduler_one_year",
 		"test_scheduler_unsubscribe_during_call",
 		"test_world_params_clamped",
+		"test_world_params_limits_give_land_and_sea",
 		"test_time_control_speeds",
 		"test_game_world_steps_days",
 		"test_settlement_sprites_and_anchors",
@@ -479,6 +480,20 @@ func test_world_params_clamped() -> void:
 		tiny.map.width == WorldParams.MIN_SIZE and tiny.map.height == WorldParams.MIN_SIZE,
 		"нулевой размер мира поднят до минимума"
 	)
+	_done()
+
+
+# #25: на границах пределов WorldParams мир собирается, в нём есть суша и море,
+# а размер не превышает такого, который генерируется за секунды.
+func test_world_params_limits_give_land_and_sea() -> void:
+	var p = WorldParams.from_dict({"width": 100000, "height": 100000, "sea_level": 5.0})
+	_check(p.width <= 2048 and p.height <= 2048, "наибольший размер мира не больше 2048: %d×%d" % [p.width, p.height])
+	_check(p.sea_level == WorldParams.MAX_SEA_LEVEL, "уровень моря обрезан до предела")
+	for sea in [WorldParams.MIN_SEA_LEVEL, WorldParams.MAX_SEA_LEVEL, -1.0, 1.0]:
+		var w = GameWorld.new({"seed": 1, "width": 128, "height": 64, "sea_level": sea})
+		var land: float = w.map.land_fraction()
+		_check(land > 0.05 and land < 0.8, "уровень моря %.1f: есть суша и море (суши %.2f)" % [sea, land])
+		_check(w.map.is_sea(0, 0), "уровень моря %.1f: край карты — море" % sea)
 	_done()
 
 
