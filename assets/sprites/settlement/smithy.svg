@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="132" viewBox="0 0 150 132">
+  <!-- Кузница: каменная полуоткрытая постройка с трубой, под навесом горн с огнём и наковальня.
+       Экранный размер 50x44. Основание — (75, 124). Горн (x 30..56, y 92..108) светится — на него можно наложить мерцающий glow. -->
+  <defs>
+    <linearGradient id="smRoof" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6a58"/><stop offset="1" stop-color="#4f4339"/></linearGradient>
+    <radialGradient id="fire" cx="0.5" cy="0.6" r="0.6"><stop offset="0" stop-color="#fff2b0"/><stop offset="0.4" stop-color="#ffb347"/><stop offset="1" stop-color="#c2401f"/></radialGradient>
+    <radialGradient id="fireGlow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ffb347" stop-opacity="0.55"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path d="M18 34 L142 40 L146 126 L26 128 Z" fill="#1d2840" opacity="0.28"/>
+  <!-- утоптанная площадка перед кузней -->
+  <ellipse cx="75" cy="118" rx="66" ry="12" fill="#6e6152" opacity="0.6"/>
+  <!-- задняя каменная стена -->
+  <path d="M12 62 L138 62 L138 112 L12 112 Z" fill="#5a5048" stroke="#2f2924" stroke-width="2"/>
+  <g fill="#7a6e62" stroke="#3b342e" stroke-width="1">
+    <rect x="15" y="65" width="16" height="9" rx="2"/><rect x="33" y="65" width="20" height="9" rx="2"/><rect x="55" y="65" width="14" height="9" rx="2"/><rect x="71" y="65" width="19" height="9" rx="2"/><rect x="92" y="65" width="15" height="9" rx="2"/><rect x="109" y="65" width="26" height="9" rx="2"/>
+    <rect x="15" y="76" width="22" height="9" rx="2"/><rect x="39" y="76" width="15" height="9" rx="2"/><rect x="56" y="76" width="21" height="9" rx="2"/><rect x="79" y="76" width="16" height="9" rx="2"/><rect x="97" y="76" width="20" height="9" rx="2"/><rect x="119" y="76" width="16" height="9" rx="2"/>
+  </g>
+  <rect x="14" y="86" width="122" height="26" fill="#2e2823"/>
+  <!-- горн -->
+  <path d="M26 112 L26 96 Q43 88 60 96 L60 112 Z" fill="#6e6259" stroke="#2f2924" stroke-width="1.6"/>
+  <ellipse cx="43" cy="100" rx="22" ry="12" fill="url(#fireGlow)"/>
+  <ellipse cx="43" cy="98" rx="12" ry="4.5" fill="url(#fire)" stroke="#5b2414" stroke-width="1"/>
+  <g fill="#ffe08a"><circle cx="40" cy="90" r="0.9"/><circle cx="47" cy="87" r="0.8"/><circle cx="44" cy="84" r="0.7"/></g>
+  <!-- мехи -->
+  <path d="M62 100 L76 94 L80 104 L64 108 Z" fill="#7b4a2e" stroke="#3f2a1b" stroke-width="1.3" stroke-linejoin="round"/>
+  <path d="M66 100 L77 97 M67 104 L78 101" stroke="#4e3423" stroke-width="0.9"/>
+  <!-- наковальня на чурбаке -->
+  <path d="M92 116 L92 106 L104 106 L104 116 Z" fill="#6b4a32" stroke="#3f2a1b" stroke-width="1.4"/>
+  <path d="M84 100 Q90 98 92 98 L108 98 Q114 98 118 96 Q114 102 108 103 L106 106 L90 106 L90 103 Q86 103 84 100 Z" fill="#4a4d55" stroke="#1f2126" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M90 99.5 L108 99.5" stroke="#9aa0a8" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M96 96 L110 90" stroke="#5e3d28" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="93" y="94" width="6" height="4" fill="#3a3c44"/>
+  <!-- бочка с водой для закалки -->
+  <ellipse cx="126" cy="104" rx="8" ry="3.4" fill="#2c4a58" stroke="#3f2a1b" stroke-width="1.3"/>
+  <path d="M118 104 L119 116 Q126 119 133 116 L134 104" fill="#7d5638" stroke="#3f2a1b" stroke-width="1.3"/>
+  <!-- столбы навеса -->
+  <g fill="#6b4a32" stroke="#3f2a1b" stroke-width="1.5"><rect x="10" y="50" width="6" height="68"/><rect x="134" y="50" width="6" height="68"/></g>
+  <!-- труба -->
+  <path d="M30 14 L48 14 L50 52 L28 52 Z" fill="#6e6259" stroke="#2f2924" stroke-width="1.8"/>
+  <g fill="#8a7d70" stroke="#3b342e" stroke-width="0.9"><rect x="31" y="18" width="8" height="6" rx="1"/><rect x="40" y="18" width="7" height="6" rx="1"/><rect x="30" y="26" width="10" height="6" rx="1"/><rect x="41" y="26" width="7" height="6" rx="1"/></g>
+  <path d="M28 10 L50 10 L50 15 L28 15 Z" fill="#4f4339" stroke="#2f2924" stroke-width="1.5"/>
+  <!-- дымок -->
+  <g fill="#c8c6c2" opacity="0.45"><circle cx="40" cy="4" r="5"/><circle cx="48" cy="1" r="4"/></g>
+  <!-- крыша: тёс, скат к зрителю -->
+  <path d="M4 30 Q75 24 146 30 L144 60 Q75 56 6 60 Z" fill="url(#smRoof)" stroke="#2f2924" stroke-width="2" stroke-linejoin="round"/>
+  <g stroke="#3b342e" stroke-width="1"><path d="M24 29 L24 58"/><path d="M44 28 L44 57"/><path d="M64 27 L64 56"/><path d="M84 27 L84 56"/><path d="M104 28 L104 57"/><path d="M124 29 L124 58"/></g>
+  <path d="M10 33 Q75 27 140 33" stroke="#a49482" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+  <path d="M6 59 Q75 55 144 59" stroke="#2f2924" stroke-width="3" fill="none"/>
+  <!-- труба поверх крыши (ближе к зрителю) -->
+  <path d="M30 26 L48 26 L48 40 Q39 42 30 40 Z" fill="#6e6259" stroke="#2f2924" stroke-width="1.6"/>
+  <!-- вывеска: подкова -->
+  <path d="M118 66 Q118 58 124 58 Q130 58 130 66" fill="none" stroke="#c9a646" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

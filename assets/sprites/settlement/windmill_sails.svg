@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="132" viewBox="0 0 132 132">
+  <!-- Крылья мельницы: четыре решётчатых крыла с полотном. Центр вращения — (66, 66), ставь его на ось (66, 44)
+       спрайта windmill.svg. Вращай медленно по часовой стрелке (около 0.6 рад/с). Экранный размер 44x44. -->
+  <defs>
+    <g id="blade">
+      <path d="M64.5 62 L64.5 4 L67.5 4 L67.5 62 Z" fill="#6b4a32" stroke="#3f2a1b" stroke-width="1.2"/>
+      <path d="M68 8 L84 10 L80 54 L68 56 Z" fill="#e9e0c9" stroke="#5e4029" stroke-width="1.3" stroke-linejoin="round" opacity="0.95"/>
+      <g stroke="#8a6a44" stroke-width="0.9"><path d="M68 18 L83 19.5"/><path d="M68 29 L82 30"/><path d="M68 40 L81 41"/><path d="M75 9 L74 55"/></g>
+    </g>
+  </defs>
+  <g opacity="0.25" transform="translate(5 6)" fill="#1d2840">
+    <path d="M62 66 L62 4 L70 4 L70 66 Z M66 62 L128 62 L128 70 L66 70 Z M70 66 L70 128 L62 128 L62 66 Z M66 70 L4 70 L4 62 L66 62 Z"/>
+  </g>
+  <use href="#blade"/>
+  <use href="#blade" transform="rotate(90 66 66)"/>
+  <use href="#blade" transform="rotate(180 66 66)"/>
+  <use href="#blade" transform="rotate(270 66 66)"/>
+  <circle cx="66" cy="66" r="6" fill="#5e3d28" stroke="#2c1b10" stroke-width="1.6"/>
+  <circle cx="64.5" cy="64.5" r="2" fill="#a47450"/>
+</svg>

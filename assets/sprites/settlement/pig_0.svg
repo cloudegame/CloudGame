@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36" viewBox="0 0 48 36">
+  <!-- Свинья, кадр 0: роет носом землю. Смотрит вправо. Экранный размер 16x12. Основание — (23, 32). -->
+  <ellipse cx="23" cy="31" rx="18" ry="3.6" fill="#1d2840" opacity="0.3"/>
+  <path d="M14 22 L14 31" stroke="#6e3a36" stroke-width="4.800000000000001" stroke-linecap="round"/>
+  <path d="M14 22 L14 31" stroke="#c4807a" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M30 22 L30 31" stroke="#6e3a36" stroke-width="4.800000000000001" stroke-linecap="round"/>
+  <path d="M30 22 L30 31" stroke="#c4807a" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M7 16 q-4 -2 -3 -5 q3 -1 2 3" stroke="#a85f5a" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <path d="M6 19 Q6 9 18 9 L30 9 Q40 9 40 19 Q40 28 30 28 L16 28 Q6 28 6 19 Z" fill="#eab0a4" stroke="#8a4a44" stroke-width="1.8"/>
+  <path d="M10 14 Q16 10 28 10.5" stroke="#fbd9cf" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <ellipse cx="18" cy="22" rx="5" ry="3" fill="#7a5a48" opacity="0.35"/>
+  <path d="M11 24 L11 32" stroke="#6e3a36" stroke-width="5.0" stroke-linecap="round"/>
+  <path d="M11 24 L11 32" stroke="#d8948a" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M27 24 L27 32" stroke="#6e3a36" stroke-width="5.0" stroke-linecap="round"/>
+  <path d="M27 24 L27 32" stroke="#d8948a" stroke-width="3.4" stroke-linecap="round"/>
+  <g transform="translate(42 22) rotate(25)">
+    <path d="M-6 -6 Q1 -7 3 -2 L3 2 Q1 6 -6 6 Z" fill="#eab0a4" stroke="#8a4a44" stroke-width="1.6"/>
+    <ellipse cx="3.5" cy="0" rx="2" ry="3" fill="#d98c82" stroke="#8a4a44" stroke-width="1"/>
+    <g fill="#6e3a36"><circle cx="3.8" cy="-1" r="0.6"/><circle cx="3.8" cy="1" r="0.6"/></g>
+    <circle cx="-1.5" cy="-2.5" r="0.9" fill="#2a1a18"/>
+    <path d="M-5 -5 L-3 -10 L-1 -5 Z" fill="#d98c82" stroke="#8a4a44" stroke-width="0.9" stroke-linejoin="round"/>
+  </g>
+  <g fill="#6b4c2a" opacity="0.7"><circle cx="46" cy="30" r="1"/><circle cx="43" cy="31" r="0.8"/></g>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="42" height="36" viewBox="0 0 42 36">
+  <!-- Пень с годовыми кольцами и воткнутым топором (колода лесоруба). Экранный размер 14x12. Основание — (20, 30). -->
+  <ellipse cx="24" cy="30" rx="16" ry="4.5" fill="#1d2840" opacity="0.3"/>
+  <path d="M6 15 L6 26 Q5 30 2 31 L9 30 Q20 34 31 30 L37 31 Q34 29 34 25 L34 15 Z" fill="#6b4a32" stroke="#3f2a1b" stroke-width="1.6" stroke-linejoin="round"/>
+  <g stroke="#4e3423" stroke-width="0.9"><path d="M11 18 L11 29"/><path d="M18 19 L18 31"/><path d="M26 19 L26 31"/></g>
+  <ellipse cx="20" cy="15" rx="14" ry="6" fill="#d1ae82" stroke="#3f2a1b" stroke-width="1.6"/>
+  <g fill="none" stroke="#a37c52" stroke-width="0.8"><ellipse cx="20" cy="15" rx="10" ry="4.2"/><ellipse cx="20" cy="15" rx="6" ry="2.5"/><ellipse cx="20" cy="15" rx="2.2" ry="1"/></g>
+  <!-- топор -->
+  <path d="M24 13 L36 3" stroke="#3f2a1b" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M24 13 L36 3" stroke="#9a6e4c" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M20 11 Q22 16 27 16 L26 12 Z" fill="#9aa0a8" stroke="#3a3c44" stroke-width="1.1" stroke-linejoin="round"/>
+</svg>

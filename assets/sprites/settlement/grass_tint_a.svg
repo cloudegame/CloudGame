@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="36" viewBox="0 0 40 36">
+  <!-- Пучок травы для раскраски по биому (кадр A, пышный). Нарисован в серых тонах: цвет задаётся modulate спрайта из палитры биома (docs/art-style.md, «Трава по биомам»). Экранный размер 13x12. Основание — (20, 32). -->
+  <ellipse cx="22" cy="31" rx="13" ry="3" fill="#1d2840" opacity="0.25"/>
+  <path d="M13.6 32 Q14.4 18.8 12.6 10.1 Q15.4 19.9 16.8 32 Z" fill="#b8b8b8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M13.3 32 Q14.0 19.1 12.0 10.4 Q15.0 20.1 16.5 32 Z" fill="#f8f8f8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M22.3 32 Q24.2 19.4 25.2 11.0 Q25.2 20.5 25.5 32 Z" fill="#f8f8f8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M9.6 32 Q9.5 20.1 5.4 12.1 Q10.5 21.1 12.8 32 Z" fill="#b8b8b8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M10.6 32 Q11.1 20.7 8.8 13.1 Q12.1 21.6 13.8 32 Z" fill="#f8f8f8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M18.8 32 Q20.8 20.8 21.7 13.4 Q21.8 21.8 22.0 32 Z" fill="#e6e6e6" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M17.9 32 Q20.1 21.0 21.5 13.7 Q21.1 21.9 21.1 32 Z" fill="#b8b8b8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M12.1 32 Q13.4 21.6 12.8 14.7 Q14.4 22.5 15.3 32 Z" fill="#cfcfcf" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M20.3 32 Q21.4 21.7 20.2 14.9 Q22.4 22.6 23.5 32 Z" fill="#b8b8b8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M13.7 32 Q14.3 22.4 12.1 15.9 Q15.3 23.2 16.9 32 Z" fill="#e6e6e6" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M24.5 32 Q27.2 22.9 29.9 16.8 Q28.2 23.6 27.7 32 Z" fill="#b8b8b8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M23.8 32 Q27.0 23.1 30.7 17.2 Q28.0 23.9 27.0 32 Z" fill="#cfcfcf" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M25.2 32 Q27.2 25.8 28.0 21.7 Q28.2 26.4 28.4 32 Z" fill="#e6e6e6" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M14.8 32 Q16.5 26.4 16.8 22.6 Q17.5 26.8 18.0 32 Z" fill="#b8b8b8" stroke="#808080" stroke-width="0.9" stroke-linejoin="round"/>
+  <g stroke="#ffffff" stroke-width="1" stroke-linecap="round" opacity="0.7"><path d="M16 26 Q15 20 14 15"/><path d="M22 27 Q23 21 25 16"/></g>
+</svg>

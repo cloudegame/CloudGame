@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="46" viewBox="0 0 80 46">
+  <!-- Плетень (горизонтальная секция): ивовые прутья вплетены между кольями. Экранный размер 26x15.
+       Точка привязки — основание левого кола (4, 40); правый кол в (76, 40): шаг секции 72 px SVG = 24 px экрана.
+       Соседние секции ставятся с шагом 24 px, колья совпадают. -->
+  <path d="M6 41 L80 41 L80 45 L10 45 Z" fill="#1d2840" opacity="0.26"/>
+  <path d="M16 14 L16 41" stroke="#4e3423" stroke-width="2" stroke-linecap="round"/>
+  <path d="M28 14 L28 41" stroke="#4e3423" stroke-width="2" stroke-linecap="round"/>
+  <path d="M40 14 L40 41" stroke="#4e3423" stroke-width="2" stroke-linecap="round"/>
+  <path d="M52 14 L52 41" stroke="#4e3423" stroke-width="2" stroke-linecap="round"/>
+  <path d="M64 14 L64 41" stroke="#4e3423" stroke-width="2" stroke-linecap="round"/>
+  <path d="M3 16 Q10 13.8 16 16 Q22 18.2 28 16 Q34 13.8 40 16 Q46 18.2 52 16 Q58 13.8 64 16 Q70 18.2 76 16" fill="none" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M3 16 Q10 13.8 16 16 Q22 18.2 28 16 Q34 13.8 40 16 Q46 18.2 52 16 Q58 13.8 64 16 Q70 18.2 76 16" fill="none" stroke="#8a6a44" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M3 16 Q10 13.8 16 16 Q22 18.2 28 16 Q34 13.8 40 16 Q46 18.2 52 16 Q58 13.8 64 16 Q70 18.2 76 16" fill="none" stroke="#c4a777" stroke-width="0.8" stroke-linecap="round" opacity="0.7" transform="translate(0,-0.8)"/>
+  <path d="M3 21 Q10 23.2 16 21 Q22 18.8 28 21 Q34 23.2 40 21 Q46 18.8 52 21 Q58 23.2 64 21 Q70 18.8 76 21" fill="none" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M3 21 Q10 23.2 16 21 Q22 18.8 28 21 Q34 23.2 40 21 Q46 18.8 52 21 Q58 23.2 64 21 Q70 18.8 76 21" fill="none" stroke="#9c7a50" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M3 21 Q10 23.2 16 21 Q22 18.8 28 21 Q34 23.2 40 21 Q46 18.8 52 21 Q58 23.2 64 21 Q70 18.8 76 21" fill="none" stroke="#c4a777" stroke-width="0.8" stroke-linecap="round" opacity="0.7" transform="translate(0,-0.8)"/>
+  <path d="M3 26 Q10 23.8 16 26 Q22 28.2 28 26 Q34 23.8 40 26 Q46 28.2 52 26 Q58 23.8 64 26 Q70 28.2 76 26" fill="none" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M3 26 Q10 23.8 16 26 Q22 28.2 28 26 Q34 23.8 40 26 Q46 28.2 52 26 Q58 23.8 64 26 Q70 28.2 76 26" fill="none" stroke="#7d5d3a" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M3 26 Q10 23.8 16 26 Q22 28.2 28 26 Q34 23.8 40 26 Q46 28.2 52 26 Q58 23.8 64 26 Q70 28.2 76 26" fill="none" stroke="#c4a777" stroke-width="0.8" stroke-linecap="round" opacity="0.7" transform="translate(0,-0.8)"/>
+  <path d="M3 31 Q10 33.2 16 31 Q22 28.8 28 31 Q34 33.2 40 31 Q46 28.8 52 31 Q58 33.2 64 31 Q70 28.8 76 31" fill="none" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M3 31 Q10 33.2 16 31 Q22 28.8 28 31 Q34 33.2 40 31 Q46 28.8 52 31 Q58 33.2 64 31 Q70 28.8 76 31" fill="none" stroke="#8a6a44" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M3 31 Q10 33.2 16 31 Q22 28.8 28 31 Q34 33.2 40 31 Q46 28.8 52 31 Q58 33.2 64 31 Q70 28.8 76 31" fill="none" stroke="#c4a777" stroke-width="0.8" stroke-linecap="round" opacity="0.7" transform="translate(0,-0.8)"/>
+  <path d="M3 36 Q10 33.8 16 36 Q22 38.2 28 36 Q34 33.8 40 36 Q46 38.2 52 36 Q58 33.8 64 36 Q70 38.2 76 36" fill="none" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M3 36 Q10 33.8 16 36 Q22 38.2 28 36 Q34 33.8 40 36 Q46 38.2 52 36 Q58 33.8 64 36 Q70 38.2 76 36" fill="none" stroke="#9c7a50" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M3 36 Q10 33.8 16 36 Q22 38.2 28 36 Q34 33.8 40 36 Q46 38.2 52 36 Q58 33.8 64 36 Q70 38.2 76 36" fill="none" stroke="#c4a777" stroke-width="0.8" stroke-linecap="round" opacity="0.7" transform="translate(0,-0.8)"/>
+  <path d="M1.5 41 L1.5 11 Q4 7 6.5 11 L6.5 41 Z" fill="#6b4a32" stroke="#3f2a1b" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M3 12 L3 38" stroke="#a47a55" stroke-width="0.9"/>
+  <path d="M73.5 41 L73.5 11 Q76 7 78.5 11 L78.5 41 Z" fill="#6b4a32" stroke="#3f2a1b" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M75 12 L75 38" stroke="#a47a55" stroke-width="0.9"/>
+</svg>

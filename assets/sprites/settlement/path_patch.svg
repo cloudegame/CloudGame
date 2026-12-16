@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90" viewBox="0 0 120 90">
+  <!-- Утоптанный пятачок земли с мягким краем: развилки, дворы, место у колодца. Можно растягивать и поворачивать. Экранный размер 40x30. Точка привязки — центр (60, 45). -->
+  <defs><radialGradient id="pp" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#9c8156" stop-opacity="1"/><stop offset="0.7" stop-color="#93784e" stop-opacity="0.9"/><stop offset="1" stop-color="#8a7048" stop-opacity="0"/></radialGradient></defs>
+  <ellipse cx="60" cy="45" rx="58" ry="43" fill="url(#pp)"/>
+  <ellipse cx="33.2" cy="56.4" rx="1.6" ry="0.9" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="99.2" cy="43.5" rx="2.0" ry="0.7" fill="#7d7468" opacity="0.8"/>
+  <ellipse cx="38.9" cy="15.2" rx="1.2" ry="1.0" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="31.6" cy="60.1" rx="1.9" ry="1.1" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="99.8" cy="59.3" rx="1.9" ry="1.0" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="96.5" cy="47.4" rx="1.6" ry="1.1" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="21.9" cy="59.5" rx="0.9" ry="1.2" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="56.3" cy="48.1" rx="1.2" ry="0.9" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="73.2" cy="43.2" rx="1.8" ry="0.7" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="36.7" cy="73.1" rx="1.9" ry="1.1" fill="#7d7468" opacity="0.8"/>
+  <ellipse cx="99.1" cy="19.3" rx="1.5" ry="1.0" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="36.1" cy="70.4" rx="1.9" ry="0.9" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="96.4" cy="45.1" rx="1.2" ry="0.9" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="22.1" cy="20.6" rx="1.7" ry="1.3" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="20.2" cy="19.2" rx="1.5" ry="1.0" fill="#7d7468" opacity="0.8"/>
+  <ellipse cx="68.7" cy="48.4" rx="1.5" ry="0.7" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="70.1" cy="65.0" rx="1.2" ry="1.1" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="39.7" cy="25.1" rx="1.9" ry="0.7" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="50.0" cy="56.0" rx="1.6" ry="1.2" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="52.6" cy="74.3" rx="2.0" ry="1.0" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="59.3" cy="37.5" rx="1.1" ry="1.2" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="64.9" cy="41.4" rx="1.3" ry="1.1" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="87.0" cy="18.1" rx="1.1" ry="0.8" fill="#b49a6c" opacity="0.8"/>
+  <ellipse cx="39.9" cy="38.7" rx="1.8" ry="1.1" fill="#6e5636" opacity="0.8"/>
+  <ellipse cx="98.7" cy="59.8" rx="1.4" ry="0.8" fill="#7d7468" opacity="0.8"/>
+  <ellipse cx="62.1" cy="58.7" rx="0.8" ry="0.7" fill="#b49a6c" opacity="0.8"/>
+</svg>

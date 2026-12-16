@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="66" height="48" viewBox="0 0 66 48">
+  <!-- Козлы для распила с бревном и двуручной пилой. Экранный размер 22x16. Основание — (33, 42). -->
+  <ellipse cx="37" cy="42" rx="27" ry="5" fill="#1d2840" opacity="0.28"/>
+  <!-- козлы: крестовины -->
+  <g stroke="#3f2a1b" stroke-width="3.6" stroke-linecap="round"><path d="M10 42 L20 16"/><path d="M20 42 L10 16"/><path d="M46 42 L56 16"/><path d="M56 42 L46 16"/></g>
+  <g stroke="#8a5a3b" stroke-width="2" stroke-linecap="round"><path d="M10 42 L20 16"/><path d="M20 42 L10 16"/><path d="M46 42 L56 16"/><path d="M56 42 L46 16"/></g>
+  <!-- бревно -->
+  <path d="M4 18 L58 18 L58 30 L4 30 Z" fill="#7d5638" stroke="#3f2a1b" stroke-width="1.6"/>
+  <path d="M6 20.5 L56 20.5" stroke="#a47a55" stroke-width="1.1"/>
+  <path d="M10 26 Q20 25 30 26.5 M36 25 L50 25.5" stroke="#5e4029" stroke-width="0.9" fill="none"/>
+  <ellipse cx="58" cy="24" rx="4" ry="6" fill="#d1ae82" stroke="#3f2a1b" stroke-width="1.4"/>
+  <ellipse cx="58" cy="24" rx="2" ry="3" fill="none" stroke="#a37c52" stroke-width="0.8"/>
+  <!-- пропил и опилки -->
+  <path d="M34 18 L34 24" stroke="#2c1b10" stroke-width="1.4"/>
+  <g fill="#e3c49c"><circle cx="30" cy="38" r="1"/><circle cx="34" cy="40" r="1.2"/><circle cx="37" cy="37.5" r="0.9"/><circle cx="32" cy="42" r="0.9"/><circle cx="39" cy="41" r="1"/><circle cx="28" cy="41" r="0.8"/></g>
+  <!-- пила -->
+  <path d="M22 12 L46 12 L46 17 L22 17 Z" fill="#b8bcc4" stroke="#3a3c44" stroke-width="1.1"/>
+  <path d="M22 17 l2 1.6 l2 -1.6 l2 1.6 l2 -1.6 l2 1.6 l2 -1.6 l2 1.6 l2 -1.6 l2 1.6 l2 -1.6 l2 1.6 l2 -1.6" fill="none" stroke="#3a3c44" stroke-width="0.8"/>
+  <g stroke="#3f2a1b" stroke-width="3" stroke-linecap="round"><path d="M18 9 L18 19"/><path d="M50 9 L50 19"/></g>
+  <g stroke="#b58a62" stroke-width="1.6" stroke-linecap="round"><path d="M18 9 L18 19"/><path d="M50 9 L50 19"/></g>
+  <path d="M18 14.5 L22 14.5 M46 14.5 L50 14.5" stroke="#3a3c44" stroke-width="1.2"/>
+</svg>
