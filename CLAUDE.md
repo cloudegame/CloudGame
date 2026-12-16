@@ -44,17 +44,21 @@ godot --path .                                 # запустить игру
 ## Режим скриншотов
 Игра умеет сама прокрутить мир, сохранить кадр и закрыться:
 ```
-godot --path . -- --screenshot=res://shots/day.png --ticks=60 --seed=1        # день 1, ~16:00
-godot --path . -- --screenshot=res://shots/night.png --ticks=120 --seed=1     # ночь
-godot --path . -- --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess
+godot --path . -- --screenshot=res://shots/world.png --seed=1 --days=40                    # карта мира целиком
+godot --path . -- --screenshot=res://shots/world_close.png --seed=1 --zoom=2 [--center=X,Y] # приближение
+godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
+godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
+godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess
+godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water]            # лаборатория природы художника
 ```
+Игра открывается на карте мира; прототип деревни (вселение) запускается только с `--prototype`.
 Локально нужно окно (видеокарта). **В облаке скриншоты снимает GitHub**: workflow «Screenshots» (`.github/workflows/screenshots.yml`) на каждый pull request и push в `main` запускает игру с программной отрисовкой и кладёт PNG в ветку `screenshots`: папка `pr-<номер PR>/` или `main/`. Посмотреть (картинку можно открыть инструментом чтения файлов):
 ```
 git fetch --depth 1 origin screenshots
 git show FETCH_HEAD:pr-6/day.png > /tmp/day.png       # подставь номер своего PR
 git show FETCH_HEAD:pr-6/commit.txt                     # для какого коммита сняты кадры
 ```
-Новые кадры (другие масштабы, ракурсы, режимы) добавляются строками `shoot ...` в workflow и аргументами в `scripts/view/main.gd`.
+Новые кадры (другие масштабы, ракурсы, режимы) добавляются строками `shoot ...` в workflow и аргументами в `scripts/view/world_view.gd` (карта мира) или `scripts/view/prototype_view.gd` (прототип).
 
 ## Агенты
 В `.claude/agents/` три постоянных субагента. Поручай им задачи по их направлению, а сам координируй работу и общайся с владельцем:
