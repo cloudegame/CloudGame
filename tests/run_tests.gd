@@ -8,6 +8,7 @@ const Villager = preload("res://scripts/sim/villager.gd")
 const SimClock = preload("res://scripts/sim/sim_clock.gd")
 const Market = preload("res://scripts/sim/market.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
+const Showcase = preload("res://scripts/view/settlement_showcase.gd")
 const GameWorld = preload("res://scripts/sim/game_world.gd")
 const WorldParams = preload("res://scripts/sim/world_params.gd")
 const WorldMap = preload("res://scripts/sim/world_map.gd")
@@ -46,6 +47,7 @@ func _initialize() -> void:
 		"test_world_params_clamped",
 		"test_time_control_speeds",
 		"test_game_world_steps_days",
+		"test_settlement_sprites_and_anchors",
 	]
 	for t in tests:
 		_current = t
@@ -368,3 +370,29 @@ func test_game_world_steps_days() -> void:
 	w.step_days(Calendar.DAYS_PER_YEAR * 2)
 	_check(w.calendar.year() == 3 and w.calendar.month() == 1 and w.calendar.day() == 1, "через два года — 1 января 3 года")
 	_check(months[0] == 24, "за два года 24 ежемесячных шага, было %d" % months[0])
+
+
+## Набор деталей поселения: каждый спрайт из списка витрины существует, а его точка привязки
+## лежит внутри картинки (по этим числам генератор поселений будет ставить спрайты).
+func test_settlement_sprites_and_anchors() -> void:
+	for kind in Showcase.ANCHORS:
+		var paths: Array = []
+		if Showcase.OTHER_PATHS.has(kind):
+			paths.append(Showcase.OTHER_PATHS[kind])
+		elif kind in Showcase.ANIMALS:
+			paths.append(Showcase.DIR + kind + "_0.svg")
+			paths.append(Showcase.DIR + kind + "_1.svg")
+		else:
+			paths.append(Showcase.DIR + kind + ".svg")
+		for path in paths:
+			var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
+			_check(tex != null, "спрайт %s загружается" % path)
+			if tex == null:
+				continue
+			var a: Vector2 = Showcase.ANCHORS[kind]
+			_check(Rect2(Vector2.ZERO, tex.get_size()).grow(0.5).has_point(a), "точка привязки %s внутри картинки %s" % [a, path])
+	_check(ResourceLoader.exists(Showcase.DIR + "windmill_sails.svg"), "есть крылья мельницы")
+	for pal in Showcase.BIOME_PALETTES:
+		_check(pal.grass.size() >= 2, "у биома %s есть цвета травы" % pal.name)
+		for f in pal.flowers:
+			_check(Showcase.ANCHORS.has("flowers_" + f), "цветок %s биома %s есть в наборе" % [f, pal.name])

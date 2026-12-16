@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="66" height="150" viewBox="0 0 66 150">
+  <!-- Рыболовные мостки: настил из досок на сваях уходит вверх, в воду; на конце — удочка, ведро и сеть.
+       Экранный размер 22x50. Основание (берег) — (33, 144): ставь на кромку берега, мостки тянутся вверх по экрану.
+       Если вода снизу — отрази спрайт по вертикали. -->
+  <!-- тень на воде -->
+  <path d="M18 8 L54 10 L54 140 L18 138 Z" fill="#0f1a2c" opacity="0.25"/>
+  <!-- сваи (видны под настилом) -->
+  <g fill="#4e3423" stroke="#2c1b10" stroke-width="1.2"><rect x="11" y="10" width="5" height="10"/><rect x="47" y="10" width="5" height="10"/><rect x="11" y="56" width="5" height="10"/><rect x="47" y="56" width="5" height="10"/><rect x="11" y="102" width="5" height="10"/><rect x="47" y="102" width="5" height="10"/></g>
+  <!-- круги на воде вокруг свай -->
+  <g fill="none" stroke="#cfe3e6" stroke-width="0.9" opacity="0.6"><ellipse cx="13.5" cy="21" rx="6" ry="2"/><ellipse cx="49.5" cy="21" rx="6" ry="2"/><ellipse cx="13.5" cy="67" rx="6" ry="2"/><ellipse cx="49.5" cy="113" rx="6" ry="2"/></g>
+  <!-- настил -->
+  <path d="M12 4 L52 4 L52 142 L12 142 Z" fill="#9a6e4c" stroke="#3f2a1b" stroke-width="2"/>
+  <g stroke="#5e4029" stroke-width="1.2">
+    <path d="M13 13 L51 13"/><path d="M13 22 L51 22"/><path d="M13 31 L51 31"/><path d="M13 40 L51 40"/><path d="M13 49 L51 49"/><path d="M13 58 L51 58"/><path d="M13 67 L51 67"/><path d="M13 76 L51 76"/><path d="M13 85 L51 85"/><path d="M13 94 L51 94"/><path d="M13 103 L51 103"/><path d="M13 112 L51 112"/><path d="M13 121 L51 121"/><path d="M13 130 L51 130"/>
+  </g>
+  <g stroke="#c49a70" stroke-width="0.9" opacity="0.8"><path d="M14 6 L40 6"/><path d="M14 33 L36 33"/><path d="M18 60 L44 60"/><path d="M14 96 L34 96"/><path d="M20 123 L48 123"/></g>
+  <g fill="#3f2a1b"><circle cx="16" cy="17" r="0.8"/><circle cx="48" cy="17" r="0.8"/><circle cx="16" cy="62" r="0.8"/><circle cx="48" cy="62" r="0.8"/><circle cx="16" cy="107" r="0.8"/><circle cx="48" cy="107" r="0.8"/></g>
+  <!-- продольные балки по краям -->
+  <g stroke="#5e3d28" stroke-width="2.6"><path d="M12 4 L12 142"/><path d="M52 4 L52 142"/></g>
+  <!-- ведро -->
+  <path d="M36 22 L38 34 Q43 36 48 34 L50 22 Z" fill="#8a6a44" stroke="#3f2a1b" stroke-width="1.2"/>
+  <ellipse cx="43" cy="22" rx="7" ry="2.6" fill="#2c4a58" stroke="#3f2a1b" stroke-width="1.2"/>
+  <path d="M39 27 L47 27" stroke="#3a3a3f" stroke-width="1.2"/>
+  <path d="M41 21 Q44 19 46 21" stroke="#c4d4d8" stroke-width="0.9" fill="none"/>
+  <!-- удочка: лежит на настиле, конец над водой, леска с поплавком -->
+  <path d="M22 50 L28 2" stroke="#3f2a1b" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M22 50 L28 2" stroke="#b58a62" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M28 2 Q34 1 40 0" stroke="#e9e0c9" stroke-width="0.6" fill="none" opacity="0.8"/>
+  <!-- сложенная сеть -->
+  <path d="M18 80 Q16 70 24 68 Q32 66 34 74 Q36 84 28 86 Q20 87 18 80 Z" fill="#b9ab88" stroke="#6b5d40" stroke-width="1.1"/>
+  <g stroke="#6b5d40" stroke-width="0.6" fill="none"><path d="M20 72 L32 84"/><path d="M24 69 L34 78"/><path d="M19 78 L27 86"/><path d="M32 70 L20 84"/><path d="M28 68 L18 76"/></g>
+  <circle cx="30" cy="70" r="1.8" fill="#c2401f" stroke="#5b2414" stroke-width="0.6"/>
+</svg>

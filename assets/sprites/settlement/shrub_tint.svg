@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="54" viewBox="0 0 72 54">
+  <!-- Куст для раскраски по биому: серые тона, цвет листвы — modulate (палитра «Кусты» в docs/art-style.md). Экранный размер 24x18. Основание — (36, 47). -->
+  <ellipse cx="40" cy="47" rx="26" ry="6" fill="#1d2840" opacity="0.3"/>
+  <defs><radialGradient id="sg" cx="0.32" cy="0.3" r="0.8"><stop offset="0" stop-color="#f4f4f4"/><stop offset="0.55" stop-color="#c4c4c4"/><stop offset="1" stop-color="#848484"/></radialGradient></defs>
+  <path d="M8 40 Q2 30 10 24 Q11 12 22 13 Q28 5 38 9 Q50 5 54 15 Q66 17 62 29 Q68 39 58 43 Q48 49 34 47 Q20 49 8 40 Z" fill="url(#sg)" stroke="#4a4a4a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M18 30 Q24 26 30 30 M38 20 Q44 16 50 20 M36 37 Q44 33 52 37 M14 36 Q18 34 22 36" fill="none" stroke="#7a7a7a" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M10 25 Q14 17 22 16 M28 10 Q34 7 40 9" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+</svg>

@@ -4,16 +4,20 @@ extends Node
 ##   godot --path . -- --prototype
 ## Лаборатория природы художника (scenes/art_lab.tscn):
 ##   godot --path . -- --art-lab
+## Витрина деталей поселения (scenes/settlement_showcase.tscn):
+##   godot --path . -- --showcase
 ##
 ## Режим скриншотов (см. CLAUDE.md), аргументы после «--»:
 ##   карта мира:  --screenshot=res://shots/world.png --seed=1 [--days=40] [--zoom=4] [--center=X,Y]
 ##                (--center — клетка карты; без него при --zoom камера встаёт на берег возле центра)
 ##   прототип:    --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1 [--possess]
 ##   лаборатория: --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y]
+##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
 
 const WorldView = preload("res://scripts/view/world_view.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
+const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
 
 
 func _ready() -> void:
@@ -21,6 +25,10 @@ func _ready() -> void:
 	# Лаборатория природы художника: отдельная сцена, переходим в неё целиком.
 	if "--art-lab" in args:
 		get_tree().change_scene_to_file.call_deferred(ART_LAB_SCENE)
+		return
+	# Витрина деталей поселения художника: тоже отдельная сцена.
+	if "--showcase" in args:
+		get_tree().change_scene_to_file.call_deferred(SHOWCASE_SCENE)
 		return
 	if "--prototype" in args:
 		add_child(load(PROTOTYPE_SCENE).instantiate())

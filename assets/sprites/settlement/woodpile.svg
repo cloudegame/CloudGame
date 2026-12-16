@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="54" viewBox="0 0 84 54">
+  <!-- Поленница: колотые дрова уложены торцами наружу, сверху навес из досок. Экранный размер 28x18. Основание — (42, 48). -->
+  <ellipse cx="46" cy="47" rx="38" ry="6" fill="#1d2840" opacity="0.28"/>
+  <!-- навес -->
+  <path d="M4 10 Q42 4 80 10 L80 16 Q42 11 4 16 Z" fill="#8a5a3b" stroke="#3f2a1b" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M8 10.5 Q42 6 76 10.5" fill="none" stroke="#b58a62" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M30 8 L30 13 M54 8 L54 13" stroke="#4e3423" stroke-width="1"/>
+  <!-- задняя стенка тени под навесом -->
+  <rect x="7" y="15" width="70" height="30" fill="#3a2819"/>
+  <!-- торцы поленьев: ряды -->
+  <g stroke="#5e3d28" stroke-width="1.1">
+    <g fill="#c9a07a">
+      <circle cx="12" cy="21" r="4.3"/><circle cx="21" cy="20" r="4.6"/><circle cx="30.5" cy="21" r="4.3"/><circle cx="40" cy="20.5" r="4.7"/><circle cx="49.5" cy="21" r="4.2"/><circle cx="58.5" cy="20" r="4.5"/><circle cx="68" cy="21" r="4.4"/><circle cx="74" cy="21.5" r="3.4"/>
+      <circle cx="10" cy="30" r="4.2"/><circle cx="18.5" cy="29.5" r="4.6"/><circle cx="27.5" cy="30" r="4.4"/><circle cx="36.5" cy="29.5" r="4.6"/><circle cx="46" cy="30" r="4.4"/><circle cx="55" cy="29.5" r="4.6"/><circle cx="64" cy="30" r="4.3"/><circle cx="72.5" cy="30" r="4.3"/>
+    </g>
+    <g fill="#b88d66">
+      <circle cx="12" cy="39" r="4.5"/><circle cx="21.5" cy="39.5" r="4.5"/><circle cx="31" cy="39" r="4.6"/><circle cx="40.5" cy="39.5" r="4.4"/><circle cx="50" cy="39" r="4.6"/><circle cx="59.5" cy="39.5" r="4.4"/><circle cx="68.5" cy="39" r="4.5"/>
+    </g>
+  </g>
+  <g fill="none" stroke="#8a5a3b" stroke-width="0.8" opacity="0.8">
+    <circle cx="21" cy="20" r="2"/><circle cx="40" cy="20.5" r="2"/><circle cx="58.5" cy="20" r="2"/><circle cx="18.5" cy="29.5" r="2"/><circle cx="46" cy="30" r="1.8"/><circle cx="64" cy="30" r="1.8"/><circle cx="31" cy="39" r="2"/><circle cx="50" cy="39" r="2"/>
+  </g>
+  <g stroke="#e3c49c" stroke-width="1" stroke-linecap="round" opacity="0.8">
+    <path d="M9 18.5 L11 17.5"/><path d="M37 18 L39 17"/><path d="M15.5 27 L17.5 26"/><path d="M52 27 L54 26"/><path d="M28 36.5 L30 35.5"/><path d="M47 36.5 L49 35.5"/>
+  </g>
+  <!-- стойки навеса -->
+  <g fill="#6b4a32" stroke="#3f2a1b" stroke-width="1.4"><rect x="4" y="13" width="4" height="33"/><rect x="76" y="13" width="4" height="33"/></g>
+</svg>

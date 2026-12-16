@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="42" height="42" viewBox="0 0 42 42">
+  <!-- Цветы: маки. Стебли и листья своим цветом (не раскрашиваются по биому). Экранный размер 14x14. Основание — (21, 36). -->
+  <ellipse cx="22" cy="36" rx="14" ry="3" fill="#1d2840" opacity="0.25"/>
+  <path d="M13.9 36 Q15.0 28.9 13.8 24.1 Q16.0 29.5 17.1 36 Z" fill="#5b7f3a" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M23.4 36 Q24.9 30.8 24.9 27.3 Q25.9 31.2 26.6 36 Z" fill="#6e9446" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M28.5 36 Q30.8 30.8 32.3 27.3 Q31.8 31.2 31.7 36 Z" fill="#6e9446" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M20.3 36 Q22.2 31.3 22.9 28.2 Q23.2 31.7 23.5 36 Z" fill="#4a6b2f" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M10.0 36 Q10.2 31.4 6.9 28.3 Q11.2 31.7 13.2 36 Z" fill="#6e9446" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M9.9 36 Q10.4 31.4 7.7 28.4 Q11.4 31.8 13.1 36 Z" fill="#5b7f3a" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M27.2 36 Q29.9 32.0 32.3 29.3 Q30.9 32.3 30.4 36 Z" fill="#4a6b2f" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M22.2 36 Q23.8 32.3 23.8 29.8 Q24.8 32.6 25.4 36 Z" fill="#6e9446" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M25.6 36 Q28.7 32.4 32.1 29.9 Q29.7 32.7 28.8 36 Z" fill="#4a6b2f" stroke="#2f4a22" stroke-width="0.9" stroke-linejoin="round"/>
+  <path d="M13.1 36 Q12.0 23.5 12.0 10.9" stroke="#3d6334" stroke-width="1.1" fill="none"/>
+  <path d="M12.0 25.5 q-3 -1 -4 -3" stroke="#4a6b2f" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M26.0 36 Q24.1 23.7 24.1 11.4" stroke="#3d6334" stroke-width="1.1" fill="none"/>
+  <path d="M24.1 25.7 q-3 -1 -4 -3" stroke="#4a6b2f" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M12.1 36 Q10.7 25.0 10.7 14.1" stroke="#3d6334" stroke-width="1.1" fill="none"/>
+  <path d="M10.7 27.0 q-3 -1 -4 -3" stroke="#4a6b2f" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M12.4 36 Q10.9 27.2 10.9 18.5" stroke="#3d6334" stroke-width="1.1" fill="none"/>
+  <path d="M10.9 29.2 q-3 -1 -4 -3" stroke="#4a6b2f" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M17.2 36 Q17.7 27.8 17.7 19.7" stroke="#3d6334" stroke-width="1.1" fill="none"/>
+  <path d="M17.7 29.8 q-3 -1 -4 -3" stroke="#4a6b2f" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <circle cx="10.7" cy="10.9" r="2.7" fill="#c8321e" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="13.3" cy="10.9" r="2.7" fill="#d8402a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="12.0" cy="9.8" r="2.3" fill="#e85a3a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="11.995827908477025" cy="10.93245553566208" r="0.9" fill="#241a1a"/>
+  <circle cx="22.8" cy="11.4" r="2.7" fill="#c8321e" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="25.4" cy="11.4" r="2.7" fill="#d8402a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="24.1" cy="10.2" r="2.3" fill="#e85a3a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="24.087355187866642" cy="11.374579024758319" r="0.9" fill="#241a1a"/>
+  <circle cx="9.3" cy="14.1" r="2.7" fill="#c8321e" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="12.0" cy="14.1" r="2.7" fill="#d8402a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="10.7" cy="12.9" r="2.3" fill="#e85a3a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="10.669323571769782" cy="14.064840177187477" r="0.9" fill="#241a1a"/>
+  <circle cx="9.6" cy="18.5" r="2.7" fill="#c8321e" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="12.2" cy="18.5" r="2.7" fill="#d8402a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="10.9" cy="17.3" r="2.3" fill="#e85a3a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="10.891204753882995" cy="18.481860623114883" r="0.9" fill="#241a1a"/>
+  <circle cx="16.3" cy="19.7" r="2.7" fill="#c8321e" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="19.0" cy="19.7" r="2.7" fill="#d8402a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="17.7" cy="18.6" r="2.3" fill="#e85a3a" stroke="#6e1a10" stroke-width="0.6"/>
+  <circle cx="17.679240628007435" cy="19.69253691692008" r="0.9" fill="#241a1a"/>
+</svg>

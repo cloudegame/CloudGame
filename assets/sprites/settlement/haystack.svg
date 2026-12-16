@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
+  <!-- Стог сена вокруг шеста, прижат жердями. Экранный размер 24x24. Основание — (36, 64). -->
+  <defs><radialGradient id="hay" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#ecd384"/><stop offset="0.55" stop-color="#c9a646"/><stop offset="1" stop-color="#8f7228"/></radialGradient></defs>
+  <ellipse cx="42" cy="63" rx="30" ry="7" fill="#1d2840" opacity="0.3"/>
+  <path d="M36 3 L36 14" stroke="#4e3423" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M8 60 Q4 44 12 32 Q20 14 36 11 Q52 14 60 32 Q68 44 64 60 Q50 67 36 66 Q22 67 8 60 Z" fill="url(#hay)" stroke="#7a5f22" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="none" stroke="#a3832f" stroke-width="1.1" stroke-linecap="round" opacity="0.9">
+    <path d="M14 40 Q18 34 22 36"/><path d="M28 24 Q32 20 36 22"/><path d="M42 30 Q47 28 50 32"/><path d="M20 52 Q25 48 30 50"/><path d="M44 50 Q50 46 55 50"/><path d="M34 40 Q38 37 42 39"/><path d="M52 40 Q56 38 59 42"/>
+  </g>
+  <g fill="none" stroke="#f6e7b0" stroke-width="1.1" stroke-linecap="round" opacity="0.85">
+    <path d="M16 34 Q20 28 26 26"/><path d="M26 20 Q31 15 37 15"/><path d="M14 46 Q15 42 18 40"/>
+  </g>
+  <!-- прижимные жерди -->
+  <g stroke="#5e3d28" stroke-width="2.2" stroke-linecap="round"><path d="M33 12 Q22 30 16 58"/><path d="M39 12 Q50 30 56 58"/></g>
+  <!-- выбившиеся травинки у основания -->
+  <g stroke="#c9a646" stroke-width="1.1" stroke-linecap="round"><path d="M10 60 L6 64"/><path d="M20 64 L18 68"/><path d="M52 64 L55 68"/><path d="M62 60 L66 63"/><path d="M36 66 L37 70"/></g>
+</svg>
