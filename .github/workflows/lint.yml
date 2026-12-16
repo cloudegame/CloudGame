@@ -1,0 +1,28 @@
+# Проверка стиля GDScript: линтер (gdlint) и форматирование (gdformat --check).
+# Локально: pip install "gdtoolkit==4.*", затем те же команды (раздел «Стиль кода» в CLAUDE.md).
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  gdscript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install gdtoolkit
+        run: pip install "gdtoolkit==4.*"
+      - name: gdlint
+        run: gdlint scripts tests
+      - name: gdformat --check
+        run: |
+          if ! gdformat --check --line-length=120 scripts tests; then
+            echo "::error::Код не отформатирован. Выполни локально: gdformat --line-length=120 scripts tests"
+            exit 1
+          fi

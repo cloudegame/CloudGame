@@ -41,6 +41,16 @@ godot --headless -s res://tests/run_tests.gd   # тесты, код выхода
 godot --path .                                 # запустить игру
 ```
 
+## Стиль кода
+Код GDScript проверяют линтер `gdlint` и форматировщик `gdformat` (пакет `gdtoolkit` 4.x). В CI это workflow «Lint» на каждый push в `main` и pull request: если он красный, код не прошёл проверку стиля.
+```
+pip install "gdtoolkit==4.*"                    # один раз
+gdformat --line-length=120 scripts tests        # отформатировать код
+gdformat --check --line-length=120 scripts tests  # только проверить (как в CI)
+gdlint scripts tests                            # линтер, правила в gdlintrc
+```
+Перед коммитом выполни `gdformat` и `gdlint`. Правило, которое мешает, ослабляй в `gdlintrc` с комментарием, почему.
+
 ## Режим скриншотов
 Игра умеет сама прокрутить мир, сохранить кадр и закрыться:
 ```

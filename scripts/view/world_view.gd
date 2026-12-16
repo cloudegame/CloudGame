@@ -7,40 +7,40 @@ const GameWorld = preload("res://scripts/sim/game_world.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 
-const CELL_PX := 8.0                 # размер клетки карты в пикселях мира
-const FIT_MARGIN := 0.96             # карта целиком занимает 96% экрана
-const ZOOM_OUT_LIMIT := 0.8          # насколько можно отдалиться сильнее, чем «карта целиком»
-const ZOOM_IN_MAX := 6.0             # максимальное приближение (клетка = 48 пикселей экрана)
-const CHUNK_GRID_ZOOM := 0.9         # с этого приближения видна сетка участков
+const CELL_PX := 8.0  # размер клетки карты в пикселях мира
+const FIT_MARGIN := 0.96  # карта целиком занимает 96% экрана
+const ZOOM_OUT_LIMIT := 0.8  # насколько можно отдалиться сильнее, чем «карта целиком»
+const ZOOM_IN_MAX := 6.0  # максимальное приближение (клетка = 48 пикселей экрана)
+const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
-const HILLSHADE := 2.2               # сила светотени рельефа
+const HILLSHADE := 2.2  # сила светотени рельефа
 const HILLSHADE_MIN := 0.72
 const HILLSHADE_MAX := 1.22
 
 # Цвета моря по глубине: [верхняя граница высоты относительно уровня моря, цвет].
 const SEA_COLORS := [
-	[-0.45, Color("16365c")],   # глубокое море
-	[-0.1, Color("1f4f7f")],    # море
-	[0.0, Color("3a78a6")],     # шельф, мелководье у берега
+	[-0.45, Color("16365c")],  # глубокое море
+	[-0.1, Color("1f4f7f")],  # море
+	[0.0, Color("3a78a6")],  # шельф, мелководье у берега
 ]
 const COLOR_LAKE := Color("4f8fb8")
 const COLOR_RIVER := Color("3f80b4")
-const RIVER_MIN_PX := 1.5            # самая тонкая река — не тоньше стольких пикселей мира
+const RIVER_MIN_PX := 1.5  # самая тонкая река — не тоньше стольких пикселей мира
 
 # Цвета биомов на карте (номер биома в WorldMap → цвет). Гамма — из docs/art-style.md.
 const BIOME_COLORS := [
-	Color("3a78a6"),   # вода
-	Color("a3a07c"),   # тундра
-	Color("35573a"),   # тайга
-	Color("4c7a3a"),   # смешанный лес
-	Color("62903f"),   # широколиственный лес
-	Color("c4ad66"),   # степь
-	Color("dcc78f"),   # пустыня
-	Color("5f7048"),   # болото
-	Color("8a7d70"),   # горы
-	Color("eef0f2"),   # снега
-	Color("d8c78e"),   # побережье
+	Color("3a78a6"),  # вода
+	Color("a3a07c"),  # тундра
+	Color("35573a"),  # тайга
+	Color("4c7a3a"),  # смешанный лес
+	Color("62903f"),  # широколиственный лес
+	Color("c4ad66"),  # степь
+	Color("dcc78f"),  # пустыня
+	Color("5f7048"),  # болото
+	Color("8a7d70"),  # горы
+	Color("eef0f2"),  # снега
+	Color("d8c78e"),  # побережье
 ]
 
 var world
@@ -48,7 +48,7 @@ var time := TimeControl.new()
 var camera: CameraController
 var map_texture: ImageTexture
 var hud: Label
-var river_lines: Array = []   # [ширина в пикселях мира, PackedVector2Array отрезков]
+var river_lines: Array = []  # [ширина в пикселях мира, PackedVector2Array отрезков]
 
 
 func _ready() -> void:
@@ -79,7 +79,12 @@ func _ready() -> void:
 		seed_value = randi() % 1000000
 	var started := Time.get_ticks_msec()
 	world = GameWorld.new({"seed": seed_value, "continents": continents})
-	print("Мир seed=%d (%dx%d) создан за %d мс" % [seed_value, world.map.width, world.map.height, Time.get_ticks_msec() - started])
+	print(
+		(
+			"Мир seed=%d (%dx%d) создан за %d мс"
+			% [seed_value, world.map.width, world.map.height, Time.get_ticks_msec() - started]
+		)
+	)
 	map_texture = ImageTexture.create_from_image(_render_map_image())
 	river_lines = _build_river_lines()
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -139,10 +144,14 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_SPACE: time.toggle_pause()
-			KEY_1: time.set_speed_index(0)
-			KEY_2: time.set_speed_index(1)
-			KEY_3: time.set_speed_index(2)
+			KEY_SPACE:
+				time.toggle_pause()
+			KEY_1:
+				time.set_speed_index(0)
+			KEY_2:
+				time.set_speed_index(1)
+			KEY_3:
+				time.set_speed_index(2)
 
 
 func _map_size_px() -> Vector2:
@@ -156,17 +165,30 @@ func _cell_at(world_pos: Vector2) -> Vector2i:
 
 func _update_hud(cell: Vector2i) -> void:
 	var lines: PackedStringArray = []
-	lines.append("%s   Скорость x%d%s" % [world.calendar.date_string(), time.speed(), "   [ПАУЗА]" if time.paused else ""])
+	lines.append(
+		"%s   Скорость x%d%s" % [world.calendar.date_string(), time.speed(), "   [ПАУЗА]" if time.paused else ""]
+	)
 	var m = world.map
-	lines.append("Мир: seed %d, %d×%d клеток, участков %d×%d" % [world.params.seed_value, m.width, m.height, m.chunks_x, m.chunks_y])
+	lines.append(
+		(
+			"Мир: seed %d, %d×%d клеток, участков %d×%d"
+			% [world.params.seed_value, m.width, m.height, m.chunks_x, m.chunks_y]
+		)
+	)
 	if cell.x >= 0:
 		var ch: Vector2i = m.chunk_of(cell.x, cell.y)
 		var i: int = m.index(cell.x, cell.y)
-		var kind: String = "море" if m.is_sea(cell.x, cell.y) else ("озеро" if m.is_lake(cell.x, cell.y) else m.biome_name(i))
+		var kind: String = (
+			"море" if m.is_sea(cell.x, cell.y) else ("озеро" if m.is_lake(cell.x, cell.y) else m.biome_name(i))
+		)
 		if m.is_river(cell.x, cell.y):
 			kind += ", река"
-		lines.append("Клетка %d,%d (участок %d,%d): %s, высота %.2f, %.0f °C, влажность %.2f" % [
-			cell.x, cell.y, ch.x, ch.y, kind, m.heights[i], m.temperature[i], m.moisture[i]])
+		lines.append(
+			(
+				"Клетка %d,%d (участок %d,%d): %s, высота %.2f, %.0f °C, влажность %.2f"
+				% [cell.x, cell.y, ch.x, ch.y, kind, m.heights[i], m.temperature[i], m.moisture[i]]
+			)
+		)
 		if not m.is_water(cell.x, cell.y) or m.is_river(cell.x, cell.y):
 			lines.append("Лесистость %.2f, плодородие %.2f" % [m.forest[i], m.fertility[i]])
 	lines.append("1/2/3 — скорость, Пробел — пауза.  Колесо — масштаб, правая кнопка или стрелки — двигать")
@@ -188,7 +210,7 @@ func _draw_chunk_grid(view_rect: Rect2) -> void:
 	var m = world.map
 	var step: float = m.chunk_size * CELL_PX
 	var size := _map_size_px()
-	var line_w := 1.0 / camera.zoom.x   # одна линия в пиксель экрана при любом масштабе
+	var line_w := 1.0 / camera.zoom.x  # одна линия в пиксель экрана при любом масштабе
 	var x0 := maxi(1, int(ceil(view_rect.position.x / step)))
 	var x1 := mini(m.chunks_x - 1, int(floor(view_rect.end.x / step)))
 	for cx in range(x0, x1 + 1):
