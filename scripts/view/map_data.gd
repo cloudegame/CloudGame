@@ -25,6 +25,7 @@ var river_cells := PackedByteArray()  # 1 — клетка реки
 var water_img := PackedByteArray()  # реки 0..255, размер карты × WATER_SCALE
 var rivers: Array = []  # PackedVector2Array в координатах клеток (сглаженные)
 var river_ends: Array = []  # чем кончается река: sea, join, lake, end
+var river_widths: Array = []  # PackedFloat32Array: ширина реки (клетки) в каждой точке rivers
 var lakes: Array = []  # Vector2 — центр озера, клетки
 var lake_sizes: Array = []  # радиус озера в клетках (по числу его клеток)
 var lake_img := PackedByteArray()  # 255 — клетка озера (картинка размером с карту, читается B-сплайном)
@@ -162,15 +163,21 @@ func _build_rivers(rng: RandomNumberGenerator) -> void:
 			smooth.append(last + (last - smooth[maxi(0, smooth.size() - 4)]).normalized() * 1.5)
 		rivers.append(smooth)
 		var count := smooth.size()
+		var point_widths := PackedFloat32Array()
+		point_widths.resize(count)
 		for k in range(1, count):
 			# Ширина в этой точке — по клетке исходного пути (сглаживание вчетверо удлиняет путь).
 			var src := clampi(int(float(k) / float(count - 1) * (path.size() - 1) + 0.5), 0, path.size() - 1)
+			point_widths[k] = widths[src]
+			if k == 1:
+				point_widths[0] = widths[0]
 			var r := maxf(widths[src] * WATER_SCALE * RIVER_RADIUS_K, RIVER_RADIUS_MIN)
 			var a: Vector2 = smooth[k - 1]
 			var b: Vector2 = smooth[k]
 			var steps := maxi(1, int(a.distance_to(b) * WATER_SCALE))
 			for q in steps:
 				_stamp_disc(a.lerp(b, float(q) / steps), r)
+		river_widths.append(point_widths)
 	# Озёра: отдельная картинка клеток; шейдер читает её B-сплайном, и берег озера — плавная кривая.
 	lake_img.resize(n)
 	for i in n:

@@ -73,6 +73,11 @@ jobs:
           shoot world_mid --seed=1 --zoom=0.9 --center=260,130
           shoot world_coast --seed=1 --zoom=3
           shoot world_lake --seed=1 --zoom=3 --center=368,130
+          # Карта → местность (#34): середина растворения, местность, максимальное приближение у реки и у гор.
+          shoot world_transition --seed=1 --zoom=2.5
+          shoot world_terrain --seed=1 --zoom=4
+          shoot world_river_close --seed=1 --zoom=8 --focus=river
+          shoot world_mountains_close --seed=1 --zoom=8 --focus=mountain
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1

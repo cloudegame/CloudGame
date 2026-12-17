@@ -20,6 +20,10 @@ shader_type canvas_item;
 uniform sampler2D field : filter_linear, repeat_disable;
 uniform vec2 field_cells = vec2(40.0, 10.0);
 uniform float cell_px = 32.0;
+// Где лежит левый верхний угол поля в координатах пикселя (VERTEX). 0 — поле начинается в углу прямоугольника.
+// Карта мира рисует участки в общих координатах местности: шум (рощи, трава) сплошной через границы участков,
+// а поле участка сдвинуто на field_origin.
+uniform vec2 field_origin = vec2(0.0);
 // Пороги экотонов — значения по умолчанию те же, что в ecotone.gd (оттуда и передаются).
 uniform float sea_level = 0.3;
 uniform float lapse = 0.6;
@@ -72,7 +76,7 @@ float ss(vec2 e, float x) {
 
 // Кубический B-сплайн по 4 билинейным выборкам (без «ромбов» билинейной интерполяции).
 vec4 field_at(vec2 p) {
-	vec2 st = p / cell_px - 0.5;
+	vec2 st = (p - field_origin) / cell_px - 0.5;
 	vec2 i = floor(st);
 	vec2 f = st - i;
 	vec2 f2 = f * f;

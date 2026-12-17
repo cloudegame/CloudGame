@@ -1,0 +1,906 @@
+extends Node2D
+## Детальная местность вблизи на настоящей карте мира (#34).
+##
+## Когда камера приближается, из-под гладкой карты проступает местность из лаборатории природы:
+## земля с реалистичными переходами биомов (terrain.gdshader по полю параметров клеток, формулы — ecotone.gd),
+## море с волнами (sea.gdshader), озёра (lake.gdshader), реки (river.gdshader на Line2D),
+## деревья, кусты, камни и трава со спрайтами художника, которые качаются от ветра (wind_sway.gdshader).
+##
+## Мир делится на участки местности по CHUNK_CELLS клеток. Строятся только участки в кадре
+## (и запас вокруг), ушедшие далеко с экрана — выгружаются. Построение идёт по частям с бюджетом
+## времени на кадр, ближние к центру экрана — первыми; пока участок не готов, под ним видна карта.
+##
+## Узел масштабирован: внутри — «пиксели местности», клетка мира = LAB_CELL_PX (как в лаборатории природы),
+## поэтому деревья, трава и узоры земли того же размера относительно клетки, что и в лаборатории.
+## Только отображение: мир (scripts/sim) только читается.
+
+const TerrainField = preload("res://scripts/view/terrain_field.gd")
+const Ecotone = preload("res://scripts/view/ecotone.gd")
+const NatureNoise = preload("res://scripts/view/nature_noise.gd")
+
+const SHADER_TERRAIN := preload("res://assets/shaders/terrain.gdshader")
+const SHADER_SEA := preload("res://assets/shaders/sea.gdshader")
+const SHADER_LAKE := preload("res://assets/shaders/lake.gdshader")
+const SHADER_RIVER := preload("res://assets/shaders/river.gdshader")
+const SHADER_WIND := preload("res://assets/shaders/wind_sway.gdshader")
+
+const LAB_CELL_PX := 32.0  # клетка мира в пикселях местности (как клетка поля в лаборатории природы)
+const CHUNK_CELLS := 8  # сторона участка местности в клетках
+const FIELD_MARGIN := 2  # клеток поля вокруг участка: B-сплайн читает соседей, стыки участков без швов
+const LOAD_MARGIN := 1  # участков вокруг кадра, которые строятся заранее
+const KEEP_MARGIN := 2  # участки дальше стольких от кадра выгружаются (запас, чтобы не строить заново у края)
+const GRID_PX := 8.0  # шаг сетки участка: поле для растений, карты глубины моря и формы озёр, маска воды
+
+# Растения — как в лаборатории переходов (ecotone_lab.gd).
+const TREE_STEP := 13.0  # шаг сетки кандидатов для деревьев, пиксели местности
+const GRASS_STEP := 8.0  # шаг для травы, кустов и камней
+const TREE_JITTER := 5.0
+const GRASS_JITTER := 3.5
+const SINGLE_TREE := 0.05  # одиночные деревья среди степи (доля от лесистости)
+const SPRITE_SCALE := 1.0 / 3.0
+const GRASS_ZOOM := 0.75  # трава-спрайты строятся и видны с этого масштаба местности (вдали меньше пикселя)
+const SEA_DEPTH := 0.22  # перепад высоты поля до «глубокого» моря
+
+# Перевод данных клетки мира в параметры поля (ecotone.gd: все параметры 0..1).
+# Температура генератора (°C) → климатическая температура поля: точки ломаной [°C, 0..1].
+# Ледник генератора (−14 °C) — снег, граница тундры и тайги (−7 °C) — середина лесотундры,
+# тайга до 2 °C — густой хвойный лес, дальше смешанный и широколиственный, 27 °C — жаркая пустыня.
+const TEMP_POINTS := [[-20.0, -0.1], [-14.0, 0.04], [-7.0, 0.2], [2.0, 0.38], [9.0, 0.55], [27.0, 1.0]]
+const DESERT_M_K := 0.25  # влажность поля в пустыне генератора = влажность × это (пески)
+const STEPPE_M := Vector2(0.22, 0.4)  # влажность поля в степи: от сухой степи до лесостепи
+const STEPPE_WORLD_M := 0.45  # самая влажная степь генератора
+const FOREST_MIN := 0.05  # лесистость, с которой влажность поля подгоняется под лес генератора
+const DRY_LAND_MAX_M := 0.4  # без леса влажность поля не выше этой (иначе на степи вырастут рощи)
+const SWAMP_FIELD_M := 0.86  # влажность поля в болоте генератора
+const RIVER_MIN_PX := 7.0  # самая тонкая река, пиксели местности
+const RIVER_BANK_PX := 4.0  # растения не ближе стольких пикселей к воде реки
+const RIVER_CURVE_POINTS := 8  # точек в кривой ширины реки
+const LAKE_EDGE := -0.35  # форма озера ниже этого — суша, где растут растения
+const LAKE_WOBBLE := 1.6  # изрезанность берега озера шумом (иначе у озёр из ровных рядов клеток прямые берега)
+const LAKE_WOBBLE_PX := 40.0  # размер изгибов берега, пиксели местности
+
+const SPRITES := {
+	"fir": ["res://assets/sprites/nature/tree_fir.svg", Vector2(48, 108)],
+	"pine": ["res://assets/sprites/nature/tree_pine.svg", Vector2(48, 108)],
+	"birch": ["res://assets/sprites/nature/tree_birch.svg", Vector2(48, 108)],
+	"oak": ["res://assets/sprites/nature/tree_oak.svg", Vector2(60, 112)],
+	"bush": ["res://assets/sprites/nature/bush.svg", Vector2(36, 48)],
+	"shrub": ["res://assets/sprites/settlement/shrub_tint.svg", Vector2(36, 47)],
+	"grass_a": ["res://assets/sprites/settlement/grass_tint_a.svg", Vector2(20, 32)],
+	"grass_b": ["res://assets/sprites/settlement/grass_tint_b.svg", Vector2(12, 20)],
+	"feather": ["res://assets/sprites/nature/grass_dry.svg", Vector2(20, 30)],
+	"reeds": ["res://assets/sprites/nature/reeds.svg", Vector2(20, 52)],
+	"rock": ["res://assets/sprites/nature/rock.svg", Vector2(24, 30)],
+	"daisy": ["res://assets/sprites/settlement/flowers_daisy.svg", Vector2(21, 36)],
+	"buttercup": ["res://assets/sprites/settlement/flowers_buttercup.svg", Vector2(21, 36)],
+	"cornflower": ["res://assets/sprites/settlement/flowers_cornflower.svg", Vector2(21, 36)],
+	"fireweed": ["res://assets/sprites/settlement/flowers_fireweed.svg", Vector2(21, 36)],
+}
+const GRASS_LUSH := Color("8fb558")
+const GRASS_STEPPE := Color("d2b86c")
+const GRASS_DESERT := Color("c9b27a")
+const GRASS_TUNDRA := Color("a09a72")
+const SHRUB_GREEN := Color("8fb558")
+const SHRUB_DRY := Color("b8b878")
+
+
+## Кусок земли или воды участка: рисует прямоугольник в общих координатах местности,
+## поэтому шум шейдеров (рощи, трава, волны) не рвётся на границах участков.
+class Piece:
+	extends Node2D
+	var rect := Rect2()
+	var tex: Texture2D
+	var src := Rect2()  # часть картинки (в текселях); пусто — вся картинка
+
+	func _draw() -> void:
+		if tex != null and src.has_area():
+			draw_texture_rect_region(tex, rect, src, Color.WHITE, false, false)  # без сжатия UV: кромки соседей совпадают
+		elif tex != null:
+			draw_texture_rect(tex, rect, false)
+		else:
+			draw_rect(rect, Color.WHITE)
+
+
+var world
+var map_data
+var chunks_x := 0
+var chunks_y := 0
+var chunk_px := 0.0  # сторона участка в пикселях местности
+## Построенные участки: Vector2i → {ground, water, plants, grass, trees_done, grass_done, sprites, ms}.
+var loaded := {}
+var wanted: Array = []  # участки, которые нужны сейчас (ближние к центру — первыми)
+var in_view := {}  # участки прямо в кадре (без запаса): только для них строится трава
+var detail_zoom := 0.0  # масштаб камеры в пикселях экрана на пиксель местности
+var build_ms_total := 0.0  # сколько миллисекунд ушло на построение (для замеров)
+var sprite_count := 0  # спрайтов растений во всех построенных участках
+
+var _seed := 0
+var _f_m := PackedFloat32Array()  # параметры поля по клеткам всей карты
+var _f_t := PackedFloat32Array()
+var _f_h := PackedFloat32Array()
+var _f_fert := PackedFloat32Array()
+var _lake_s := PackedFloat32Array()  # +1 — клетка озера, -1 — нет (сглаживается B-сплайном)
+var _lake_id := PackedInt32Array()  # номер озера в клетке (-1 — не озеро)
+var _lake_rects: Array = []  # Rect2i клеток каждого озера
+var _lake_pieces := {}  # номер озера → построенный кусок воды (озеро рисуется целиком, без швов)
+var _river_pts := {}  # участок → Array[[точка, радиус]] (пиксели местности)
+var _ground_layer: Node2D
+var _water_layer: Node2D
+var _river_layer: Node2D
+var _plant_layer: Node2D
+var _wind: ShaderMaterial
+var _textures := {}
+var _white: ImageTexture
+var _view_center := Vector2.ZERO
+var _placed := 0  # спрайтов поставлено (счётчик для участка)
+
+
+## Подготовить местность для мира w (map — MapData с реками). scale — пикселей мира на пиксель местности.
+func setup(w, data, world_cell_px: float) -> void:
+	world = w
+	map_data = data
+	var m = w.map
+	_seed = int(w.params.seed_value)
+	scale = Vector2.ONE * (world_cell_px / LAB_CELL_PX)
+	chunks_x = (m.width + CHUNK_CELLS - 1) / CHUNK_CELLS
+	chunks_y = (m.height + CHUNK_CELLS - 1) / CHUNK_CELLS
+	chunk_px = CHUNK_CELLS * LAB_CELL_PX
+	_ground_layer = Node2D.new()
+	_water_layer = Node2D.new()
+	_river_layer = Node2D.new()
+	_plant_layer = Node2D.new()
+	_plant_layer.y_sort_enabled = true
+	for layer in [_ground_layer, _water_layer, _river_layer, _plant_layer]:
+		add_child(layer)
+	_wind = ShaderMaterial.new()
+	_wind.shader = SHADER_WIND
+	_build_field_cells()
+	_build_lake_ids()
+	_build_rivers()
+
+
+## Поле параметров каждой клетки мира (то, что ест terrain.gdshader и Ecotone.describe).
+func _build_field_cells() -> void:
+	var m = world.map
+	var n: int = m.cell_count()
+	_f_m.resize(n)
+	_f_t.resize(n)
+	_f_h.resize(n)
+	_f_fert.resize(n)
+	_lake_s.resize(n)
+	var sea: float = world.params.sea_level
+	for i in n:
+		var v := cell_field(m, i, sea)
+		_f_m[i] = v.x
+		_f_t[i] = v.y
+		_f_h[i] = v.z
+		_f_fert[i] = v.w
+		_lake_s[i] = 1.0 if (m.water[i] & m.WATER_LAKE) != 0 else -1.0
+
+
+## Озёра генератора по отдельности (связные области клеток озера).
+func _build_lake_ids() -> void:
+	var m = world.map
+	var w: int = m.width
+	_lake_id.resize(m.cell_count())
+	_lake_id.fill(-1)
+	for start in m.cell_count():
+		if _lake_s[start] <= 0.0 or _lake_id[start] >= 0:
+			continue
+		var id := _lake_rects.size()
+		var r := Rect2i(start % w, start / w, 1, 1)
+		var stack := [start]
+		_lake_id[start] = id
+		while not stack.is_empty():
+			var i: int = stack.pop_back()
+			var x := i % w
+			var y := i / w
+			r = r.expand(Vector2i(x, y)).expand(Vector2i(x + 1, y + 1))
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx: int = x + d.x
+				var ny: int = y + d.y
+				if nx < 0 or ny < 0 or nx >= w or ny >= m.height:
+					continue
+				var j: int = ny * w + nx
+				if _lake_s[j] > 0.0 and _lake_id[j] < 0:
+					_lake_id[j] = id
+					stack.append(j)
+		_lake_rects.append(r)
+
+
+## Параметры поля клетки i: x влажность, y температура, z высота, w плодородие (0..1, как в ecotone.gd).
+## Подобраны так, чтобы местность совпадала с биомами генератора: лес там, где у генератора лес,
+## пустыня — где пустыня, снег — где снега и ледники. Высота: уровень моря мира → Ecotone.SEA_LEVEL.
+static func cell_field(m, i: int, sea_level: float) -> Vector4:
+	var h: float = m.heights[i]
+	var alt := clampf((h - sea_level) / (1.0 - sea_level), 0.0, 1.0)
+	var fh: float
+	if h >= sea_level:
+		fh = Ecotone.SEA_LEVEL + alt * (1.0 - Ecotone.SEA_LEVEL)
+	else:
+		fh = Ecotone.SEA_LEVEL * clampf(1.0 + (h - sea_level) / (1.0 + sea_level), 0.0, 1.0)
+	# Температура генератора уже с поправкой на высоту; ecotone.gd сам охлаждает с высотой, поэтому добавляем её.
+	var te := temperature_to_field(m.temperature[i])
+	var ft := te + alt * Ecotone.LAPSE
+	var wm: float = m.moisture[i]
+	var fm := minf(wm, DRY_LAND_MAX_M)
+	var forest: float = m.forest[i]
+	if forest >= FOREST_MIN:
+		# Лесистость генератора → влажность, при которой ecotone.gd даёт столько же леса.
+		fm = Ecotone.FOREST_M.x + (Ecotone.FOREST_M.y - Ecotone.FOREST_M.x) * forest
+	match m.biome[i]:
+		m.BIOME_SWAMP:
+			fm = maxf(wm, SWAMP_FIELD_M)
+		m.BIOME_DESERT:
+			fm = wm * DESERT_M_K
+		m.BIOME_STEPPE:
+			fm = minf(fm, lerpf(STEPPE_M.x, STEPPE_M.y, clampf(wm / STEPPE_WORLD_M, 0.0, 1.0)))
+			fm = maxf(fm, STEPPE_M.x)
+	if (m.water[i] & (m.WATER_SEA | m.WATER_LAKE)) != 0:
+		fm = wm
+	return Vector4(clampf(fm, 0.0, 1.0), clampf(ft, 0.0, 1.0), clampf(fh, 0.0, 1.0), m.fertility[i])
+
+
+## Климатическая температура поля (0 — полюс, 1 — жаркая пустыня) по температуре генератора, °C.
+static func temperature_to_field(t: float) -> float:
+	var pts: Array = TEMP_POINTS
+	if t <= pts[0][0]:
+		return pts[0][1]
+	for k in range(1, pts.size()):
+		if t <= pts[k][0]:
+			return lerpf(pts[k - 1][1], pts[k][1], (t - pts[k - 1][0]) / (pts[k][0] - pts[k - 1][0]))
+	return pts[pts.size() - 1][1]
+
+
+## Реки — линии с river.gdshader по сглаженным руслам карты; точки рек раскладываются по участкам
+## (по ним растения обходят воду).
+func _build_rivers() -> void:
+	for r in map_data.rivers.size():
+		var path: PackedVector2Array = map_data.rivers[r]
+		var widths: PackedFloat32Array = map_data.river_widths[r]
+		if path.size() < 2:
+			continue
+		var pts := PackedVector2Array()
+		var max_w := 0.0
+		for k in path.size():
+			pts.append(path[k] * LAB_CELL_PX)
+			max_w = maxf(max_w, widths[k] * LAB_CELL_PX)
+		var line_w := maxf(max_w, RIVER_MIN_PX)
+		var curve := Curve.new()
+		for q in RIVER_CURVE_POINTS:
+			var t := float(q) / float(RIVER_CURVE_POINTS - 1)
+			var k := int(t * (path.size() - 1))
+			curve.add_point(Vector2(t, clampf(maxf(widths[k] * LAB_CELL_PX, RIVER_MIN_PX) / line_w, 0.0, 1.0)))
+		var line := Line2D.new()
+		line.points = pts
+		line.width = line_w
+		line.width_curve = curve
+		line.joint_mode = Line2D.LINE_JOINT_ROUND
+		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		line.texture_mode = Line2D.LINE_TEXTURE_TILE
+		line.texture = _white_texture()
+		var length := 0.0
+		for k in range(1, pts.size()):
+			length += pts[k - 1].distance_to(pts[k])
+		var mat := ShaderMaterial.new()
+		mat.shader = SHADER_RIVER
+		mat.set_shader_parameter("width_px", line_w)
+		var ending: String = map_data.river_ends[r]
+		mat.set_shader_parameter("length_uv", length / line_w if ending == "sea" or ending == "lake" else 0.0)
+		line.material = mat
+		_river_layer.add_child(line)
+		for k in pts.size():
+			var rad := maxf(widths[k] * LAB_CELL_PX, RIVER_MIN_PX) * 0.5 + RIVER_BANK_PX
+			var p := pts[k]
+			var c0 := Vector2i(floori((p.x - rad) / chunk_px), floori((p.y - rad) / chunk_px))
+			var c1 := Vector2i(floori((p.x + rad) / chunk_px), floori((p.y + rad) / chunk_px))
+			for cy in range(c0.y, c1.y + 1):
+				for cx in range(c0.x, c1.x + 1):
+					var key := Vector2i(cx, cy)
+					if not _river_pts.has(key):
+						_river_pts[key] = []
+					_river_pts[key].append([p, rad])
+
+
+# ---------- Какие участки нужны ----------
+
+
+## Участки, которые пересекает прямоугольник rect (пиксели местности), с запасом margin участков вокруг,
+## в пределах карты. Ближние к центру прямоугольника — первыми.
+static func chunks_in_rect(rect: Rect2, margin: int, size_px: float, count_x: int, count_y: int) -> Array:
+	var x0 := maxi(0, floori(rect.position.x / size_px) - margin)
+	var y0 := maxi(0, floori(rect.position.y / size_px) - margin)
+	var x1 := mini(count_x - 1, floori(rect.end.x / size_px) + margin)
+	var y1 := mini(count_y - 1, floori(rect.end.y / size_px) + margin)
+	var center := rect.get_center() / size_px - Vector2(0.5, 0.5)
+	var out: Array = []
+	for cy in range(y0, y1 + 1):
+		for cx in range(x0, x1 + 1):
+			out.append(Vector2i(cx, cy))
+	out.sort_custom(func(a, b): return Vector2(a).distance_squared_to(center) < Vector2(b).distance_squared_to(center))
+	return out
+
+
+## Новое положение камеры: view — видимая часть мира (пиксели мира), z — масштаб камеры.
+## active = false — местность не нужна (камера далеко): всё выгружается.
+func update_view(view: Rect2, z: float, active: bool) -> void:
+	detail_zoom = z * scale.x
+	if not active:
+		wanted = []
+		in_view = {}
+		for key in loaded.keys():
+			_unload(key)
+		for id in _lake_pieces:
+			_water_layer.remove_child(_lake_pieces[id])
+			_lake_pieces[id].free()
+		_lake_pieces.clear()
+		return
+	var rect := Rect2(view.position / scale.x, view.size / scale.x)
+	_view_center = rect.get_center()
+	wanted = chunks_in_rect(rect, LOAD_MARGIN, chunk_px, chunks_x, chunks_y)
+	in_view = {}
+	for key in chunks_in_rect(rect, 0, chunk_px, chunks_x, chunks_y):
+		in_view[key] = true
+	var keep := {}
+	for key in chunks_in_rect(rect, KEEP_MARGIN, chunk_px, chunks_x, chunks_y):
+		keep[key] = true
+	var unloaded := false
+	for key in loaded.keys():
+		if not keep.has(key):
+			_unload(key)
+			unloaded = true
+	if unloaded:
+		_unload_far_lakes()
+	var show_grass := detail_zoom >= GRASS_ZOOM
+	for key in loaded:
+		var g: Node2D = loaded[key]["grass"]
+		if g.visible != show_grass:
+			g.visible = show_grass
+
+
+## Земля всех участков в кадре построена (карту под местностью можно не рисовать).
+func ground_ready() -> bool:
+	for key in in_view:
+		if not loaded.has(key):
+			return false
+	return not in_view.is_empty()
+
+
+## Строить нужные участки, пока не кончится бюджет budget_ms (хотя бы один шаг за вызов).
+## Возвращает true, если всё нужное уже построено.
+func process_jobs(budget_ms: float) -> bool:
+	var start := Time.get_ticks_usec()
+	var need_grass := detail_zoom >= GRASS_ZOOM
+	while true:
+		var job := _next_job(need_grass)
+		if job.is_empty():
+			return true
+		var t0 := Time.get_ticks_usec()
+		match job[1]:
+			"ground":
+				_build_ground(job[0])
+			"trees":
+				_plant_trees(job[0])
+			"grass":
+				_plant_ground_cover(job[0])
+		build_ms_total += (Time.get_ticks_usec() - t0) / 1000.0
+		if (Time.get_ticks_usec() - start) / 1000.0 >= budget_ms:
+			return _next_job(need_grass).is_empty()
+	return true
+
+
+## Следующий шаг: сначала земля всех нужных участков (чтобы под камерой не было дыр), потом деревья, потом трава.
+func _next_job(need_grass: bool) -> Array:
+	for key in wanted:
+		if not loaded.has(key):
+			return [key, "ground"]
+	for key in wanted:
+		if not loaded[key]["trees_done"]:
+			return [key, "trees"]
+	if need_grass:
+		for key in wanted:
+			if in_view.has(key) and not loaded[key]["grass_done"]:
+				return [key, "grass"]
+	return []
+
+
+func _unload(key: Vector2i) -> void:
+	var c: Dictionary = loaded[key]
+	sprite_count -= int(c["sprites"])
+	for k in ["ground", "water", "plants"]:
+		var node: Node = c[k]
+		if node != null:
+			node.get_parent().remove_child(node)
+			node.free()  # участок уже вне дерева сцены: освобождаем сразу
+	loaded.erase(key)
+
+
+# ---------- Построение участка ----------
+
+
+## Прямоугольник участка в пикселях местности (последний участок у края карты может быть неполным).
+func chunk_rect(key: Vector2i) -> Rect2:
+	var m = world.map
+	var x0 := key.x * CHUNK_CELLS
+	var y0 := key.y * CHUNK_CELLS
+	var w := mini(CHUNK_CELLS, m.width - x0)
+	var h := mini(CHUNK_CELLS, m.height - y0)
+	return Rect2(Vector2(x0, y0) * LAB_CELL_PX, Vector2(w, h) * LAB_CELL_PX)
+
+
+## Поле участка с запасом FIELD_MARGIN клеток (у края карты — повтор крайних клеток).
+func chunk_field(key: Vector2i) -> TerrainField:
+	var m = world.map
+	var size := CHUNK_CELLS + FIELD_MARGIN * 2
+	var f := TerrainField.new(size, size, LAB_CELL_PX)
+	var x0 := key.x * CHUNK_CELLS - FIELD_MARGIN
+	var y0 := key.y * CHUNK_CELLS - FIELD_MARGIN
+	for y in size:
+		var wy := clampi(y0 + y, 0, m.height - 1)
+		for x in size:
+			var i: int = wy * m.width + clampi(x0 + x, 0, m.width - 1)
+			f.set_cell(x, y, _f_m[i], _f_t[i], _f_h[i], _f_fert[i])
+	return f
+
+
+## Начало поля участка (пиксели местности).
+func _field_origin(key: Vector2i) -> Vector2:
+	return Vector2(key * CHUNK_CELLS - Vector2i(FIELD_MARGIN, FIELD_MARGIN)) * LAB_CELL_PX
+
+
+## Земля, море и озёра участка. Растения — отдельными шагами (по рядам).
+func _build_ground(key: Vector2i) -> void:
+	var rect := chunk_rect(key)
+	var field := chunk_field(key)
+	var origin := _field_origin(key)
+	var ground := Piece.new()
+	ground.rect = rect
+	var mat := ShaderMaterial.new()
+	mat.shader = SHADER_TERRAIN
+	var params := Ecotone.shader_params()
+	for k in params:
+		mat.set_shader_parameter(k, params[k])
+	mat.set_shader_parameter("field", field.to_texture())
+	mat.set_shader_parameter("field_cells", Vector2(field.cols, field.rows))
+	mat.set_shader_parameter("cell_px", LAB_CELL_PX)
+	mat.set_shader_parameter("field_origin", origin)
+	ground.material = mat
+	_ground_layer.add_child(ground)
+
+	# Поле участка на мелкой сетке (шаг GRID_PX): растения и вода читают его вместо B-сплайна в каждой точке.
+	var gw := int(ceilf(rect.size.x / GRID_PX)) + 2
+	var gh := int(ceilf(rect.size.y / GRID_PX)) + 2
+	var c := {
+		"rect": rect,
+		"grid": fine_grid(field, rect.position - origin, GRID_PX, gw, gh),
+		"grid_w": gw,
+		"grid_h": gh,
+	}
+	var water := Node2D.new()
+	_water_layer.add_child(water)
+	var tw := int(ceilf(rect.size.x / GRID_PX))
+	var th := int(ceilf(rect.size.y / GRID_PX))
+	var mask := PackedByteArray()
+	mask.resize(tw * th)
+	if _has_sea(key):
+		# Тексели глубины — ровно в точках сетки, включая обе кромки участка; рисуется часть картинки
+		# от центра первого текселя до центра последнего. Так на общей кромке соседи берут одно и то же число.
+		var dw := tw + 1
+		var dh := th + 1
+		var depth := PackedFloat32Array()
+		depth.resize(dw * dh)
+		var grid: PackedFloat32Array = c["grid"]
+		for y in dh:
+			for x in dw:
+				var hgt := grid[(y * gw + x) * 4 + 2]
+				depth[y * dw + x] = clampf((Ecotone.SEA_LEVEL - hgt) / SEA_DEPTH, 0.0, 1.0)
+		var sea := Piece.new()
+		sea.rect = rect
+		sea.tex = _float_texture(dw, dh, depth)
+		sea.src = Rect2(0.5, 0.5, dw - 1, dh - 1)
+		var sm := ShaderMaterial.new()
+		sm.shader = SHADER_SEA
+		sm.set_shader_parameter("depth_map", sea.tex)
+		sea.material = sm
+		water.add_child(sea)
+	if _has_lake(key):
+		for y in th:
+			for x in tw:
+				if _lake_shape(rect.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * GRID_PX) > LAKE_EDGE:
+					mask[y * tw + x] = 1
+		_build_lakes_near(key)
+	# Реки в маске: растения не встают в воду и на самую кромку.
+	for item in _river_pts.get(key, []):
+		var p: Vector2 = (item[0] - rect.position) / GRID_PX
+		var rad: float = item[1] / GRID_PX
+		var gx0 := maxi(0, floori(p.x - rad))
+		var gx1 := mini(tw - 1, floori(p.x + rad))
+		var gy0 := maxi(0, floori(p.y - rad))
+		var gy1 := mini(th - 1, floori(p.y + rad))
+		for gy in range(gy0, gy1 + 1):
+			for gx in range(gx0, gx1 + 1):
+				if (Vector2(gx, gy) + Vector2(0.5, 0.5)).distance_squared_to(p) <= rad * rad:
+					mask[gy * tw + gx] = 1
+
+	# Растения участка: свой узел, сортируются по высоте вместе с соседними участками.
+	var plants := Node2D.new()
+	plants.y_sort_enabled = true
+	_plant_layer.add_child(plants)
+	var grass := Node2D.new()
+	grass.y_sort_enabled = true
+	grass.visible = detail_zoom >= GRASS_ZOOM
+	plants.add_child(grass)
+	(
+		c
+		. merge(
+			{
+				"ground": ground,
+				"water": water,
+				"plants": plants,
+				"grass": grass,
+				"mask": mask,
+				"mask_w": tw,
+				"mask_h": th,
+				"trees_done": false,
+				"grass_done": false,
+				"tree_y": _grid_start(rect.position.y, TREE_STEP),
+				"grass_y": _grid_start(rect.position.y, GRASS_STEP),
+				"tree_rng": _chunk_rng(key, 1),
+				"grass_rng": _chunk_rng(key, 2),
+				"sprites": 0,
+			}
+		)
+	)
+	loaded[key] = c
+
+
+## Поле на сетке nx × ny точек с шагом step, начиная с точки start (пиксели поля): по 4 числа на точку
+## (влажность, температура, высота, плодородие), тот же кубический B-сплайн, что в шейдере и TerrainField.sample.
+## Считается по строкам и столбцам отдельно — в разы быстрее, чем B-сплайн в каждой точке.
+static func fine_grid(field: TerrainField, start: Vector2, step: float, nx: int, ny: int) -> PackedFloat32Array:
+	var cols := field.cols
+	var rows := field.rows
+	var data := field.data
+	# Проход по x: каждая строка клеток поля → nx точек.
+	var tmp := PackedFloat32Array()
+	tmp.resize(rows * nx * 4)
+	for i in nx:
+		var st := (start.x + i * step) / field.cell_px - 0.5
+		var ix := floori(st)
+		var w := TerrainField._bspline(st - ix)
+		for y in rows:
+			var a := 0.0
+			var b := 0.0
+			var cc := 0.0
+			var d := 0.0
+			for k in 4:
+				var src := (y * cols + clampi(ix - 1 + k, 0, cols - 1)) * 4
+				var wk: float = w[k]
+				a += data[src] * wk
+				b += data[src + 1] * wk
+				cc += data[src + 2] * wk
+				d += data[src + 3] * wk
+			var dst := (y * nx + i) * 4
+			tmp[dst] = a
+			tmp[dst + 1] = b
+			tmp[dst + 2] = cc
+			tmp[dst + 3] = d
+	# Проход по y.
+	var out := PackedFloat32Array()
+	out.resize(nx * ny * 4)
+	for j in ny:
+		var st := (start.y + j * step) / field.cell_px - 0.5
+		var iy := floori(st)
+		var w := TerrainField._bspline(st - iy)
+		for i in nx:
+			var a := 0.0
+			var b := 0.0
+			var cc := 0.0
+			var d := 0.0
+			for k in 4:
+				var src := (clampi(iy - 1 + k, 0, rows - 1) * nx + i) * 4
+				var wk: float = w[k]
+				a += tmp[src] * wk
+				b += tmp[src + 1] * wk
+				cc += tmp[src + 2] * wk
+				d += tmp[src + 3] * wk
+			var dst := (j * nx + i) * 4
+			out[dst] = a
+			out[dst + 1] = b
+			out[dst + 2] = cc
+			out[dst + 3] = d
+	return out
+
+
+## Параметры поля в точке p (пиксели местности) по сетке участка (билинейно между точками сетки).
+func _sample(c: Dictionary, p: Vector2) -> Vector4:
+	var g: Vector2 = (p - c["rect"].position) / GRID_PX
+	var gw: int = c["grid_w"]
+	var i0 := clampi(floori(g.x), 0, gw - 2)
+	var j0 := clampi(floori(g.y), 0, int(c["grid_h"]) - 2)
+	var fx := clampf(g.x - i0, 0.0, 1.0)
+	var fy := clampf(g.y - j0, 0.0, 1.0)
+	var grid: PackedFloat32Array = c["grid"]
+	var a := (j0 * gw + i0) * 4
+	var b := a + gw * 4
+	var w00 := (1.0 - fx) * (1.0 - fy)
+	var w10 := fx * (1.0 - fy)
+	var w01 := (1.0 - fx) * fy
+	var w11 := fx * fy
+	return Vector4(
+		grid[a] * w00 + grid[a + 4] * w10 + grid[b] * w01 + grid[b + 4] * w11,
+		grid[a + 1] * w00 + grid[a + 5] * w10 + grid[b + 1] * w01 + grid[b + 5] * w11,
+		grid[a + 2] * w00 + grid[a + 6] * w10 + grid[b + 2] * w01 + grid[b + 6] * w11,
+		grid[a + 3] * w00 + grid[a + 7] * w10 + grid[b + 3] * w01 + grid[b + 7] * w11
+	)
+
+
+## Крутизна склона в точке p — как в шейдере: разность высот на шаг GRID_PX (= slope_step_px).
+func _slope(c: Dictionary, p: Vector2, h: float) -> float:
+	var gx := _sample(c, p + Vector2(GRID_PX, 0.0)).z - h
+	var gy := _sample(c, p + Vector2(0.0, GRID_PX)).z - h
+	return Vector2(gx, gy).length() / GRID_PX * LAB_CELL_PX * TerrainField.SLOPE_K
+
+
+## Есть ли море в участке или рядом (B-сплайн дотягивается на FIELD_MARGIN клеток).
+func _has_sea(key: Vector2i) -> bool:
+	return _any_cell(key, func(i): return _f_h[i] < Ecotone.SEA_LEVEL + 0.01)
+
+
+func _has_lake(key: Vector2i) -> bool:
+	return _any_cell(key, func(i): return _lake_s[i] > 0.0)
+
+
+func _any_cell(key: Vector2i, pred: Callable) -> bool:
+	var m = world.map
+	var y0 := maxi(0, key.y * CHUNK_CELLS - FIELD_MARGIN)
+	var y1 := mini(m.height - 1, key.y * CHUNK_CELLS + CHUNK_CELLS - 1 + FIELD_MARGIN)
+	var x0 := maxi(0, key.x * CHUNK_CELLS - FIELD_MARGIN)
+	var x1 := mini(m.width - 1, key.x * CHUNK_CELLS + CHUNK_CELLS - 1 + FIELD_MARGIN)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if pred.call(y * m.width + x):
+				return true
+	return false
+
+
+## Гладкая форма озёр в точке c (координаты клеток): > 0 — вода, < 0 — суша (кубический B-сплайн).
+func _lake_at(c: Vector2) -> float:
+	var m = world.map
+	var st := c - Vector2(0.5, 0.5)
+	var ix := floori(st.x)
+	var iy := floori(st.y)
+	var wx := TerrainField._bspline(st.x - ix)
+	var wy := TerrainField._bspline(st.y - iy)
+	var s := 0.0
+	for j in 4:
+		var y := clampi(iy - 1 + j, 0, m.height - 1)
+		for k in 4:
+			s += _lake_s[y * m.width + clampi(ix - 1 + k, 0, m.width - 1)] * wx[k] * wy[j]
+	return s
+
+
+## Форма озёр в точке p (пиксели местности): гладкая по клеткам и чуть изрезанная шумом. > 0 — вода.
+func _lake_shape(p: Vector2) -> float:
+	var wobble := (NatureNoise.fbm3(p.x / LAKE_WOBBLE_PX, p.y / LAKE_WOBBLE_PX) - 0.5) * LAKE_WOBBLE
+	return _lake_at(p / LAB_CELL_PX) + wobble
+
+
+## Озёра рядом с участком: каждое строится один раз целиком (блики и кувшинки без швов по участкам).
+func _build_lakes_near(key: Vector2i) -> void:
+	var m = world.map
+	var y0 := maxi(0, key.y * CHUNK_CELLS - FIELD_MARGIN)
+	var y1 := mini(m.height - 1, key.y * CHUNK_CELLS + CHUNK_CELLS - 1 + FIELD_MARGIN)
+	var x0 := maxi(0, key.x * CHUNK_CELLS - FIELD_MARGIN)
+	var x1 := mini(m.width - 1, key.x * CHUNK_CELLS + CHUNK_CELLS - 1 + FIELD_MARGIN)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var id: int = _lake_id[y * m.width + x]
+			if id >= 0 and not _lake_pieces.has(id):
+				_lake_pieces[id] = _build_lake(id)
+
+
+## Выгрузить озёра, которых не касается ни один построенный участок (камера ушла от них).
+func _unload_far_lakes() -> void:
+	for id in _lake_pieces.keys():
+		var cells: Rect2i = _lake_rects[id].grow(FIELD_MARGIN)
+		var c0 := Vector2i(floori(float(cells.position.x) / CHUNK_CELLS), floori(float(cells.position.y) / CHUNK_CELLS))
+		var c1 := Vector2i(floori(float(cells.end.x - 1) / CHUNK_CELLS), floori(float(cells.end.y - 1) / CHUNK_CELLS))
+		var used := false
+		for cy in range(c0.y, c1.y + 1):
+			for cx in range(c0.x, c1.x + 1):
+				if loaded.has(Vector2i(cx, cy)):
+					used = true
+		if not used:
+			_water_layer.remove_child(_lake_pieces[id])
+			_lake_pieces[id].free()
+			_lake_pieces.erase(id)
+
+
+func _build_lake(id: int) -> Piece:
+	var cells: Rect2i = _lake_rects[id].grow(FIELD_MARGIN)
+	var rect := Rect2(Vector2(cells.position) * LAB_CELL_PX, Vector2(cells.size) * LAB_CELL_PX)
+	var tw := int(rect.size.x / GRID_PX)
+	var th := int(rect.size.y / GRID_PX)
+	var shape := PackedFloat32Array()
+	shape.resize(tw * th)
+	for y in th:
+		for x in tw:
+			shape[y * tw + x] = _lake_shape(rect.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * GRID_PX)
+	var lake := Piece.new()
+	lake.rect = rect
+	lake.tex = _float_texture(tw, th, shape)
+	var lm := ShaderMaterial.new()
+	lm.shader = SHADER_LAKE
+	lm.set_shader_parameter("use_shape_map", true)
+	lm.set_shader_parameter("shape_map", lake.tex)
+	lake.material = lm
+	_water_layer.add_child(lake)
+	return lake
+
+
+## Можно ли ставить растение в точке p (пиксели местности): не в реке и не в озере.
+func _dry(c: Dictionary, p: Vector2) -> bool:
+	var rp: Vector2 = (p - c["rect"].position) / GRID_PX
+	var w: int = c["mask_w"]
+	var gx := clampi(int(rp.x), 0, w - 1)
+	var gy := clampi(int(rp.y), 0, int(c["mask_h"]) - 1)
+	return c["mask"][gy * w + gx] == 0
+
+
+## Генератор случайных чисел участка: одинаковый при каждой подгрузке (деревья встают на те же места).
+func _chunk_rng(key: Vector2i, salt: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([_seed, key.x, key.y, salt])
+	return rng
+
+
+## Один ряд деревьев: сетка кандидатов в общих координатах (шаг TREE_STEP), как в лаборатории переходов.
+## Ряд за вызов — чтобы построение не занимало кадр целиком.
+func _plant_trees(key: Vector2i) -> void:
+	var c: Dictionary = loaded[key]
+	var rng: RandomNumberGenerator = c["tree_rng"]
+	var rect: Rect2 = c["rect"]
+	var plants: Node2D = c["plants"]
+	var y: float = c["tree_y"]
+	_placed = 0
+	var x := _grid_start(rect.position.x, TREE_STEP)
+	while x < rect.end.x:
+		var p := (
+			Vector2(x, y)
+			+ Vector2(rng.randf_range(-TREE_JITTER, TREE_JITTER), rng.randf_range(-TREE_JITTER, TREE_JITTER))
+		)
+		var r := rng.randf()
+		var kind_r := rng.randf()
+		var kind_r2 := rng.randf()
+		var size_r := rng.randf_range(0.85, 1.1)
+		x += TREE_STEP
+		if not rect.has_point(p) or not _dry(c, p):
+			continue
+		var v := _sample(c, p)
+		if v.z < Ecotone.SEA_LEVEL:
+			continue
+		var d := Ecotone.describe(v, _slope(c, p, v.z), p)
+		if r < d.canopy * 0.92 or r < d.forest * SINGLE_TREE:
+			var kind: String
+			if kind_r < d.conifer:
+				kind = "pine" if kind_r2 < 0.6 else "fir"
+			else:
+				# Дуб — в тёплом и сухом, берёза — во влажном и прохладном.
+				kind = "oak" if kind_r2 < 0.25 + smoothstep(0.35, 0.65, d.te) * 0.5 else "birch"
+			_put(plants, kind, p, d.tree_size * size_r, rng)
+	c["tree_y"] = y + TREE_STEP
+	c["trees_done"] = y + TREE_STEP >= rect.end.y
+	c["sprites"] += _placed
+	sprite_count += _placed
+
+
+## Первая точка сетки с шагом step, не левее a (сетка общая для всех участков).
+static func _grid_start(a: float, step: float) -> float:
+	return (ceilf(a / step - 0.5) + 0.5) * step
+
+
+## Один ряд травы, цветов, кустов, камней и камыша — как в лаборатории переходов (ecotone_lab.gd).
+func _plant_ground_cover(key: Vector2i) -> void:
+	var c: Dictionary = loaded[key]
+	var rng: RandomNumberGenerator = c["grass_rng"]
+	var rect: Rect2 = c["rect"]
+	var layer: Node2D = c["plants"]
+	var grass: Node2D = c["grass"]
+	var y: float = c["grass_y"]
+	_placed = 0
+	var x := _grid_start(rect.position.x, GRASS_STEP)
+	while x < rect.end.x:
+		var p := (
+			Vector2(x, y)
+			+ Vector2(rng.randf_range(-GRASS_JITTER, GRASS_JITTER), rng.randf_range(-GRASS_JITTER, GRASS_JITTER))
+		)
+		var r := rng.randf()
+		x += GRASS_STEP
+		if not rect.has_point(p) or not _dry(c, p):
+			continue
+		var v := _sample(c, p)
+		if v.z < Ecotone.SEA_LEVEL - 0.005:
+			continue
+		var d := Ecotone.describe(v, _slope(c, p, v.z), p)
+		var open: float = (1.0 - d.canopy) * (1.0 - d.snow) * (1.0 - d.beach * 0.9)
+		# Кусты: опушки и перелески, горный и тундровый кустарник.
+		var edge: float = smoothstep(0.05, 0.35, d.forest) * (1.0 - smoothstep(0.6, 0.95, d.forest))
+		var shrub_w: float = 0.022 * edge + 0.008 * d.tundra * (1.0 - d.rock) + 0.003 * d.grass * (1.0 - d.dryness)
+		var shrub_p: float = open * shrub_w
+		if r < shrub_p:
+			if d.dryness < 0.3 and d.tundra < 0.3 and rng.randf() < 0.5:
+				_put(layer, "bush", p, 0.8, rng)
+			else:
+				var shrub_tint := SHRUB_GREEN.lerp(SHRUB_DRY, d.dryness).lerp(GRASS_TUNDRA, d.tundra * 0.6)
+				_put(layer, "shrub", p, lerpf(1.0, 0.55, d.tundra), rng, shrub_tint)
+			continue
+		r -= shrub_p
+		# Камни: кручи, высокогорье, тундра, сухая земля.
+		var rock_p: float = 0.05 * d.rock * (1.0 - d.snow * 0.7) + 0.012 * d.tundra * open + 0.004 * d.earth
+		if r < rock_p:
+			_put(layer, "rock", p, rng.randf_range(0.45, 0.9), rng, Color.WHITE, false)
+			continue
+		r -= rock_p
+		# Камыш и кочки на болоте.
+		var reed_p: float = 0.2 * d.swamp * (1.0 - d.canopy * 0.7)
+		if r < reed_p:
+			_put(grass, "reeds", p, rng.randf_range(0.75, 1.05), rng)
+			continue
+		r -= reed_p
+		# Цветы на сочных лугах.
+		var lush: float = d.grass * (1.0 - d.dryness) * (1.0 - d.tundra)
+		var flower_p: float = 0.012 * lush * open * (0.5 + d.fertility)
+		if r < flower_p:
+			var kinds := ["daisy", "buttercup", "cornflower"] if d.tundra < 0.2 else ["fireweed"]
+			_put(grass, kinds[rng.randi() % kinds.size()], p, 0.8, rng)
+			continue
+		r -= flower_p
+		# Трава: чем суше — тем реже, ниже и желтее; в степи — ковыль.
+		var grass_w: float = d.grass * lerpf(0.3, 0.12, d.dryness) + d.earth * 0.08 + d.tundra * 0.07
+		var grass_p: float = open * grass_w * (0.6 + 0.4 * d.fertility)
+		if r < grass_p:
+			var tint := GRASS_LUSH.lerp(GRASS_STEPPE, smoothstep(0.0, 0.7, d.dryness))
+			tint = tint.lerp(GRASS_DESERT, smoothstep(0.7, 1.0, d.dryness) * (1.0 - smoothstep(0.1, 0.25, d.grass)))
+			tint = tint.lerp(GRASS_TUNDRA, d.tundra * 0.8)
+			var k := lerpf(1.0, 0.65, d.dryness) * lerpf(1.0, 0.7, d.tundra)
+			if d.dryness > 0.55 and d.tundra < 0.3 and rng.randf() < 0.45:
+				_put(grass, "feather", p, k * 0.9, rng)
+			else:
+				_put(grass, "grass_a" if rng.randf() < 0.55 - d.dryness * 0.3 else "grass_b", p, k, rng, tint)
+	c["grass_y"] = y + GRASS_STEP
+	c["grass_done"] = y + GRASS_STEP >= rect.end.y
+	c["sprites"] += _placed
+	sprite_count += _placed
+
+
+func _put(
+	layer: Node2D, kind: String, pos: Vector2, k: float, rng: RandomNumberGenerator, tint := Color.WHITE, sway := true
+) -> void:
+	if not _textures.has(kind):
+		_textures[kind] = load(SPRITES[kind][0])
+	var s := Sprite2D.new()
+	s.texture = _textures[kind]
+	s.centered = false
+	s.offset = -SPRITES[kind][1]
+	s.position = pos
+	var flip := -1.0 if rng.randf() < 0.5 and kind != "rock" else 1.0
+	s.scale = Vector2(SPRITE_SCALE * k * flip, SPRITE_SCALE * k)
+	s.modulate = tint
+	if sway:
+		s.material = _wind
+	layer.add_child(s)
+	_placed += 1
+
+
+## Картинка из чисел (FORMAT_RF): глубина моря или форма озера.
+static func _float_texture(w: int, h: int, values: PackedFloat32Array) -> ImageTexture:
+	return ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_RF, values.to_byte_array()))
+
+
+func _white_texture() -> ImageTexture:
+	if _white == null:
+		var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		img.fill(Color.WHITE)
+		_white = ImageTexture.create_from_image(img)
+	return _white
