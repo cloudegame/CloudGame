@@ -90,9 +90,12 @@ class Piece:
 	extends Node2D
 	var rect := Rect2()
 	var tex: Texture2D
+	var src := Rect2()  # часть картинки (в текселях); пусто — вся картинка
 
 	func _draw() -> void:
-		if tex != null:
+		if tex != null and src.has_area():
+			draw_texture_rect_region(tex, rect, src, Color.WHITE, false, false)  # без сжатия UV: кромки соседей совпадают
+		elif tex != null:
 			draw_texture_rect(tex, rect, false)
 		else:
 			draw_rect(rect, Color.WHITE)
@@ -476,15 +479,21 @@ func _build_ground(key: Vector2i) -> void:
 	var mask := PackedByteArray()
 	mask.resize(tw * th)
 	if _has_sea(key):
+		# Тексели глубины — ровно в точках сетки, включая обе кромки участка; рисуется часть картинки
+		# от центра первого текселя до центра последнего. Так на общей кромке соседи берут одно и то же число.
+		var dw := tw + 1
+		var dh := th + 1
 		var depth := PackedFloat32Array()
-		depth.resize(tw * th)
-		for y in th:
-			for x in tw:
-				var hgt := _sample(c, rect.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * GRID_PX).z
-				depth[y * tw + x] = clampf((Ecotone.SEA_LEVEL - hgt) / SEA_DEPTH, 0.0, 1.0)
+		depth.resize(dw * dh)
+		var grid: PackedFloat32Array = c["grid"]
+		for y in dh:
+			for x in dw:
+				var hgt := grid[(y * gw + x) * 4 + 2]
+				depth[y * dw + x] = clampf((Ecotone.SEA_LEVEL - hgt) / SEA_DEPTH, 0.0, 1.0)
 		var sea := Piece.new()
 		sea.rect = rect
-		sea.tex = _float_texture(tw, th, depth)
+		sea.tex = _float_texture(dw, dh, depth)
+		sea.src = Rect2(0.5, 0.5, dw - 1, dh - 1)
 		var sm := ShaderMaterial.new()
 		sm.shader = SHADER_SEA
 		sm.set_shader_parameter("depth_map", sea.tex)
