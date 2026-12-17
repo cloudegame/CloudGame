@@ -215,7 +215,7 @@ func _strip_field(kind: String) -> TerrainField:
 					t = 0.95
 					h = 0.34 + smoothstep(0.55, 0.8, x + n1 * 0.25) * 0.13 + n2 * 0.03
 					var basin := Vector2((x - SALT_LAKE_STRIP[0].x) * 4.0, y - SALT_LAKE_STRIP[0].y).length()
-					fert = smoothstep(0.2, 1.0, basin + n1 * 0.6 + n2 * 0.4) * 0.4
+					fert = smoothstep(0.4, 0.6, basin + n1 * 0.6 + n2 * 0.4) * 0.4
 			f.set_cell(cx, cy, m, t, h, fert)
 	return f
 
@@ -261,7 +261,7 @@ func _tropics_field() -> TerrainField:
 			var m := 0.02 + smoothstep(0.15, 0.7, x) * 0.66 + smoothstep(0.35, 1.0, y) * 0.3
 			m += (NatureNoise.fbm3(cx * 0.14 + 29.0, cy * 0.14) - 0.5) * 0.3
 			var basin := Vector2((x - SALT_LAKE_TROPICS[0].x) * 2.2, (y - SALT_LAKE_TROPICS[0].y) * 1.3).length()
-			var fert := NatureNoise.fbm3(cx * 0.2 + 70.0, cy * 0.2) * smoothstep(0.12, 0.32, basin + (n - 0.5) * 0.3)
+			var fert := NatureNoise.fbm3(cx * 0.2 + 70.0, cy * 0.2) * smoothstep(0.16, 0.3, basin + (n - 0.5) * 0.3)
 			# Дно котловины ровное: там вода высыхает и оставляет соль.
 			h = lerpf(0.36, h, smoothstep(0.15, 0.45, basin))
 			f.set_cell(cx, cy, m, t, h, fert)
