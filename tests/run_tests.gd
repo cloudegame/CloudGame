@@ -24,6 +24,7 @@ const Biomes = preload("res://scripts/sim/biomes.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
 const ArtLab = preload("res://scripts/view/art_lab.gd")
+const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 
@@ -95,6 +96,7 @@ func _initialize() -> void:
 		"test_geo_seas_cover_ocean",
 		"test_geo_feature_kinds",
 		"test_worldgen_quality_5_seeds",
+		"test_world_map_view",
 	]
 	for t in tests:
 		_current = t
@@ -879,6 +881,12 @@ func test_art_lab_walkers_stay_on_path() -> void:
 		_check(x >= w.min_x and x <= w.max_x, "%s на дорожке: x=%.1f [%.1f, %.1f]" % [w.kind, x, w.min_x, w.max_x])
 		_check(not is_equal_approx(x, start[w.kind]), "%s не стоит на месте" % w.kind)
 	lab.free()
+	_done()
+
+
+## Гладкая карта мира и подписи (#59): tests/test_world_map_view.gd.
+func test_world_map_view() -> void:
+	WorldMapViewTests.new(self).run_all()
 	_done()
 
 
