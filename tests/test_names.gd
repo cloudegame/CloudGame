@@ -128,6 +128,10 @@ func test_rules() -> void:
 	runner._check(not NameRules.is_readable("ьлад"), "начало с мягкого знака — нечитаемо")
 	runner._check(not NameRules.is_readable("ла"), "слишком короткое")
 	runner._check(not NameRules.is_readable("ладомирославичи"), "слишком длинное")
+	for bad in ["пукино", "сисава", "гихрена", "белохер", "педибор", "староблево", "писава", "трупина", "сопличье", "задавонье"]:
+		runner._check(NameRules.readability_problem(bad) == "нежелательное слово", "«%s» отсеивается как нежелательное" % bad)
+	runner._check(NameRules.is_readable("белогов"), "«Белогов» не отсеивается")
+	runner._check(NameRules.is_readable("хублай"), "«Хублай» не отсеивается")
 	runner._check(NameRules.fix_spelling("жыла") == "жила", "жи-ши пишем с и")
 	runner._check(NameRules.fix_spelling("чяща") == "чаща", "ча-ща пишем с а")
 	runner._check(NameRules.fix_spelling("кюв") == "кув", "после к нет ю")
