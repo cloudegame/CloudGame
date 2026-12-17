@@ -8,6 +8,8 @@ extends Node
 ##   godot --path . -- --showcase
 ## Лаборатория карты мира художника (scenes/map_lab.tscn): природная и политическая карта, переход к местности:
 ##   godot --path . -- --map-lab
+## Лаборатория интерфейса художника (scenes/ui_lab.tscn): карточки, панели, иконки, гербы на фиктивных данных:
+##   godot --path . -- --ui-lab [--view=overview|state|settlement|nature|icons|arms]
 ##
 ## Режим скриншотов (см. CLAUDE.md), аргументы после «--»:
 ##   карта мира:  --screenshot=res://shots/world.png --seed=1 [--continents=4] [--days=40] [--zoom=4] [--center=X,Y]
@@ -23,6 +25,7 @@ const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
 const MAP_LAB_SCENE := "res://scenes/map_lab.tscn"
+const UI_LAB_SCENE := "res://scenes/ui_lab.tscn"
 
 
 func _ready() -> void:
@@ -38,6 +41,10 @@ func _ready() -> void:
 	# Лаборатория карты мира художника.
 	if "--map-lab" in args:
 		get_tree().change_scene_to_file.call_deferred(MAP_LAB_SCENE)
+		return
+	# Лаборатория интерфейса художника.
+	if "--ui-lab" in args:
+		get_tree().change_scene_to_file.call_deferred(UI_LAB_SCENE)
 		return
 	if "--prototype" in args:
 		add_child(load(PROTOTYPE_SCENE).instantiate())

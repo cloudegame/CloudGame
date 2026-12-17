@@ -22,6 +22,7 @@ const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
+const UiTests = preload("res://tests/test_ui.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 
@@ -86,6 +87,7 @@ func _initialize() -> void:
 		"test_worldgen_features",
 		"test_worldgen_extreme_params",
 		"test_ecotone",
+		"test_ui",
 		"test_geo_names_unique",
 		"test_geo_names_deterministic",
 		"test_geo_seas_cover_ocean",
@@ -838,6 +840,12 @@ func test_worldgen_extreme_params() -> void:
 ## Переходы между биомами (отображение): тесты в tests/test_ecotone.gd.
 func test_ecotone() -> void:
 	EcotoneTests.new(self).run_all()
+	_done()
+
+
+## Стиль интерфейса (отображение): тесты в tests/test_ui.gd.
+func test_ui() -> void:
+	UiTests.new(self).run_all()
 	_done()
 
 
