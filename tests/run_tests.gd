@@ -23,6 +23,7 @@ const NamesTests = preload("res://tests/test_names.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
+const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 
@@ -93,6 +94,7 @@ func _initialize() -> void:
 		"test_geo_seas_cover_ocean",
 		"test_geo_feature_kinds",
 		"test_worldgen_quality_5_seeds",
+		"test_world_map_view",
 	]
 	for t in tests:
 		_current = t
@@ -846,6 +848,12 @@ func test_ecotone() -> void:
 ## Стиль интерфейса (отображение): тесты в tests/test_ui.gd.
 func test_ui() -> void:
 	UiTests.new(self).run_all()
+	_done()
+
+
+## Гладкая карта мира и подписи (#59): tests/test_world_map_view.gd.
+func test_world_map_view() -> void:
+	WorldMapViewTests.new(self).run_all()
 	_done()
 
 
