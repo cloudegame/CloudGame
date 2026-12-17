@@ -6,7 +6,23 @@ extends RefCounted
 ## переданный генератор, поэтому одна и та же карта при одном seed выглядит одинаково.
 
 # Биомы карты (номера в world_map.gdshader).
-enum Biome { MEADOW, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH, TAIGA }
+# 10–13 — тропики (#57): джунгли, саванна, каменистая пустыня, солончак.
+enum Biome {
+	MEADOW,
+	FOREST,
+	STEPPE,
+	DESERT,
+	SNOW,
+	TUNDRA,
+	SWAMP,
+	MOUNTAIN,
+	BEACH,
+	TAIGA,
+	JUNGLE,
+	SAVANNA,
+	ROCK_DESERT,
+	SALT_FLAT,
+}
 
 const WATER_SCALE := 4  # картинка рек и озёр вчетверо подробнее карты
 const RIVER_MIN_LEN := 6  # клеток: короче — ручей, на карте не рисуем

@@ -113,6 +113,17 @@ jobs:
           shoot eco_snowline_close --art-lab --zoom=2 --center=900,2200
           shoot eco_beach_close --art-lab --zoom=2 --center=950,2560
           shoot eco_swamp_close --art-lab --zoom=3 --center=300,2840
+          # Тропики (#57): джунгли, саванна, жаркая пустыня, солончак.
+          shoot eco_jungle_savanna --art-lab --view=jungle_savanna
+          shoot eco_savanna_steppe --art-lab --view=savanna_steppe
+          shoot eco_hot_desert --art-lab --view=hot_desert
+          shoot eco_tropics --art-lab --view=tropics
+          shoot eco_tropics_far --art-lab --view=tropics_far
+          shoot eco_tropics_night --art-lab --view=tropics --night
+          shoot eco_jungle_close --art-lab --zoom=3 --center=430,3880
+          shoot eco_savanna_close --art-lab --zoom=3 --center=760,3880
+          shoot eco_salt_lake_close --art-lab --zoom=2 --center=560,4526
+          shoot eco_hamada_close --art-lab --zoom=3 --center=900,4520
           # Лаборатория карты мира (scenes/map_lab.tscn): природная и политическая карта, средний масштаб, переход к местности.
           shoot map_world --map-lab --view=world
           shoot map_mid --map-lab --view=mid
@@ -120,6 +131,8 @@ jobs:
           shoot map_political_mid --map-lab --view=political_mid
           shoot map_transition --map-lab --view=transition
           shoot map_close --map-lab --view=close
+          shoot map_tropics --map-lab --view=world --tropics
+          shoot map_tropics_mid --map-lab --tropics --zoom=0.1 --center=330,200
           # Витрина деталей поселения (scenes/settlement_showcase.tscn): деревня днём и ночью, крупные планы, биомы.
           shoot showcase --showcase
           shoot showcase_night --showcase --night

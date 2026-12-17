@@ -8,8 +8,9 @@
 //                16 соседних клеток (B-сплайн), граница биома — плавная кривая;
 //                клеткам моря ставьте 8 (пляж): там, где изрезанный берег заходит в клетку моря, будет песок;
 //   water_map  — FORMAT_R8, реки и озёра 0..1 (удобно рисовать вчетверо крупнее карты, с мягким краем).
-// Номера биомов карты (0–8 совпадают с ground.gdshader, 9 — только на карте):
-//   0 луг, 1 смешанный лес, 2 степь, 3 пустыня, 4 снег, 5 тундра, 6 болото, 7 горы, 8 пляж, 9 тайга.
+// Номера биомов карты (0–8 и 10–13 совпадают с ground.gdshader, 9 — только на карте):
+//   0 луг, 1 смешанный лес, 2 степь, 3 пустыня (пески), 4 снег, 5 тундра, 6 болото, 7 горы, 8 пляж, 9 тайга,
+//   10 джунгли, 11 саванна, 12 каменистая пустыня, 13 солончак (тропики, задача #57).
 // Палитра — docs/art-style.md, раздел «Карта мира».
 //
 // Что рисуется: море с глубиной и береговыми линиями-«волнами», тёмная обводка берега, отмывка рельефа
@@ -64,10 +65,14 @@ vec3 biome_base(int id) {
 	if (id == 6) return hex3(0x768c64);   // болото
 	if (id == 7) return hex3(0xa39784);   // горы
 	if (id == 8) return hex3(0xe6d7a3);   // пляж
+	if (id == 10) return hex3(0x3f7a3c);  // джунгли
+	if (id == 11) return hex3(0xcfab58);  // саванна
+	if (id == 12) return hex3(0xbb8c60);  // каменистая пустыня
+	if (id == 13) return hex3(0xe2d8c4);  // солончак: теплее и серее снега
 	return hex3(0x527650);                // тайга
 }
 
-const int BIOME_COUNT = 10;
+const int BIOME_COUNT = 14;
 
 float height_at(vec2 uv) {
 	return map_bspline(height_map, uv, map_cells).r;
@@ -150,6 +155,32 @@ vec3 biome_pattern(int id, vec3 col, vec2 q, float px, float shade, float shade_
 		col *= 0.97 + 0.05 * nz_value(q * 1.3);
 	} else if (id == 8) {
 		col *= 0.97 + 0.05 * nz_value(q * 1.7);
+	} else if (id == 10) {
+		// Джунгли: сплошной полог крупных крон разного оттенка, глубокие тени между ними.
+		vec2 b = blobs(q * 0.62 + 4.0, 0.46, aa * 1.2);
+		col = mix(col, col * 0.55, b.y * 0.8);
+		float tone = nz_hash12(floor(q * 0.62 + 4.0));
+		col = mix(col, mix(hex3(0x2c5e33), hex3(0x4f8c45), tone), b.x * 0.9);
+		vec2 bh = blobs(q * 0.62 + 4.1, 0.24, aa);
+		col = mix(col, hex3(0x7cb457), bh.x * b.x * 0.5);
+	} else if (id == 11) {
+		// Саванна: пятна красной земли и редкие зонтики акаций с тенью вправо-вниз.
+		col = mix(col, hex3(0xb47a48), smoothstep(0.55, 0.75, nz_fbm3(q * 0.3 + 11.0)) * 0.45);
+		vec2 g = q * 0.55 + 21.0;
+		vec2 b = blobs(g * vec2(1.0, 1.6), 0.2, aa);
+		float some = step(0.68, nz_hash12(floor(g * vec2(1.0, 1.6))));
+		col = mix(col, col * 0.7, b.y * some * 0.7);
+		col = mix(col, hex3(0x6f7436), b.x * some * 0.85);
+	} else if (id == 12) {
+		// Каменистая пустыня: тёмные пятна щебня и мелкие камни.
+		col = mix(col, hex3(0x8f6444), smoothstep(0.5, 0.75, nz_fbm3(q * 0.4 + 6.0)) * 0.5);
+		vec2 b = blobs(q * 1.4 + 2.0, 0.1, aa);
+		col = mix(col, hex3(0x6e4a34), b.x * step(0.5, nz_hash12(floor(q * 1.4 + 2.0))) * 0.7);
+	} else if (id == 13) {
+		// Солончак: светлая корка, сеть соляных многоугольников.
+		vec2 v = nz_voronoi(q * 0.9);
+		col = mix(col, hex3(0xc9b89a), smoothstep(0.5, 0.75, nz_fbm3(q * 0.35 + 3.0)) * 0.4);
+		col = mix(col, hex3(0xb8a68a), (1.0 - smoothstep(0.0, 0.06 + aa, v.y)) * 0.7);
 	}
 	return col;
 }

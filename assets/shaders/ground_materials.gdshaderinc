@@ -3,7 +3,8 @@
 //   #include "res://assets/shaders/noise.gdshaderinc"
 //   #include "res://assets/shaders/ground_materials.gdshaderinc"
 // Номера материалов: 0 трава, 1 лесная подстилка, 2 степь, 3 песок пустыни, 4 снег,
-//   5 тундра, 6 болото, 7 камень гор, 8 пляж, 9 сухая земля полупустыни.
+//   5 тундра, 6 болото, 7 камень гор, 8 пляж, 9 сухая земля полупустыни,
+//   10 подстилка джунглей, 11 трава саванны, 12 каменистая пустыня (хамада), 13 солончак.
 
 // Общие шумы пикселя: считаются один раз и используются всеми биомами.
 struct Ground {
@@ -101,6 +102,46 @@ vec3 biome_color(int id, Ground g) {
 		float dcrack = 1.0 - smoothstep(0.0, 0.05, g.cells.y);
 		col = mix(col, hex3(0x6e5a40), dcrack * 0.55);
 		col += vec3(0.04) * g.relief;
+	} else if (id == 10) {
+		// Подстилка джунглей: влажная красно-бурая почва, тёмные сырые пятна, опавшие листья, ростки.
+		col = mix(hex3(0x3e2a1e), hex3(0x5e3c28), g.big);
+		col = mix(col, hex3(0x2c2118), smoothstep(0.55, 0.7, g.mid) * 0.6);
+		float sprout = smoothstep(0.5, 0.62, g.mid) * smoothstep(0.55, 0.8, nz_value(g.p / 3.0));
+		col = mix(col, mix(hex3(0x2f5a2a), hex3(0x4f8a3a), g.fine), sprout * 0.8);
+		vec2 lc = floor(g.p / 2.2);
+		float jleaf = step(0.97, nz_hash12(lc)) * (1.0 - smoothstep(0.2, 0.42, length(fract(g.p / 2.2) - 0.5)));
+		col = mix(col, nz_hash12(lc + 3.0) < 0.5 ? hex3(0xa8642e) : hex3(0x8a8a3a), jleaf * 0.75);
+		col *= 0.9 + 0.2 * g.fine;
+	} else if (id == 11) {
+		// Трава саванны: высокая золотистая солома, между пучками — красная латеритная земля.
+		col = mix(hex3(0xbf9440), hex3(0xdcb458), g.big);
+		col = mix(col, hex3(0xa65a32), smoothstep(0.56, 0.7, g.mid) * 0.6);
+		col *= 0.8 + 0.34 * g.blades;
+		col = mix(col, hex3(0xf0d98e), step(0.88, g.blades) * 0.35);
+		col *= 1.0 + g.gust * 0.14;
+	} else if (id == 12) {
+		// Каменистая пустыня (хамада): красно-бурая щебёнка, тёмный «загар» на камнях, светлые проплешины.
+		col = mix(hex3(0x9c6e48), hex3(0xbf9064), g.big);
+		col = mix(col, hex3(0xd4b080), smoothstep(0.6, 0.75, g.mid) * 0.45);
+		vec2 hv = nz_voronoi(g.p / 4.5);
+		float hn = nz_hash12(floor(g.p / 4.5));
+		float pebble = (1.0 - smoothstep(0.12, 0.24, hv.x)) * step(0.45, hn);
+		vec3 pcol = hn < 0.8 ? hex3(0x7a4c34) : hex3(0xdcc29a);
+		col = mix(col, pcol * (0.9 + 0.2 * g.fine), pebble * 0.6);
+		col += vec3(0.06) * g.relief;
+		col *= 0.94 + 0.12 * g.fine;
+	} else if (id == 13) {
+		// Солончак: белая соляная корка, многоугольники с валиками, сероватые сырые пятна.
+		col = mix(hex3(0xe4dccb), hex3(0xf4efe3), g.big);
+		col = mix(col, hex3(0xbdb29c), smoothstep(0.6, 0.78, g.mid) * 0.45);
+		// Валики по краям многоугольников: светлый гребень и тень с нижней правой стороны.
+		vec2 sv = nz_voronoi(g.p / 16.0 + (nz_value(g.p / 6.0) - 0.5) * 0.3);
+		float ridge = 1.0 - smoothstep(0.0, 0.08, sv.y);
+		float ridge_sh = 1.0 - smoothstep(0.0, 0.1, nz_voronoi((g.p - vec2(1.2)) / 16.0
+			+ (nz_value((g.p - vec2(1.2)) / 6.0) - 0.5) * 0.3).y);
+		col = mix(col, hex3(0xa89a80), max(ridge_sh - ridge, 0.0) * 0.55);
+		col = mix(col, hex3(0xfffcf4), ridge * 0.8);
+		col *= 0.97 + 0.05 * g.fine;
 	} else {
 		// Пляж: светлый песок, мелкая галька и ракушки.
 		col = mix(hex3(0xdcc48e), hex3(0xeedcae), g.big);

@@ -18,11 +18,28 @@ extends Node2D
 ##   4. Подписи и значки — постоянного размера на экране, каждая группа появляется на своём масштабе.
 
 # Биомы карты (номера в world_map.gdshader), те же, что MapData.Biome.
-enum Biome { MEADOW, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH, TAIGA }
+# 10–13 — тропики (#57): джунгли, саванна, каменистая пустыня, солончак.
+enum Biome {
+	MEADOW,
+	FOREST,
+	STEPPE,
+	DESERT,
+	SNOW,
+	TUNDRA,
+	SWAMP,
+	MOUNTAIN,
+	BEACH,
+	TAIGA,
+	JUNGLE,
+	SAVANNA,
+	ROCK_DESERT,
+	SALT_FLAT,
+}
 
 const GameWorld = preload("res://scripts/sim/game_world.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
+const NatureNoise = preload("res://scripts/view/nature_noise.gd")
 
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 const SHADER_POLITICAL := preload("res://assets/shaders/political_map.gdshader")
@@ -142,6 +159,10 @@ const VIEWS := {
 	"transition": ["nature", 0.24, "mouth"],
 	"close": ["nature", 0.8, "mouth"],
 }
+# --tropics: пробная раскраска юга карты тропическими биомами (пока генератор их не делает, задача #54).
+const TROPICS_FROM := 0.6  # доля высоты карты, с которой начинаются «тропики»
+const TROPICS_JUNGLE_M := 0.55  # влажность, с которой лес становится джунглями
+const TROPICS_SALT_FERT := 0.03  # пустыня с плодородием ниже — солончак
 
 var world
 var camera: CameraController
@@ -180,11 +201,14 @@ func _ready() -> void:
 	var seed_value := 1
 	var zoom_override := 0.0
 	var center_override: Variant = null
+	var tropics := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
 		elif arg.begins_with("--view="):
 			view = arg.get_slice("=", 1)
+		elif arg == "--tropics":
+			tropics = true
 		elif arg.begins_with("--seed="):
 			seed_value = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--zoom="):
@@ -214,6 +238,8 @@ func _ready() -> void:
 			% [seed_value, rivers.size(), lakes.size(), states.size(), Time.get_ticks_msec() - started]
 		)
 	)
+	if tropics:
+		_fake_tropics()
 	RenderingServer.set_default_clear_color(COLOR_BACKGROUND)
 	_build_layers()
 
@@ -291,6 +317,39 @@ func _set_view(view: String) -> void:
 		_:
 			camera.position = _map_size_px() * 0.5
 	hud.text = "Лаборатория карты (%s)   1–6 — виды, M — природа/политика, колесо — масштаб, ПКМ — двигать" % view
+
+
+## Пробные тропики для проверки палитры карты: на юге лес и луг — джунгли или саванна (по влажности),
+## степь — саванна, пустыня — пески, каменистая пустыня (пятнами) или солончак (бесплодная или у озера).
+## Только картинка: государства и подписи уже расставлены по настоящим биомам.
+func _fake_tropics() -> void:
+	var m = world.map
+	for y in m.height:
+		if float(y) / m.height < TROPICS_FROM:
+			continue
+		for x in m.width:
+			var i: int = m.index(x, y)
+			var b := biomes[i]
+			if b == Biome.MEADOW or b == Biome.FOREST or b == Biome.TAIGA:
+				biomes[i] = Biome.JUNGLE if m.moisture[i] >= TROPICS_JUNGLE_M else Biome.SAVANNA
+			elif b == Biome.STEPPE:
+				biomes[i] = Biome.SAVANNA
+			elif b == Biome.DESERT:
+				if m.fertility[i] < TROPICS_SALT_FERT or _near_lake(x, y):
+					biomes[i] = Biome.SALT_FLAT
+				elif NatureNoise.fbm3(x * 0.08, y * 0.08) > 0.55:
+					biomes[i] = Biome.ROCK_DESERT
+
+
+func _near_lake(x: int, y: int) -> bool:
+	var m = world.map
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var nx := clampi(x + dx, 0, m.width - 1)
+			var ny := clampi(y + dy, 0, m.height - 1)
+			if (m.water[m.index(nx, ny)] & m.WATER_LAKE) != 0:
+				return true
+	return false
 
 
 ## Прозрачность слоёв по масштабу камеры: карта растворяется, местность проступает.

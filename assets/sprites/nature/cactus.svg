@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="54" height="84" viewBox="0 0 54 84">
+  <!-- Колонновидный кактус (молочай) жаркой пустыни: ствол с рёбрами и двумя «руками». Основание — (27, 78). -->
+  <defs>
+    <linearGradient id="cg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9cb46a"/>
+      <stop offset="0.45" stop-color="#6c8a46"/>
+      <stop offset="1" stop-color="#435a2e"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="34" cy="78" rx="18" ry="4.5" fill="#1d2840" opacity="0.3"/>
+  <g fill="url(#cg)" stroke="#2f3f20" stroke-width="1.8" stroke-linejoin="round">
+    <path d="M10 50 Q8 34 10 26 Q14 22 17 26 Q18 36 18 46 L22 50 Q16 56 10 50 Z"/>
+    <path d="M44 40 Q46 26 44 20 Q40 16 37 20 Q36 30 36 38 L32 42 Q38 48 44 40 Z"/>
+    <path d="M20 78 Q19 40 20 14 Q27 4 34 14 Q35 40 34 78 Z"/>
+  </g>
+  <path d="M24 16 L24 76 M30 16 L30 76 M13 30 L13 48 M41 24 L41 40" stroke="#38502a" stroke-width="1.1" opacity="0.8"/>
+  <path d="M22 18 L22 72 M11 30 L11 46 M39 22 L39 36" stroke="#d2e0a0" stroke-width="1.4" stroke-linecap="round" opacity="0.7"/>
+  <circle cx="27" cy="9" r="2.4" fill="#e8c84a" stroke="#9a7a28" stroke-width="0.8"/>
+</svg>

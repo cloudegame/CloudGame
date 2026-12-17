@@ -40,6 +40,17 @@ const BEACH_SLOPE := Vector2(0.1, 0.5)
 const CONIFER_TE := Vector2(0.32, 0.5)  # холоднее — больше елей и пихт
 const TREE_SIZE_TE := Vector2(0.13, 0.34)  # у границы леса деревья мельчают
 const TREE_SIZE_MIN := 0.5
+# Тропики (задача #57): жарко — вместо леса джунгли, вместо степи саванна, в пустыне — каменистая пустыня.
+const TROPIC_TE := Vector2(0.74, 0.86)  # примерно +20…+27 °C на уровне моря
+const JUNGLE_M := Vector2(0.5, 0.84)  # джунглям нужно очень влажно; суше — саванна
+const SAVANNA_OPEN := 0.9  # насколько саванна разрежает рощи (деревья там — редкие акации)
+const ACACIA_M := Vector2(0.12, 0.5)  # чем влажнее саванна, тем больше акаций
+const HAMADA_TE := Vector2(0.68, 0.8)  # каменистая пустыня — в жаркой пустыне (плато прохладнее низин)
+const HAMADA_M := Vector2(0.1, 0.3)  # в сухом
+const HAMADA_ALT := Vector2(0.08, 0.26)  # и повыше: пески лежат в низинах, щебень — на плато
+const SALT_FERT := Vector2(0.02, 0.16)  # солончак: засолённая (бесплодная) земля,
+const SALT_M := Vector2(0.12, 0.28)  # сухо
+const SALT_SLOPE := Vector2(0.04, 0.14)  # и ровно (дно высохших солёных озёр)
 const CLUMP_PX := 90.0  # размер рощ и перелесков, пиксели
 const CLUMP_EDGE := 0.07  # мягкость края рощи
 const CLUMP_STRETCH := 1.8  # растяжка шума рощ, чтобы значения шли почти от 0 до 1
@@ -60,7 +71,9 @@ static func clump_at(p: Vector2) -> float:
 ##   water — море, alt — высота над морем, te — температура с учётом высоты,
 ##   forest — лесистость местности 0..1, canopy — есть ли тут сама роща (0..1, с учётом пятен),
 ##   conifer — доля хвойных, tree_size — размер деревьев, grass — травяной покров, dryness — сухость травы,
-##   tundra, sand, earth, rock, snow, beach, swamp — веса покрытия земли.
+##   tundra, sand, earth, rock, snow, beach, swamp, hamada, salt — веса покрытия земли;
+##   tropic — насколько жарко (тропики), jungle / savanna — доля джунглей и саванны,
+##   acacia — густота редких акаций саванны (0..1).
 static func describe(v: Vector4, s: float, p: Vector2) -> Dictionary:
 	var m := v.x
 	var alt := clampf((v.z - SEA_LEVEL) / (1.0 - SEA_LEVEL), 0.0, 1.0)
@@ -69,12 +82,19 @@ static func describe(v: Vector4, s: float, p: Vector2) -> Dictionary:
 	var rock := maxf(_ss(ROCK_SLOPE, s), (1.0 - _ss(ROCK_COLD, te)) * _ss(ROCK_ALT, alt))
 	var beach_w := lerpf(BEACH_FLAT, BEACH_STEEP, _ss(BEACH_SLOPE, s))
 	var warm := _ss(WARM_TE, te)
+	var tropic := _ss(TROPIC_TE, te)
+	var jungle := tropic * _ss(JUNGLE_M, m)
+	var savanna := tropic * (1.0 - _ss(JUNGLE_M, m))
 	# Болото вытесняет пляж: у очень влажного низкого берега — топь и камыш, а не песок.
 	var swamp := _ss(SWAMP_M, m) * (1.0 - _ss(SWAMP_ALT, alt)) * (1.0 - _ss(SWAMP_SLOPE, s)) * warm
 	var beach := (1.0 - smoothstep(beach_w * 0.5, beach_w, alt)) * (1.0 - snow) * (1.0 - swamp)
+	var salt := (1.0 - _ss(SALT_FERT, v.w)) * (1.0 - _ss(SALT_M, m)) * (1.0 - _ss(SALT_SLOPE, s)) * warm * (1.0 - beach)
+	var hamada := (1.0 - _ss(HAMADA_M, m)) * _ss(HAMADA_TE, te) * _ss(HAMADA_ALT, alt) * (1.0 - salt) * (1.0 - beach)
 	# Лесистость по влаге даёт рощи и перелески (пятна), холод — редкий низкий лес (деревья поодиночке).
-	var woods := _ss(FOREST_M, m) * (1.0 - _ss(FOREST_SLOPE, s))
+	# В тропиках: саванна разрежает рощи, джунгли — сплошной лес.
+	var woods := maxf(_ss(FOREST_M, m) * (1.0 - savanna * SAVANNA_OPEN), jungle) * (1.0 - _ss(FOREST_SLOPE, s))
 	woods *= (1.0 - beach) * (1.0 - swamp * 0.85) * (1.0 - snow) * lerpf(0.85, 1.0, v.w)
+	var earth := _ss(EARTH_RISE, m) * (1.0 - _ss(EARTH_FALL, m)) * warm * EARTH_MAX
 	var density := _ss(FOREST_TE, te)
 	var canopy := 0.0
 	if woods > 0.02:
@@ -87,15 +107,21 @@ static func describe(v: Vector4, s: float, p: Vector2) -> Dictionary:
 		"canopy": canopy,
 		"conifer": 1.0 - _ss(CONIFER_TE, te),
 		"tree_size": lerpf(TREE_SIZE_MIN, 1.0, _ss(TREE_SIZE_TE, te)),
-		"grass": _ss(GRASS_M, m) * warm * (1.0 - swamp * 0.7) * (1.0 - beach),
+		"grass": _ss(GRASS_M, m) * warm * (1.0 - swamp * 0.7) * (1.0 - beach) * (1.0 - salt),
 		"dryness": 1.0 - _ss(GREEN_M, m),
 		"tundra": (1.0 - _ss(TUNDRA_TE, te)) * (1.0 - beach),
-		"sand": (1.0 - _ss(SAND_M, m)) * warm,
-		"earth": _ss(EARTH_RISE, m) * (1.0 - _ss(EARTH_FALL, m)) * warm * EARTH_MAX * (1.0 - beach),
+		"sand": (1.0 - _ss(SAND_M, m)) * warm * (1.0 - hamada) * (1.0 - salt),
+		"earth": earth * (1.0 - beach) * (1.0 - hamada) * (1.0 - salt),
 		"rock": rock,
 		"snow": snow,
 		"beach": beach,
 		"swamp": swamp,
+		"hamada": hamada,
+		"salt": salt,
+		"tropic": tropic,
+		"jungle": jungle,
+		"savanna": savanna,
+		"acacia": savanna * _ss(ACACIA_M, m) * (1.0 - _ss(FOREST_SLOPE, s)) * (1.0 - beach),
 		"fertility": v.w,
 	}
 
@@ -127,6 +153,15 @@ static func shader_params() -> Dictionary:
 		"beach_steep": BEACH_STEEP,
 		"beach_slope": BEACH_SLOPE,
 		"earth_max": EARTH_MAX,
+		"tropic_te": TROPIC_TE,
+		"jungle_m": JUNGLE_M,
+		"savanna_open": SAVANNA_OPEN,
+		"hamada_te": HAMADA_TE,
+		"hamada_m": HAMADA_M,
+		"hamada_alt": HAMADA_ALT,
+		"salt_fert": SALT_FERT,
+		"salt_m": SALT_M,
+		"salt_slope": SALT_SLOPE,
 		"clump_px": CLUMP_PX,
 		"clump_edge": CLUMP_EDGE,
 		"clump_stretch": CLUMP_STRETCH,

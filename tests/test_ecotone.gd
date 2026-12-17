@@ -20,6 +20,10 @@ func run_all() -> void:
 	test_snow_and_beach_by_slope()
 	test_swamp_replaces_beach()
 	test_shader_params_match_uniforms()
+	test_tropics_jungle_savanna_desert()
+	test_savanna_turns_to_steppe_when_cooler()
+	test_hot_desert_sand_rock_salt()
+	test_tropical_map_palette()
 
 
 func test_noise_range_and_determinism() -> void:
@@ -84,3 +88,55 @@ func test_shader_params_match_uniforms() -> void:
 	for key in Ecotone.shader_params():
 		var found := code.contains("uniform float " + key) or code.contains("uniform vec2 " + key)
 		runner._check(found, "в terrain.gdshader есть uniform %s" % key)
+
+
+## Тропики (#57): влажно — сплошные джунгли без хвойных, суше — саванна с редкими акациями, совсем сухо — пески.
+func test_tropics_jungle_savanna_desert() -> void:
+	var jungle := Ecotone.describe(Vector4(0.95, 0.95, 0.35, 0.6), 0.0, Vector2.ZERO)
+	runner._check(jungle.jungle > 0.9 and jungle.canopy > 0.9, "в жарком и влажном — сплошные джунгли")
+	runner._check(jungle.conifer < 0.01, "в джунглях нет хвойных")
+	var savanna := Ecotone.describe(Vector4(0.35, 0.95, 0.35, 0.6), 0.0, Vector2.ZERO)
+	runner._check(savanna.savanna > 0.9 and savanna.forest < 0.1, "суше — саванна, рощ почти нет")
+	runner._check(savanna.acacia > 0.2 and savanna.grass > 0.9, "в саванне трава и акации")
+	var desert := Ecotone.describe(Vector4(0.0, 0.95, 0.33, 0.5), 0.0, Vector2.ZERO)
+	runner._check(desert.sand > 0.9 and desert.acacia < 0.01, "совсем сухо — пески без акаций")
+	# Влажность убывает — джунгли плавно уступают саванне (без скачков).
+	var prev: float = jungle.jungle
+	var max_step := 0.0
+	for i in range(1, 101):
+		var d := Ecotone.describe(Vector4(0.95 - i * 0.0095, 0.95, 0.35, 0.6), 0.0, Vector2.ZERO)
+		max_step = maxf(max_step, absf(d.jungle - prev))
+		prev = d.jungle
+	runner._check(max_step < 0.06, "переход джунгли → саванна плавный (шаг %f)" % max_step)
+
+
+## Саванна к холоду переходит в степь; умеренный пояс тропики не трогают.
+func test_savanna_turns_to_steppe_when_cooler() -> void:
+	var hot := Ecotone.describe(Vector4(0.34, 0.95, 0.42, 0.6), 0.0, Vector2.ZERO)
+	var mild := Ecotone.describe(Vector4(0.34, 0.6, 0.42, 0.6), 0.0, Vector2.ZERO)
+	runner._check(hot.savanna > 0.9 and mild.savanna < 0.01, "саванна в жарком, степь в умеренном")
+	runner._check(mild.tropic == 0.0 and mild.hamada == 0.0 and mild.jungle == 0.0, "в умеренном поясе нет тропиков")
+
+
+## Жаркая пустыня: в низине пески, на плато щебень; бесплодная ровная сухая земля — солончак.
+func test_hot_desert_sand_rock_salt() -> void:
+	var low := Ecotone.describe(Vector4(0.05, 0.95, 0.33, 0.4), 0.0, Vector2.ZERO)
+	var high := Ecotone.describe(Vector4(0.05, 0.98, 0.5, 0.4), 0.0, Vector2.ZERO)
+	runner._check(low.sand > 0.8 and low.hamada < 0.1, "в низине — пески")
+	runner._check(high.hamada > 0.8 and high.sand < 0.2, "на плато — каменистая пустыня")
+	var salt := Ecotone.describe(Vector4(0.05, 0.95, 0.34, 0.0), 0.0, Vector2.ZERO)
+	runner._check(salt.salt > 0.9 and salt.sand < 0.1 and salt.grass < 0.1, "бесплодная ровная низина — солончак")
+	var slope := Ecotone.describe(Vector4(0.05, 0.95, 0.34, 0.0), 0.5, Vector2.ZERO)
+	runner._check(slope.salt < 0.05, "на склоне соль не лежит")
+
+
+## Палитра карты: у тропических биомов (10–13) свой цвет и узор в world_map.gdshader.
+func test_tropical_map_palette() -> void:
+	var MapData = load("res://scripts/view/map_data.gd")
+	runner._check(MapData.Biome.SALT_FLAT == 13 and MapData.Biome.JUNGLE == 10, "номера тропических биомов карты")
+	var code: String = load("res://assets/shaders/world_map.gdshader").code
+	runner._check(code.contains("const int BIOME_COUNT = 14;"), "карта знает 14 биомов")
+	var ground: String = load("res://assets/shaders/ground_materials.gdshaderinc").code
+	for id in range(10, 14):
+		runner._check(code.contains("id == %d" % id), "у биома %d есть цвет и узор на карте" % id)
+		runner._check(ground.contains("id == %d" % id), "у биома %d есть материал земли" % id)
