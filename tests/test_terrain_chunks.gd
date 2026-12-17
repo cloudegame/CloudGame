@@ -99,6 +99,17 @@ func test_load_and_unload() -> void:
 		if t.loaded.has(k):
 			left += 1
 	runner._check(left == 0, "участки, ушедшие далеко с экрана, выгружены")
+	var lakes_ok := true
+	for id in t._lake_pieces:
+		var r: Rect2i = t._lake_rects[id].grow(TerrainChunks.FIELD_MARGIN)
+		var near := false
+		for k in t.loaded:
+			var kr := Rect2i(k * TerrainChunks.CHUNK_CELLS, Vector2i.ONE * TerrainChunks.CHUNK_CELLS)
+			if kr.intersects(r):
+				near = true
+		if not near:
+			lakes_ok = false
+	runner._check(lakes_ok, "озёра далеко от построенных участков выгружены")
 	var nodes_ok := true
 	for k in t.loaded:
 		if not is_instance_valid(t.loaded[k]["ground"]):

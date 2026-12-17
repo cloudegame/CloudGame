@@ -344,9 +344,13 @@ func update_view(view: Rect2, z: float, active: bool) -> void:
 	var keep := {}
 	for key in chunks_in_rect(rect, KEEP_MARGIN, chunk_px, chunks_x, chunks_y):
 		keep[key] = true
+	var unloaded := false
 	for key in loaded.keys():
 		if not keep.has(key):
 			_unload(key)
+			unloaded = true
+	if unloaded:
+		_unload_far_lakes()
 	var show_grass := detail_zoom >= GRASS_ZOOM
 	for key in loaded:
 		var g: Node2D = loaded[key]["grass"]
@@ -694,6 +698,23 @@ func _build_lakes_near(key: Vector2i) -> void:
 			var id: int = _lake_id[y * m.width + x]
 			if id >= 0 and not _lake_pieces.has(id):
 				_lake_pieces[id] = _build_lake(id)
+
+
+## Выгрузить озёра, которых не касается ни один построенный участок (камера ушла от них).
+func _unload_far_lakes() -> void:
+	for id in _lake_pieces.keys():
+		var cells: Rect2i = _lake_rects[id].grow(FIELD_MARGIN)
+		var c0 := Vector2i(floori(float(cells.position.x) / CHUNK_CELLS), floori(float(cells.position.y) / CHUNK_CELLS))
+		var c1 := Vector2i(floori(float(cells.end.x - 1) / CHUNK_CELLS), floori(float(cells.end.y - 1) / CHUNK_CELLS))
+		var used := false
+		for cy in range(c0.y, c1.y + 1):
+			for cx in range(c0.x, c1.x + 1):
+				if loaded.has(Vector2i(cx, cy)):
+					used = true
+		if not used:
+			_water_layer.remove_child(_lake_pieces[id])
+			_lake_pieces[id].free()
+			_lake_pieces.erase(id)
 
 
 func _build_lake(id: int) -> Piece:
