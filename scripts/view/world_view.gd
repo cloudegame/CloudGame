@@ -1,11 +1,15 @@
 extends Node2D
-## Карта мира версии 0.1: биомы со светотенью рельефа, озёра, реки (ширина по расходу воды),
+## Карта мира версии 0.1: гладкая природная карта художника (world_map.gdshader) по настоящим данным мира —
+## рельеф, биомы, реки и озёра без клеток и «лесенки» на любом масштабе; подписи без наложений;
 ## сетка участков вблизи, дата и скорость времени.
 ## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
 
 const GameWorld = preload("res://scripts/sim/game_world.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
+const MapData = preload("res://scripts/view/map_data.gd")
+const LabelLayout = preload("res://scripts/view/label_layout.gd")
+const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
 const FIT_MARGIN := 0.96  # карта целиком занимает 96% экрана
@@ -14,63 +18,42 @@ const ZOOM_IN_MAX := 6.0  # максимальное приближение (к�
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
-const HILLSHADE := 2.2  # сила светотени рельефа
-const HILLSHADE_MIN := 0.72
-const HILLSHADE_MAX := 1.22
+const RIVER_SEED_SALT := 7919  # генератор сдвига точек рек: seed мира × это (рисунок рек не меняется)
 
-# Цвета моря по глубине: [верхняя граница высоты относительно уровня моря, цвет].
-const SEA_COLORS := [
-	[-0.45, Color("16365c")],  # глубокое море
-	[-0.1, Color("1f4f7f")],  # море
-	[0.0, Color("3a78a6")],  # шельф, мелководье у берега
-]
-const COLOR_LAKE := Color("4f8fb8")
-const COLOR_RIVER := Color("3f80b4")
-const RIVER_MIN_PX := 1.5  # самая тонкая река — не тоньше стольких пикселей мира
-
-# Подписи географических объектов (временные, до настоящей карты #34): размер шрифта на экране
-# и с какого приближения (доля от масштаба «карта целиком») видна подпись. 0 — видна всегда.
+# Подписи географических объектов: размер шрифта на экране и цвет.
+# Какие подписи видны на масштабе и как они не пересекаются — label_layout.gd.
 const LABEL_STYLES := {
-	"continent": [22, 0.0, Color("fff4d6")],
-	"ocean": [20, 0.0, Color("cfe6ff")],
-	"sea": [14, 0.0, Color("cfe6ff")],
-	"bay": [12, 1.6, Color("cfe6ff")],
-	"island": [12, 1.6, Color("fff4d6")],
-	"range": [13, 0.0, Color("f0dcc0")],
-	"peak": [11, 2.5, Color("f0dcc0")],
-	"river": [11, 1.6, Color("d6ecff")],
-	"lake": [11, 2.5, Color("d6ecff")],
-	"forest": [12, 1.6, Color("dff0c8")],
-	"desert": [12, 1.6, Color("fff0c0")],
+	"continent": [22, Color("fff4d6")],
+	"ocean": [20, Color("cfe6ff")],
+	"sea": [15, Color("cfe6ff")],
+	"bay": [12, Color("cfe6ff")],
+	"island": [12, Color("fff4d6")],
+	"range": [13, Color("f0dcc0")],
+	"peak": [11, Color("f0dcc0")],
+	"river": [11, Color("d6ecff")],
+	"lake": [11, Color("d6ecff")],
+	"forest": [12, Color("dff0c8")],
+	"desert": [12, Color("fff0c0")],
 }
-const RIVER_MAJOR_ZOOM := 1.0  # главные реки видны с этого масштаба (доля от «карта целиком»), притоки — по стилю
 const LABEL_OUTLINE := 4
 const COLOR_LABEL_OUTLINE := Color(0, 0, 0, 0.75)
+const LABEL_GAP_PX := 8.0  # наименьший зазор между подписями на экране
+const LABEL_SCREEN_MARGIN := 4.0  # подпись не ближе стольких пикселей к краю экрана
 const PEAK_MARK_PX := 3.0  # значок вершины на экране
-
-# Цвета биомов на карте (номер биома в WorldMap → цвет). Гамма — из docs/art-style.md.
-const BIOME_COLORS := [
-	Color("3a78a6"),  # вода
-	Color("a3a07c"),  # тундра
-	Color("35573a"),  # тайга
-	Color("4c7a3a"),  # смешанный лес
-	Color("62903f"),  # широколиственный лес
-	Color("c4ad66"),  # степь
-	Color("dcc78f"),  # пустыня
-	Color("5f7048"),  # болото
-	Color("8a7d70"),  # горы
-	Color("eef0f2"),  # снега
-	Color("d8c78e"),  # побережье
-]
 
 var world
 var time := TimeControl.new()
 var camera: CameraController
-var map_texture: ImageTexture
+var map_rect: ColorRect
+var grid_layer: Node2D  # сетка участков (в координатах мира, поверх карты)
+var label_layer: Node2D  # подписи (в координатах экрана)
 var hud: Label
-var river_lines: Array = []  # [ширина в пикселях мира, PackedVector2Array отрезков]
-var labels: Array = []  # [текст, точка в пикселях мира, угол, размер шрифта, мин. масштаб, цвет, вид]
+var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
+var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
+var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
+var _label_screen := Vector2.ZERO
+var _label_hud := Rect2()  # место строки подсказки, для которого посчитаны _shown (число строк меняется)
 
 
 func _ready() -> void:
@@ -107,10 +90,8 @@ func _ready() -> void:
 			% [seed_value, world.map.width, world.map.height, Time.get_ticks_msec() - started]
 		)
 	)
-	map_texture = ImageTexture.create_from_image(_render_map_image())
-	river_lines = _build_river_lines()
+	_build_map()
 	labels = _build_labels()
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	var map_size := _map_size_px()
 	camera = CameraController.new()
@@ -123,6 +104,13 @@ func _ready() -> void:
 	camera.zoom_min = fit * ZOOM_OUT_LIMIT
 	camera.zoom_max = ZOOM_IN_MAX
 	camera.zoom = Vector2(fit, fit)
+
+	# Подписи — в координатах экрана (постоянный размер), под строкой подсказки.
+	var labels_canvas := CanvasLayer.new()
+	add_child(labels_canvas)
+	label_layer = Node2D.new()
+	labels_canvas.add_child(label_layer)
+	label_layer.draw.connect(_draw_labels)
 
 	var hud_layer := CanvasLayer.new()
 	add_child(hud_layer)
@@ -148,7 +136,9 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 			center = _coast_near_center()
 		camera.position = (Vector2(center) + Vector2(0.5, 0.5)) * CELL_PX
 	_update_hud(Vector2i(-1, -1))
-	queue_redraw()
+	_redraw()
+	await get_tree().process_frame
+	_redraw()  # подписи раскладываются по уже применённому положению камеры
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var abs_path := ProjectSettings.globalize_path(path)
@@ -162,7 +152,13 @@ func _process(delta: float) -> void:
 	world.step_days(time.advance(delta))
 	var mouse_cell := _cell_at(camera.screen_to_world(get_viewport().get_mouse_position()))
 	_update_hud(mouse_cell)
+	_redraw()
+
+
+func _redraw() -> void:
 	queue_redraw()
+	grid_layer.queue_redraw()
+	label_layer.queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -223,55 +219,143 @@ func _update_hud(cell: Vector2i) -> void:
 
 
 func _draw() -> void:
-	var view_rect := camera.visible_world_rect()
-	draw_rect(view_rect.grow(CELL_PX), COLOR_BACKGROUND)
-	draw_texture_rect(map_texture, Rect2(Vector2.ZERO, _map_size_px()), false)
-	for item in river_lines:
-		draw_multiline(item[1], COLOR_RIVER, item[0])
-	if camera.zoom.x >= CHUNK_GRID_ZOOM:
-		_draw_chunk_grid(view_rect)
-	_draw_labels(view_rect)
+	# Фон вокруг карты; сама карта — прямоугольник с шейдером (map_rect), сетка и подписи — поверх.
+	draw_rect(camera.visible_world_rect().grow(CELL_PX), COLOR_BACKGROUND)
 
 
-## Подписи объектов: постоянного размера на экране, мелкие объекты — только при приближении.
-func _draw_labels(view_rect: Rect2) -> void:
+## Гладкая природная карта художника (world_map.gdshader) по данным мира.
+func _build_map() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world.params.seed_value * RIVER_SEED_SALT + 13
+	var data := MapData.new()
+	data.build(world, rng)
+	map_rect = ColorRect.new()
+	map_rect.size = _map_size_px()
+	map_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = SHADER_MAP
+	var params := data.map_shader_params()
+	for key in params:
+		mat.set_shader_parameter(key, params[key])
+	map_rect.material = mat
+	add_child(map_rect)
+	grid_layer = Node2D.new()
+	add_child(grid_layer)
+	grid_layer.draw.connect(_draw_chunk_grid)
+
+
+## Подписи объектов: постоянного размера на экране; какие видны — решает LabelLayout
+## (размер объекта на экране, важность, наложения, край экрана).
+func _draw_labels() -> void:
 	var font := ThemeDB.fallback_font
-	var z := camera.zoom.x
-	var rel := z / fit_zoom
-	var inv := 1.0 / z
-	for l in labels:
-		if rel < l[4] or not view_rect.has_point(l[1]):
-			continue
-		if l[6] == "peak":
-			draw_set_transform(l[1], 0.0, Vector2(inv, inv))
+	var view := get_viewport().get_canvas_transform()
+	var screen := get_viewport_rect().size
+	var hud_rect := Rect2(hud.position, hud.get_minimum_size()) if hud != null else Rect2()
+	if view != _label_view or screen != _label_screen or hud_rect != _label_hud:
+		_label_view = view
+		_label_screen = screen
+		_label_hud = hud_rect
+		_shown = _layout_labels(view, screen)
+	for item in _shown:
+		var l: Dictionary = labels[item[0]]
+		var p: Vector2 = view * l["pos"]
+		if l["kind"] == "peak":
 			var r := PEAK_MARK_PX
-			draw_colored_polygon(PackedVector2Array([Vector2(0, -r), Vector2(r, r * 0.8), Vector2(-r, r * 0.8)]), l[5])
-			draw_set_transform(l[1] + Vector2(0, -r * 2.0 * inv), 0.0, Vector2(inv, inv))
-		else:
-			draw_set_transform(l[1], l[2], Vector2(inv, inv))
-		var size := font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[3])
-		var pos := Vector2(-size.x * 0.5, size.y * 0.3)
-		draw_string_outline(font, pos, l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[3], LABEL_OUTLINE, COLOR_LABEL_OUTLINE)
-		draw_string(font, pos, l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[3], l[5])
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			label_layer.draw_colored_polygon(
+				PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, r * 0.8), p + Vector2(-r, r * 0.8)]), l["color"]
+			)
+		var c: Vector2 = item[1]
+		var size: Vector2 = l["size"]
+		label_layer.draw_set_transform(c, l["angle"], Vector2.ONE)
+		var base := Vector2(-size.x * 0.5, -size.y * 0.5 + font.get_ascent(l["font"]))
+		label_layer.draw_string_outline(
+			font, base, l["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, l["font"], LABEL_OUTLINE, COLOR_LABEL_OUTLINE
+		)
+		label_layer.draw_string(font, base, l["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, l["font"], l["color"])
+	label_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Какие подписи показать при этом положении камеры: [номер в labels, середина на экране].
+func _layout_labels(view: Transform2D, screen: Vector2) -> Array:
+	var cell_px: float = CELL_PX * view.get_scale().x
+	var screen_rect := Rect2(Vector2.ZERO, screen).grow(-LABEL_SCREEN_MARGIN)
+	var cand: Array = []
+	var index: Array = []
+	for k in labels.size():
+		var l: Dictionary = labels[k]
+		var size: Vector2 = l["size"]
+		if not LabelLayout.wanted(l["kind"], l["extent"], cell_px, size.x):
+			continue
+		var p: Vector2 = view * l["pos"]
+		if not screen_rect.grow(size.x).has_point(p):
+			continue  # далеко за краем экрана
+		index.append(k)
+		cand.append(
+			{"center": _label_center(l, p), "angle": l["angle"], "size": size, "kind": l["kind"], "weight": l["extent"]}
+		)
+	var reserved: Array = []
+	if _label_hud.has_area():
+		reserved.append(_label_hud)
+	var out: Array = []
+	for i in LabelLayout.place(cand, screen_rect, reserved, LABEL_GAP_PX):
+		out.append([index[i], cand[i]["placed"]])
+	return out
+
+
+## Середина подписи на экране: у вершины — над значком.
+func _label_center(l: Dictionary, p: Vector2) -> Vector2:
+	if l["kind"] == "peak":
+		return p - Vector2(0, PEAK_MARK_PX * 2.0 + l["size"].y * 0.5)
+	return p
 
 
 ## Подписи из списка географических объектов мира (названия даёт генератор мира).
 func _build_labels() -> Array:
+	var font := ThemeDB.fallback_font
 	var out := []
 	for f in world.map.features:
 		var style: Array = LABEL_STYLES.get(f["kind"], [])
 		if style.is_empty() or f.get("title", "") == "":
 			continue
-		var min_zoom: float = style[1]
-		if f["kind"] == "river" and not f.has("tributary_of"):
-			min_zoom = RIVER_MAJOR_ZOOM
-		out.append([f["title"], f["label"] * CELL_PX, f["label_angle"], style[0], min_zoom, style[2], f["kind"]])
+		var text: String = f["title"]
+		var fsize: int = style[0]
+		(
+			out
+			. append(
+				{
+					"text": text,
+					"pos": f["label"] * CELL_PX,
+					"angle": f["label_angle"],
+					"font": fsize,
+					"color": style[1],
+					"kind": f["kind"],
+					"extent": _feature_extent(f),
+					"size": font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize),
+				}
+			)
+		)
 	return out
 
 
+## Размер объекта в клетках: длина у рек и хребтов, поперечник (корень из площади) у остальных.
+static func _feature_extent(f: Dictionary) -> float:
+	match f["kind"]:
+		"river":
+			return float(f.get("length", 0))
+		"range":
+			var pts: PackedVector2Array = f["points"]
+			var length := 0.0
+			for i in range(1, pts.size()):
+				length += pts[i - 1].distance_to(pts[i])
+			return length
+	return sqrt(float(f.get("cells", 0)))
+
+
 ## Границы участков — только те, что попадают в кадр.
-func _draw_chunk_grid(view_rect: Rect2) -> void:
+func _draw_chunk_grid() -> void:
+	if camera.zoom.x < CHUNK_GRID_ZOOM:
+		return
+	var view_rect := camera.visible_world_rect()
 	var m = world.map
 	var step: float = m.chunk_size * CELL_PX
 	var size := _map_size_px()
@@ -279,69 +363,11 @@ func _draw_chunk_grid(view_rect: Rect2) -> void:
 	var x0 := maxi(1, int(ceil(view_rect.position.x / step)))
 	var x1 := mini(m.chunks_x - 1, int(floor(view_rect.end.x / step)))
 	for cx in range(x0, x1 + 1):
-		draw_line(Vector2(cx * step, 0), Vector2(cx * step, size.y), COLOR_CHUNK_GRID, line_w)
+		grid_layer.draw_line(Vector2(cx * step, 0), Vector2(cx * step, size.y), COLOR_CHUNK_GRID, line_w)
 	var y0 := maxi(1, int(ceil(view_rect.position.y / step)))
 	var y1 := mini(m.chunks_y - 1, int(floor(view_rect.end.y / step)))
 	for cy in range(y0, y1 + 1):
-		draw_line(Vector2(0, cy * step), Vector2(size.x, cy * step), COLOR_CHUNK_GRID, line_w)
-
-
-## Картинка карты: одна точка на клетку, цвет по биому со светотенью рельефа (свет с северо-запада).
-func _render_map_image() -> Image:
-	var m = world.map
-	var sea: float = world.params.sea_level
-	var data := PackedByteArray()
-	data.resize(m.width * m.height * 3)
-	for y in m.height:
-		for x in m.width:
-			var i: int = y * m.width + x
-			var hgt: float = m.heights[i]
-			var c: Color
-			if m.is_sea(x, y):
-				c = _band_color(SEA_COLORS, hgt - sea)
-			elif m.is_lake(x, y):
-				c = COLOR_LAKE
-			else:
-				c = BIOME_COLORS[m.biome[i]]
-				var nw: float = m.heights[maxi(y - 1, 0) * m.width + maxi(x - 1, 0)]
-				var shade := clampf(1.0 + (hgt - nw) * HILLSHADE * 10.0, HILLSHADE_MIN, HILLSHADE_MAX)
-				c = Color(c.r * shade, c.g * shade, c.b * shade)
-			data[i * 3] = clampi(int(c.r * 255.0), 0, 255)
-			data[i * 3 + 1] = clampi(int(c.g * 255.0), 0, 255)
-			data[i * 3 + 2] = clampi(int(c.b * 255.0), 0, 255)
-	return Image.create_from_data(m.width, m.height, false, Image.FORMAT_RGB8, data)
-
-
-## Реки — отрезки от клетки к клетке ниже по течению, сгруппированные по ширине (меньше вызовов отрисовки).
-func _build_river_lines() -> Array:
-	var m = world.map
-	var groups := {}
-	for i in m.cell_count():
-		var width_cells: float = m.river_width(i)
-		if width_cells <= 0.0:
-			continue
-		var to: int = m.flow_to[i]
-		if to < 0:
-			continue
-		var px := maxf(width_cells * CELL_PX, RIVER_MIN_PX)
-		var key := snappedf(px, 0.5)
-		if not groups.has(key):
-			groups[key] = PackedVector2Array()
-		var a := (Vector2(i % m.width, i / m.width) + Vector2(0.5, 0.5)) * CELL_PX
-		var b := (Vector2(to % m.width, to / m.width) + Vector2(0.5, 0.5)) * CELL_PX
-		groups[key].append(a)
-		groups[key].append(b)
-	var out := []
-	for key in groups:
-		out.append([key, groups[key]])
-	return out
-
-
-static func _band_color(bands: Array, h: float) -> Color:
-	for b in bands:
-		if h < b[0]:
-			return b[1]
-	return bands[-1][1]
+		grid_layer.draw_line(Vector2(0, cy * step), Vector2(size.x, cy * step), COLOR_CHUNK_GRID, line_w)
 
 
 ## Клетка берега (суша рядом с морем), ближайшая к центру карты — для приближенного кадра.

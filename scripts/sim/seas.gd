@@ -6,6 +6,8 @@ extends RefCounted
 ##    Далёкая от суши открытая вода — океаны. Остальное (прибрежная вода, проливы между континентами)
 ##    делится на окраинные моря примерно равного размера.
 ## 3. Мелкие обрывки присоединяются к соседней области. Каждая клетка моря принадлежит ровно одной области.
+## 4. Моря меньше SEA_MIN_AREA сливаются с соседней областью (с которой у них самая длинная граница):
+##    на карте несколько крупных морей, а не десятки мелких (#59).
 ## Без узлов Godot. Случайность не нужна: деление зависит только от формы берегов.
 
 const SAMPLE_STEP := 4  # шаг грубой сетки для оценки закрытости, клеток
@@ -18,8 +20,9 @@ const OPEN_OCEAN_DIST := 12  # открытый океан не ближе к с
 const BAY_MIN_CELLS := 60  # меньший закрытый участок — не отдельный залив
 const BAY_MAX_CELLS := 1500  # больший закрытый участок — внутреннее море, а не залив
 const OCEAN_MIN_CELLS := 2500  # меньший участок открытой воды — не океан, а часть моря
-const SEA_MIN_CELLS := 400  # меньший прибрежный участок присоединяется к соседнему
-const SEA_SPACING := 120  # окраинные моря примерно такого поперечника, клеток
+const SEA_MIN_CELLS := 1200  # меньший прибрежный участок присоединяется к соседнему
+const SEA_SPACING := 260  # окраинные моря примерно такого поперечника, клеток
+const SEA_MIN_AREA := 2000  # меньшее море сливается с соседней областью (заливы не трогаем), клеток
 
 const KIND_OCEAN := "ocean"
 const KIND_SEA := "sea"
@@ -76,6 +79,7 @@ static func generate(g) -> Array:
 		if comp.size() >= SEA_MIN_CELLS:
 			_split_into_seas(comp, region, kinds, w, h)
 	_absorb_leftovers(map, region, kinds)
+	_merge_small_seas(map, region, kinds)
 	map.sea_region = region
 	return _region_features(map, region, kinds)
 
@@ -249,6 +253,55 @@ static func _absorb_leftovers(map, region: PackedInt32Array, kinds: Array) -> vo
 		kinds.append(KIND_SEA)
 		region[orphan] = kinds.size() - 1
 		queue.append(orphan)
+
+
+## Слить мелкие моря с соседями: море меньше SEA_MIN_AREA целиком отходит к соседней области,
+## с которой у него самая длинная граница. Сначала сливаются самые маленькие; размер соседа растёт,
+## поэтому повторяем, пока есть что сливать. Море без соседей (отдельный водоём) остаётся как есть.
+static func _merge_small_seas(map, region: PackedInt32Array, kinds: Array) -> void:
+	var w: int = map.width
+	var h: int = map.height
+	var cells: Array = []  # клетки каждой области (PackedInt32Array)
+	for r in kinds.size():
+		cells.append(PackedInt32Array())
+	for i in w * h:
+		if region[i] >= 0:
+			cells[region[i]].append(i)
+	var stuck := {}  # моря без соседей: их больше не проверяем
+	while true:
+		var smallest := -1
+		for r in kinds.size():
+			var size: int = cells[r].size()
+			if kinds[r] != KIND_SEA or size == 0 or size >= SEA_MIN_AREA or stuck.has(r):
+				continue
+			if smallest < 0 or size < cells[smallest].size():
+				smallest = r
+		if smallest < 0:
+			return
+		# Длина общей границы с каждым соседом.
+		var border := {}
+		for i in cells[smallest]:
+			var x: int = i % w
+			var y: int = i / w
+			for d in DIRS4:
+				var nx: int = x + d.x
+				var ny: int = y + d.y
+				if nx < 0 or ny < 0 or nx >= w or ny >= h:
+					continue
+				var nr := region[ny * w + nx]
+				if nr >= 0 and nr != smallest:
+					border[nr] = border.get(nr, 0) + 1
+		var target := -1
+		for nr in border:
+			if target < 0 or border[nr] > border[target] or (border[nr] == border[target] and nr < target):
+				target = nr
+		if target < 0:
+			stuck[smallest] = true
+			continue
+		for i in cells[smallest]:
+			region[i] = target
+		cells[target].append_array(cells[smallest])
+		cells[smallest] = PackedInt32Array()
 
 
 ## Объекты областей. Место подписи — клетка, дальше всех от границы области («полюс недоступности»).

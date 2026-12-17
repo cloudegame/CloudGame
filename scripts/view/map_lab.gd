@@ -17,11 +17,12 @@ extends Node2D
 ##   3. Политический слой (political_map.gdshader) — в режиме «политика»;
 ##   4. Подписи и значки — постоянного размера на экране, каждая группа появляется на своём масштабе.
 
-# Биомы карты (номера в world_map.gdshader).
+# Биомы карты (номера в world_map.gdshader), те же, что MapData.Biome.
 enum Biome { MEADOW, FOREST, STEPPE, DESERT, SNOW, TUNDRA, SWAMP, MOUNTAIN, BEACH, TAIGA }
 
 const GameWorld = preload("res://scripts/sim/game_world.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
+const MapData = preload("res://scripts/view/map_data.gd")
 
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 const SHADER_POLITICAL := preload("res://assets/shaders/political_map.gdshader")
@@ -34,7 +35,6 @@ const SHADER_LAKE := preload("res://assets/shaders/lake.gdshader")
 const CELL_PX := 64.0
 const FIT_MARGIN := 0.96
 const ZOOM_IN_MAX := 1.5
-const WATER_SCALE := 4  # картинка рек и озёр вчетверо подробнее карты
 
 # ---------- Переход между масштабами (масштаб камеры = пикселей экрана на пиксель мира) ----------
 ## Карта целиком при 1280×720 — около 0.037 (клетка ≈ 2.4 пикселя экрана).
@@ -46,15 +46,9 @@ const TOWN_LABEL_SHOW := [0.05, 0.075]  # названия городов поя
 const NATURE_LABEL_FADE := [0.16, 0.3]  # названия морей и гор гаснут вместе с картой
 
 # ---------- Данные для показа (государства и названия фиктивные) ----------
-const RIVER_MIN_LEN := 6  # клеток: короче — ручей, на карте не рисуем
-const SEA_SHELF_CELLS := 9.0  # клеток: за сколько от берега море заметно темнеет
-const SEA_DEPTH_RANGE := 0.5  # перепад высот дна, который считается «глубоко»
-const SEA_BLUR := 8  # во сколько раз уменьшать карту глубины для размытия
-const DIAG := 1.41421356  # шаг по диагонали в фаске расстояний
 const GROUND_DETAIL := 4  # во сколько раз карта биомов местности подробнее клеток
 const GROUND_BORDER_WARP := 1.4  # изрезанность границы биомов местности (в под-клетках)
 const GROUND_BLEND := 0.3  # ширина перехода биомов местности (доля под-клетки)
-const MEADOW_FOREST := 0.4  # лесистость, ниже которой лес рисуется лугом
 const STATE_COUNT := 6
 const STATE_MIN_DIST := 75
 const STATE_REACH := 190  # «стоимость» пути от столицы, дальше — ничья земля
@@ -164,13 +158,11 @@ var fit_zoom := 0.05
 var rng := RandomNumberGenerator.new()
 var biomes := PackedByteArray()
 var regions := PackedByteArray()
+var map_data := MapData.new()  # биомы, реки, озёра и глубина моря для карты (общие с картой мира)
 var river_cells := PackedByteArray()
-var water_img := PackedByteArray()
 var rivers: Array = []  # PackedVector2Array в координатах клеток (сглаженные)
 var river_ends: Array = []  # чем кончается река: sea, join, lake
 var lakes: Array = []  # Vector2 — центр озера, клетки
-var lake_img := PackedByteArray()  # 255 — клетка озера (картинка размером с карту, читается B-сплайном)
-var sea_shape := PackedFloat32Array()
 var lake_sizes: Array = []  # радиус озера в клетках (по числу его клеток)
 var states: Array = []  # {name, color, capital: Vector2i, capital_name, centroid, label_cell: Vector2, font, spacing}
 var towns: Array = []  # {name, cell: Vector2i, state}
@@ -207,8 +199,13 @@ func _ready() -> void:
 	# Масштаб «карта целиком» нужен заранее: по нему подписи примеряются к земле (там они крупнее всего в клетках).
 	var vp := get_viewport_rect().size
 	fit_zoom = minf(vp.x / _map_size_px().x, vp.y / _map_size_px().y) * FIT_MARGIN
-	_build_biomes()
-	_build_rivers()
+	map_data.build(world, rng)
+	biomes = map_data.biomes
+	river_cells = map_data.river_cells
+	rivers = map_data.rivers
+	river_ends = map_data.river_ends
+	lakes = map_data.lakes
+	lake_sizes = map_data.lake_sizes
 	_build_states()
 	_build_labels()
 	print(
@@ -338,13 +335,7 @@ func _build_layers() -> void:
 	var size := _map_size_px()
 	var cells := Vector2(w, h)
 
-	var height_tex := ImageTexture.create_from_image(
-		Image.create_from_data(w, h, false, Image.FORMAT_RF, m.heights.to_byte_array())
-	)
-	var biome_tex := ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_R8, biomes))
-	var water_tex := ImageTexture.create_from_image(
-		Image.create_from_data(w * WATER_SCALE, h * WATER_SCALE, false, Image.FORMAT_R8, water_img)
-	)
+	var height_tex := map_data.height_texture()
 	var region_tex := ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_R8, regions))
 	var pal := Image.create(16, 1, false, Image.FORMAT_RGBA8)
 	for i in STATE_COLORS.size():
@@ -371,7 +362,7 @@ func _build_layers() -> void:
 			"blend_width": GROUND_BLEND,
 		}
 	)
-	var sea_tex := _sea_depth_texture()
+	var sea_tex := map_data.sea_depth_texture()
 	sea_rect = _rect(size, SHADER_SEA, {"depth_map": sea_tex})
 	river_lines = Node2D.new()
 	add_child(river_lines)
@@ -388,20 +379,7 @@ func _build_layers() -> void:
 		lake.material = lm
 		river_lines.add_child(lake)
 
-	map_rect = _rect(
-		size,
-		SHADER_MAP,
-		{
-			"height_map": height_tex,
-			"biome_map": biome_tex,
-			"water_map": water_tex,
-			"map_cells": cells,
-			"water_size": cells * WATER_SCALE,
-			"sea_map": sea_tex,
-			"lake_map": ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_R8, lake_img)),
-			"sea_level": world.params.sea_level,
-		}
-	)
+	map_rect = _rect(size, SHADER_MAP, map_data.map_shader_params())
 	political_rect = _rect(
 		size,
 		SHADER_POLITICAL,
@@ -482,79 +460,6 @@ func _upsample_ids(ids: PackedByteArray, w: int, h: int, k: int) -> PackedByteAr
 								v = cid
 					out[row + sx] = v
 	return out
-
-
-## Гладкая глубина моря 0..1 (0 — берег, 1 — открытое море) для обеих карт.
-## Высоты дна у генератора местами «квадратные» (ступени по участкам), поэтому цвет моря считается
-## по расстоянию до суши (фаска 1 / √2) и сильно размытой настоящей глубине — изолинии получаются круглыми.
-func _sea_shape() -> PackedFloat32Array:
-	if not sea_shape.is_empty():
-		return sea_shape
-	var m = world.map
-	var w: int = m.width
-	var h: int = m.height
-	var sea: float = world.params.sea_level
-	var n: int = m.cell_count()
-	var dist := PackedFloat32Array()
-	dist.resize(n)
-	for i in n:
-		dist[i] = 0.0 if m.heights[i] >= sea else 1e6
-	# Два прохода фаски: сверху-слева и снизу-справа.
-	for y in h:
-		for x in w:
-			var i := y * w + x
-			if dist[i] == 0.0:
-				continue
-			var d := dist[i]
-			if x > 0:
-				d = minf(d, dist[i - 1] + 1.0)
-			if y > 0:
-				d = minf(d, dist[i - w] + 1.0)
-				if x > 0:
-					d = minf(d, dist[i - w - 1] + DIAG)
-				if x < w - 1:
-					d = minf(d, dist[i - w + 1] + DIAG)
-			dist[i] = d
-	for y in range(h - 1, -1, -1):
-		for x in range(w - 1, -1, -1):
-			var i := y * w + x
-			if dist[i] == 0.0:
-				continue
-			var d := dist[i]
-			if x < w - 1:
-				d = minf(d, dist[i + 1] + 1.0)
-			if y < h - 1:
-				d = minf(d, dist[i + w] + 1.0)
-				if x < w - 1:
-					d = minf(d, dist[i + w + 1] + DIAG)
-				if x > 0:
-					d = minf(d, dist[i + w - 1] + DIAG)
-			dist[i] = d
-	# Настоящая глубина, размытая уменьшением картинки (дёшево и без ступеней).
-	var depth := PackedFloat32Array()
-	depth.resize(n)
-	for i in n:
-		depth[i] = clampf((sea - m.heights[i]) / SEA_DEPTH_RANGE, 0.0, 1.0)
-	var img := Image.create_from_data(w, h, false, Image.FORMAT_RF, depth.to_byte_array())
-	img.resize(maxi(1, w / SEA_BLUR), maxi(1, h / SEA_BLUR), Image.INTERPOLATE_BILINEAR)
-	img.resize(w, h, Image.INTERPOLATE_CUBIC)
-	var blurred := img.get_data().to_float32_array()
-	sea_shape.resize(n)
-	for i in n:
-		if dist[i] == 0.0:
-			sea_shape[i] = 0.0
-			continue
-		var shelf := 1.0 - exp(-dist[i] / SEA_SHELF_CELLS)
-		sea_shape[i] = clampf(maxf(shelf * 0.85, blurred[i]), 0.0, 1.0)
-	return sea_shape
-
-
-## Картинка гладкой глубины моря (FORMAT_RF, линейный фильтр).
-func _sea_depth_texture() -> ImageTexture:
-	var m = world.map
-	return ImageTexture.create_from_image(
-		Image.create_from_data(m.width, m.height, false, Image.FORMAT_RF, _sea_shape().to_byte_array())
-	)
 
 
 func _add_river_line(path: PackedVector2Array) -> void:
@@ -790,148 +695,6 @@ func _icon_town(c: Node2D, cell: Vector2) -> void:
 
 
 # ---------- Данные: биомы, реки и озёра генератора; государства фиктивные ----------
-
-
-## Биомы карты из настоящих биомов генератора (WorldMap.BIOME_*). Номера карты — см. world_map.gdshader.
-## Редкий лес (лесистость ниже LEADOW_FOREST) рисуем лугом, чтобы на карте были поляны и опушки.
-func _build_biomes() -> void:
-	var m = world.map
-	biomes.resize(m.cell_count())
-	for i in m.cell_count():
-		var b: int = m.biome[i]
-		var out: int = Biome.BEACH  # вода и побережье: где изрезанный берег заходит в клетку моря, будет песок
-		match b:
-			m.BIOME_TUNDRA:
-				out = Biome.TUNDRA
-			m.BIOME_TAIGA:
-				out = Biome.TAIGA
-			m.BIOME_MIXED_FOREST, m.BIOME_BROADLEAF_FOREST:
-				out = Biome.FOREST if m.forest[i] >= MEADOW_FOREST else Biome.MEADOW
-			m.BIOME_STEPPE:
-				out = Biome.STEPPE
-			m.BIOME_DESERT:
-				out = Biome.DESERT
-			m.BIOME_SWAMP:
-				out = Biome.SWAMP
-			m.BIOME_MOUNTAIN:
-				out = Biome.MOUNTAIN
-			m.BIOME_SNOW:
-				out = Biome.SNOW
-		if (m.water[i] & m.WATER_LAKE) != 0:
-			out = Biome.MEADOW  # под озером — луг: у берега озера не должно быть полосы песка
-		biomes[i] = out
-
-
-## Реки и озёра генератора: каждая река — от истока по flow_to до моря, озера или другой реки.
-## На карте рек — сглаженные линии (ширина растёт к устью), озёра — мягкие пятна по своим клеткам.
-func _build_rivers() -> void:
-	var m = world.map
-	var n: int = m.cell_count()
-	var w: int = m.width
-	river_cells.resize(n)
-	water_img.resize(n * WATER_SCALE * WATER_SCALE)
-	# Исток — клетка реки, в которую не втекает другая клетка реки.
-	var fed := PackedByteArray()
-	fed.resize(n)
-	for i in n:
-		if (m.water[i] & m.WATER_RIVER) != 0:
-			river_cells[i] = 1
-			var t: int = m.flow_to[i]
-			if t >= 0:
-				fed[t] = 1
-	var done := PackedByteArray()
-	done.resize(n)
-	for i in n:
-		if river_cells[i] == 0 or fed[i] == 1:
-			continue
-		var path: Array = []
-		var cur := i
-		var ending := ""
-		while true:
-			path.append(Vector2i(cur % w, cur / w))
-			if done[cur] == 1:
-				ending = "join"
-				break
-			done[cur] = 1
-			var t: int = m.flow_to[cur]
-			if t < 0:
-				ending = "sea"
-				break
-			if (m.water[t] & m.WATER_SEA) != 0:
-				path.append(Vector2i(t % w, t / w))
-				ending = "sea"
-				break
-			if (m.water[t] & m.WATER_LAKE) != 0:
-				path.append(Vector2i(t % w, t / w))
-				ending = "lake"
-				break
-			if river_cells[t] == 0:
-				ending = "end"
-				break
-			cur = t
-		if path.size() < RIVER_MIN_LEN:
-			continue
-		var smooth := _smooth_path(path)
-		river_ends.append(ending)
-		if ending == "sea":
-			# Устье немного заходит в море, чтобы река вблизи доходила до воды.
-			var last := smooth[smooth.size() - 1]
-			smooth.append(last + (last - smooth[maxi(0, smooth.size() - 4)]).normalized() * 1.5)
-		rivers.append(smooth)
-		var count := smooth.size()
-		for k in range(1, count):
-			var tt := float(k) / float(count - 1)
-			var r := lerpf(0.2, 1.3, tt)  # в пикселях картинки рек (¼ клетки)
-			var a: Vector2 = smooth[k - 1]
-			var b: Vector2 = smooth[k]
-			var steps := maxi(1, int(a.distance_to(b) * WATER_SCALE))
-			for q in steps:
-				_stamp_disc(a.lerp(b, float(q) / steps), r)
-	# Озёра: отдельная картинка клеток; шейдер читает её B-сплайном, и берег озера — плавная кривая.
-	lake_img.resize(n)
-	for i in n:
-		if (m.water[i] & m.WATER_LAKE) != 0:
-			lake_img[i] = 255
-	for f in m.features_of("lake"):
-		lakes.append(Vector2(f["center"]) + Vector2(0.5, 0.5))
-		lake_sizes.append(sqrt(float(f["cells"]) / PI) + 0.6)
-
-
-## Сгладить ломаную по клеткам: лёгкий сдвиг точек и два прохода Чайкина.
-func _smooth_path(path: Array) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	for i in path.size():
-		var p := Vector2(path[i]) + Vector2(0.5, 0.5)
-		if i > 0 and i < path.size() - 1:
-			p += Vector2(rng.randf_range(-0.45, 0.45), rng.randf_range(-0.45, 0.45))
-		pts.append(p)
-	for it in 2:
-		var out := PackedVector2Array([pts[0]])
-		for i in range(pts.size() - 1):
-			out.append(pts[i].lerp(pts[i + 1], 0.25))
-			out.append(pts[i].lerp(pts[i + 1], 0.75))
-		out.append(pts[pts.size() - 1])
-		pts = out
-	return pts
-
-
-## Мягкий круг в картинке рек: 255 внутри радиуса r, к краю (ещё 2 пикселя) плавно до 0.
-func _stamp_disc(center_cells: Vector2, r: float) -> void:
-	var m = world.map
-	var ww: int = m.width * WATER_SCALE
-	var wh: int = m.height * WATER_SCALE
-	var c := center_cells * WATER_SCALE
-	var x0 := maxi(0, int(c.x - r - 2.0))
-	var x1 := mini(ww - 1, int(c.x + r + 2.0))
-	var y0 := maxi(0, int(c.y - r - 2.0))
-	var y1 := mini(wh - 1, int(c.y + r + 2.0))
-	for y in range(y0, y1 + 1):
-		for x in range(x0, x1 + 1):
-			var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
-			var v := int(clampf(1.0 - (d - r) * 0.5, 0.0, 1.0) * 255.0)
-			var idx := y * ww + x
-			if v > water_img[idx]:
-				water_img[idx] = v
 
 
 ## Государства: столицы на удобной земле, территория растёт от столицы, горы и реки мешают.
