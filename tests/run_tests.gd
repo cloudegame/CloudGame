@@ -26,6 +26,7 @@ const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
 const ArtLab = preload("res://scripts/view/art_lab.gd")
 const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
+const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 
@@ -100,6 +101,7 @@ func _initialize() -> void:
 		"test_geo_labels_inside",
 		"test_worldgen_quality_5_seeds",
 		"test_world_map_view",
+		"test_terrain_chunks",
 	]
 	for t in tests:
 		_current = t
@@ -896,6 +898,12 @@ func test_art_lab_walkers_stay_on_path() -> void:
 ## Гладкая карта мира и подписи (#59): tests/test_world_map_view.gd.
 func test_world_map_view() -> void:
 	WorldMapViewTests.new(self).run_all()
+	_done()
+
+
+## Детальная местность вблизи (#34): tests/test_terrain_chunks.gd.
+func test_terrain_chunks() -> void:
+	TerrainChunksTests.new(self).run_all()
 	_done()
 
 

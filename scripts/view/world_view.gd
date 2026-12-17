@@ -1,7 +1,8 @@
 extends Node2D
 ## Карта мира версии 0.1: гладкая природная карта художника (world_map.gdshader) по настоящим данным мира —
 ## рельеф, биомы, реки и озёра без клеток и «лесенки» на любом масштабе; подписи без наложений;
-## сетка участков вблизи, дата и скорость времени.
+## сетка участков, дата и скорость времени. При сильном приближении карта растворяется в детальной
+## местности (terrain_chunks.gd): земля, вода, деревья и трава строятся только для участков в кадре.
 ## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
 
 const GameWorld = preload("res://scripts/sim/game_world.gd")
@@ -9,12 +10,19 @@ const TimeControl = preload("res://scripts/sim/time_control.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const LabelLayout = preload("res://scripts/view/label_layout.gd")
+const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
 const FIT_MARGIN := 0.96  # карта целиком занимает 96% экрана
 const ZOOM_OUT_LIMIT := 0.8  # насколько можно отдалиться сильнее, чем «карта целиком»
-const ZOOM_IN_MAX := 6.0  # максимальное приближение (клетка = 48 пикселей экрана)
+const ZOOM_IN_MAX := 8.0  # максимальное приближение (клетка = 64 пикселя экрана, местность вдвое крупнее лаборатории)
+# Переход карта → местность растворением (масштаб камеры): с TERRAIN_FROM местность строится и проступает
+# поверх карты, к TERRAIN_TO карта скрыта полностью. Клетка на экране: 16 → 24 пикселя.
+const TERRAIN_FROM := 2.0
+const TERRAIN_TO := 3.0
+const TERRAIN_BUDGET_MS := 6.0  # сколько миллисекунд кадра можно тратить на построение участков местности
+const MEASURE_FRAMES := 30  # кадров для замера скорости (--measure)
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
@@ -48,6 +56,8 @@ var time := TimeControl.new()
 var camera: CameraController
 var map_rect: ColorRect
 var grid_layer: Node2D  # сетка участков (в координатах мира, поверх карты)
+var terrain: TerrainChunks  # детальная местность вблизи
+var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
 var hud: Label
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
@@ -56,7 +66,7 @@ var _shown: Array = []  # показанные подписи: [номер в la
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
 var _label_hud := Rect2()  # место строки подсказки, для которого посчитаны _shown (число строк меняется)
-var _shot_mode := false  # снимаем кадр: подсказка не зависит от положения мыши
+var _shot_mode := false  # снимаем кадр: подсказка не зависит от мыши, местность строится целиком без бюджета кадра
 
 
 func _ready() -> void:
@@ -66,6 +76,8 @@ func _ready() -> void:
 	var shot_zoom := 0.0
 	var shot_center := Vector2i(-1, -1)
 	var continents := 1
+	var focus := ""
+	var measure := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -75,6 +87,10 @@ func _ready() -> void:
 			seed_value = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--days="):
 			shot_days = arg.get_slice("=", 1).to_int()
+		elif arg.begins_with("--focus="):
+			focus = arg.get_slice("=", 1)
+		elif arg == "--measure":
+			measure = true
 		elif arg.begins_with("--zoom="):
 			shot_zoom = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--center="):
@@ -134,11 +150,14 @@ func _ready() -> void:
 	hud_layer.add_child(hud)
 
 	if shot_path != "":
-		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center)
+		if shot_center.x < 0 and focus != "":
+			shot_center = _focus_cell(focus)
+		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
 
 
 ## Прокрутить дни, поставить камеру, сохранить кадр в PNG и выйти.
-func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector2i) -> void:
+## measure — ещё и замерить кадры в секунду, память и время построения местности (печать в лог).
+func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector2i, measure := false) -> void:
 	time.paused = true
 	_shot_mode = true
 	world.step_days(days)
@@ -148,7 +167,13 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 		if center.x < 0:
 			center = _coast_near_center()
 		camera.position = (Vector2(center) + Vector2(0.5, 0.5)) * CELL_PX
+		camera.call("_clamp_position")
 	_update_hud(Vector2i(-1, -1))
+	# Для кадра местность в кадре строится целиком сразу.
+	var mem_before := OS.get_static_memory_usage()
+	var t0 := Time.get_ticks_msec()
+	_update_terrain(INF)
+	var build_ms := Time.get_ticks_msec() - t0
 	_redraw()
 	await get_tree().process_frame
 	_redraw()  # подписи раскладываются по уже применённому положению камеры
@@ -158,6 +183,27 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
 	var err := get_viewport().get_texture().get_image().save_png(abs_path)
 	print("Скриншот: %s (%s, %s)" % [abs_path, world.calendar.date_string(), error_string(err)])
+	var frame_text := ""
+	if measure:
+		var frames_t0 := Time.get_ticks_usec()
+		for f in MEASURE_FRAMES:
+			await get_tree().process_frame
+		var frame_ms := (Time.get_ticks_usec() - frames_t0) / 1000.0 / MEASURE_FRAMES
+		frame_text = ", кадр %.1f мс (%.0f к/с)" % [frame_ms, 1000.0 / maxf(frame_ms, 0.001)]
+	print(
+		(
+			"Замер: масштаб %.2f, участков местности %d, растений %d, построение %d мс%s, память +%.1f МБ (всего %.1f МБ)"
+			% [
+				camera.zoom.x,
+				terrain.loaded.size(),
+				terrain.sprite_count,
+				build_ms,
+				frame_text,
+				(OS.get_static_memory_usage() - mem_before) / 1048576.0,
+				OS.get_static_memory_usage() / 1048576.0,
+			]
+		)
+	)
 	get_tree().quit()
 
 
@@ -166,8 +212,29 @@ func _process(delta: float) -> void:
 	var mouse_cell := _cell_at(camera.screen_to_world(get_viewport().get_mouse_position()))
 	if _shot_mode:
 		mouse_cell = Vector2i(-1, -1)  # в кадре нет строки про клетку под мышью: кадр не зависит от мыши (#26)
+	else:
+		_update_terrain(TERRAIN_BUDGET_MS)
 	_update_hud(mouse_cell)
 	_redraw()
+
+
+## Сколько местности видно на этом масштабе: 0 — только карта, 1 — только местность.
+static func terrain_blend(z: float) -> float:
+	return smoothstep(TERRAIN_FROM, TERRAIN_TO, z)
+
+
+## Подгрузить и выгрузить участки местности по кадру камеры, растворить карту (верхняя карта с fade).
+func _update_terrain(budget_ms: float) -> void:
+	var t := terrain_blend(camera.zoom.x)
+	terrain.update_view(camera.visible_world_rect(), camera.zoom.x, t > 0.0)
+	terrain.visible = t > 0.0
+	if t > 0.0:
+		terrain.process_jobs(budget_ms)
+	map_fade_rect.visible = t > 0.0 and t < 1.0
+	if map_fade_rect.visible:
+		(map_fade_rect.material as ShaderMaterial).set_shader_parameter("fade", 1.0 - t)
+	# Местность закрыла кадр целиком — дорогую карту под ней не рисуем.
+	map_rect.visible = not (t > 0.0 and terrain.ground_ready())
 
 
 func _redraw() -> void:
@@ -229,6 +296,13 @@ func _update_hud(cell: Vector2i) -> void:
 			lines.append(sea["title"])
 		if not m.is_water(cell.x, cell.y) or m.is_river(cell.x, cell.y):
 			lines.append("Лесистость %.2f, плодородие %.2f" % [m.forest[i], m.fertility[i]])
+	if terrain != null and terrain.visible:
+		lines.append(
+			(
+				"Местность: участков %d, растений %d, построение %.0f мс"
+				% [terrain.loaded.size(), terrain.sprite_count, terrain.build_ms_total]
+			)
+		)
 	lines.append("1/2/3 — скорость, Пробел — пауза.  Колесо — масштаб, правая кнопка или стрелки — двигать")
 	hud.text = "\n".join(lines)
 
@@ -254,6 +328,18 @@ func _build_map() -> void:
 		mat.set_shader_parameter(key, params[key])
 	map_rect.material = mat
 	add_child(map_rect)
+	terrain = TerrainChunks.new()
+	terrain.setup(world, data, CELL_PX)
+	terrain.visible = false
+	add_child(terrain)
+	# Растворение: поверх местности та же карта, её непрозрачность падает с приближением.
+	# Нижняя карта остаётся под местностью, пока участки в кадре не построены (никаких тёмных дыр).
+	map_fade_rect = ColorRect.new()
+	map_fade_rect.size = map_rect.size
+	map_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_fade_rect.material = mat.duplicate()
+	map_fade_rect.visible = false
+	add_child(map_fade_rect)
 	grid_layer = Node2D.new()
 	add_child(grid_layer)
 	grid_layer.draw.connect(_draw_chunk_grid)
@@ -370,6 +456,11 @@ static func _feature_extent(f: Dictionary) -> float:
 func _draw_chunk_grid() -> void:
 	if camera.zoom.x < CHUNK_GRID_ZOOM:
 		return
+	# Вблизи сетка гаснет вместе с картой: на местности она не нужна.
+	var grid_color := COLOR_CHUNK_GRID
+	grid_color.a *= 1.0 - terrain_blend(camera.zoom.x)
+	if grid_color.a <= 0.0:
+		return
 	var view_rect := camera.visible_world_rect()
 	var m = world.map
 	var step: float = m.chunk_size * CELL_PX
@@ -378,11 +469,11 @@ func _draw_chunk_grid() -> void:
 	var x0 := maxi(1, int(ceil(view_rect.position.x / step)))
 	var x1 := mini(m.chunks_x - 1, int(floor(view_rect.end.x / step)))
 	for cx in range(x0, x1 + 1):
-		grid_layer.draw_line(Vector2(cx * step, 0), Vector2(cx * step, size.y), COLOR_CHUNK_GRID, line_w)
+		grid_layer.draw_line(Vector2(cx * step, 0), Vector2(cx * step, size.y), grid_color, line_w)
 	var y0 := maxi(1, int(ceil(view_rect.position.y / step)))
 	var y1 := mini(m.chunks_y - 1, int(floor(view_rect.end.y / step)))
 	for cy in range(y0, y1 + 1):
-		grid_layer.draw_line(Vector2(0, cy * step), Vector2(size.x, cy * step), COLOR_CHUNK_GRID, line_w)
+		grid_layer.draw_line(Vector2(0, cy * step), Vector2(size.x, cy * step), grid_color, line_w)
 
 
 ## Клетка берега (суша рядом с морем), ближайшая к центру карты — для приближенного кадра.
@@ -402,3 +493,27 @@ func _coast_near_center() -> Vector2i:
 				best_d = d
 				best = Vector2i(x, y)
 	return best
+
+
+## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина.
+func _focus_cell(kind: String) -> Vector2i:
+	var m = world.map
+	match kind:
+		"river":
+			var best: Dictionary = {}
+			for f in m.features_of("river"):
+				if best.is_empty() or int(f.get("length", 0)) > int(best.get("length", 0)):
+					best = f
+			if not best.is_empty():
+				return Vector2i(best["label"])
+		"mountain":
+			var top := -INF
+			var cell := Vector2i(-1, -1)
+			for f in m.features_of("peak"):
+				var c := Vector2i(f["label"])
+				if m.in_bounds(c.x, c.y) and m.heights[m.index(c.x, c.y)] > top:
+					top = m.heights[m.index(c.x, c.y)]
+					cell = c
+			if cell.x >= 0:
+				return cell
+	return Vector2i(-1, -1)
