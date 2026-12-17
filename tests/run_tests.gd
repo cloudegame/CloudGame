@@ -23,6 +23,7 @@ const NamesTests = preload("res://tests/test_names.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
+const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -89,6 +90,7 @@ func _initialize() -> void:
 		"test_geo_names_deterministic",
 		"test_geo_seas_cover_ocean",
 		"test_geo_feature_kinds",
+		"test_worldgen_quality_5_seeds",
 	]
 	for t in tests:
 		_current = t
@@ -968,4 +970,47 @@ func test_geo_feature_kinds() -> void:
 		if absf(f["label_angle"]) > PI / 2.0 + 0.001:
 			bad_angle += 1
 	_check(bad_angle == 0, "подписи не перевёрнуты вверх ногами")
+	_done()
+
+
+## Быстрая проверка качества мира на 5 seed (медленный прогон на 50 мирах — tests/worldgen_report.gd):
+## доля суши в разумных пределах, вода всюду стекает вниз и доходит до моря, нет озёр на склонах,
+## биомы на своих широтах, континентов столько, сколько задано (не слиплись и не пропали).
+func test_worldgen_quality_5_seeds() -> void:
+	var cfgs := [[11, 1], [12, 2], [13, 4], [14, 1], [15, 2]]
+	for cfg in cfgs:
+		var m = _gen_world(cfg[0], cfg[1]).map
+		var tag := "seed %d, континентов %d" % [cfg[0], cfg[1]]
+		var land: float = m.land_fraction()
+		var land_ok := land > WorldgenChecks.MIN_LAND and land < WorldgenChecks.MAX_LAND
+		_check(land_ok, "%s: суши %.0f%%" % [tag, land * 100.0])
+		var dr: Dictionary = WorldgenChecks.check_drainage(m)
+		_check(dr["uphill"] == 0, "%s: вода не течёт вверх (нарушений %d)" % [tag, dr["uphill"]])
+		var drain_msg := "%s: из каждой клетки суши вода доходит до моря (без стока %d, петель %d)"
+		_check(dr["dead_end"] == 0 and dr["loops"] == 0, drain_msg % [tag, dr["dead_end"], dr["loops"]])
+		_check(dr["river_dead_end"] == 0, "%s: реки не обрываются на суше (%d)" % [tag, dr["river_dead_end"]])
+		var lk: Dictionary = WorldgenChecks.check_lakes(m)
+		_check(lk["lakes_on_slope"] == 0, "%s: озёр на склонах нет (%d)" % [tag, lk["lakes_on_slope"]])
+		var bz: Dictionary = WorldgenChecks.check_biome_zones(m)
+		var north_msg := "%s: на севере нет пустынь и широколиственных лесов (%.1f%%)"
+		_check(bz["hot_in_north"] <= WorldgenChecks.MISPLACED_SHARE, north_msg % [tag, bz["hot_in_north"] * 100.0])
+		var south_msg := "%s: на юге нет тундры и тайги (%.1f%%)"
+		_check(bz["cold_in_south"] <= WorldgenChecks.MISPLACED_SHARE, south_msg % [tag, bz["cold_in_south"] * 100.0])
+		var cs: Dictionary = WorldgenChecks.continent_shapes(m)
+		_check(cs["continents_found"] == cfg[1], "%s: найдено континентов %d" % [tag, cs["continents_found"]])
+	# Проверки сами ловят ошибки: испорченная карта даёт нарушения.
+	var bad = GameWorld.new({"seed": 11, "width": 64, "height": 32}).map
+	var land_cell := -1
+	for i in bad.cell_count():
+		if bad.water[i] == WorldMap.WATER_NONE and bad.flow_to[i] >= 0:
+			land_cell = i
+			break
+	_check(land_cell >= 0, "в маленьком мире есть суша")
+	if land_cell < 0:
+		_done()
+		return
+	bad.heights[bad.flow_to[land_cell]] = bad.heights[land_cell] + 1.0
+	_check(WorldgenChecks.check_drainage(bad)["uphill"] > 0, "проверка стока замечает воду, текущую вверх")
+	bad.flow_to[land_cell] = WorldMap.NO_CELL
+	_check(WorldgenChecks.check_drainage(bad)["dead_end"] > 0, "проверка стока замечает клетку без стока")
 	_done()

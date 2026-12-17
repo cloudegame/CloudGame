@@ -1,0 +1,332 @@
+extends RefCounted
+## Проверки и замеры сгенерированного мира. Общие для быстрых тестов (run_tests.gd)
+## и медленного отчёта по 50 мирам (worldgen_report.gd). Только читают карту, ничего не меняют.
+
+const WorldMap = preload("res://scripts/sim/world_map.gd")
+
+const DIRS4 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+const DIRS8 := [
+	Vector2i(1, 0),
+	Vector2i(-1, 0),
+	Vector2i(0, 1),
+	Vector2i(0, -1),
+	Vector2i(1, 1),
+	Vector2i(-1, 1),
+	Vector2i(1, -1),
+	Vector2i(-1, -1),
+]
+
+# Пороги «странного мира».
+const MIN_LAND := 0.15  # суши меньше — почти пустой мир
+const MAX_LAND := 0.55  # суши больше — почти нет воды
+const NORTH_ZONE := 0.3  # верхние 30% карты — холодный север
+const SOUTH_ZONE := 0.7  # нижние 30% карты — жаркий юг
+const MISPLACED_SHARE := 0.01  # биом не на своём месте, если таких клеток больше 1% суши зоны
+const SHELF_NEAR := 5  # мелководье: клетки моря не дальше стольких клеток от суши (шельф генератора)
+
+
+## Все замеры одного мира. sea_level — уровень моря из параметров мира.
+static func analyze(m, sea_level: float) -> Dictionary:
+	var r := {}
+	var n: int = m.cell_count()
+	var land := 0
+	var biome_cells := PackedInt32Array()
+	biome_cells.resize(WorldMap.BIOME_COUNT)
+	for i in n:
+		if (m.water[i] & (WorldMap.WATER_SEA | WorldMap.WATER_LAKE)) == 0:
+			land += 1
+			biome_cells[m.biome[i]] += 1
+	r["land"] = float(land) / float(n)
+	var shares := {}
+	for b in range(1, WorldMap.BIOME_COUNT):
+		shares[b] = float(biome_cells[b]) / maxf(1.0, float(land))
+	r["biomes"] = shares
+	var rivers: Array = m.features_of("river")
+	var len_sum := 0
+	for f in rivers:
+		len_sum += int(f["length"])
+	r["rivers"] = rivers.size()
+	r["river_len"] = float(len_sum) / maxf(1.0, float(rivers.size()))
+	r["lakes"] = m.features_of("lake").size()
+	r.merge(check_drainage(m))
+	r.merge(check_lakes(m))
+	r.merge(check_biome_zones(m))
+	r.merge(continent_shapes(m))
+	r.merge(shelf_shape(m, sea_level))
+	return r
+
+
+## Сток воды: из каждой клетки суши вода идёт вниз и по цепочке доходит до моря.
+## uphill — клеток (не озёр), откуда вода течёт вверх или по ровному;
+## dead_end — клеток суши, которым некуда стекать; river_dead_end — рек, кончившихся на суше.
+static func check_drainage(m) -> Dictionary:
+	var uphill := 0
+	var river_uphill := 0
+	var dead_end := 0
+	var river_dead_end := 0
+	for i in m.cell_count():
+		var wf: int = m.water[i]
+		if (wf & WorldMap.WATER_SEA) != 0:
+			continue
+		var to: int = m.flow_to[i]
+		if to < 0:
+			dead_end += 1
+			continue
+		var is_lake := (wf & WorldMap.WATER_LAKE) != 0
+		if not is_lake and m.heights[to] >= m.heights[i]:
+			uphill += 1
+			if (wf & WorldMap.WATER_RIVER) != 0:
+				river_uphill += 1
+		if (wf & WorldMap.WATER_RIVER) != 0 and m.water[to] == WorldMap.WATER_NONE:
+			river_dead_end += 1
+	# Цепочки стока доходят до моря (без петель): идём от каждой клетки, запоминая уже проверенные.
+	var ok := PackedByteArray()
+	ok.resize(m.cell_count())
+	var loops := 0
+	var path := PackedInt32Array()
+	for start in m.cell_count():
+		if ok[start] == 1 or (m.water[start] & WorldMap.WATER_SEA) != 0:
+			continue
+		path.clear()
+		var c: int = start
+		var good := false
+		while path.size() <= m.cell_count():
+			if c < 0:
+				break
+			if ok[c] == 1 or (m.water[c] & WorldMap.WATER_SEA) != 0:
+				good = true
+				break
+			path.append(c)
+			c = m.flow_to[c]
+		if good:
+			for p in path:
+				ok[p] = 1
+		elif c >= 0:
+			loops += 1
+			for p in path:
+				ok[p] = 1  # не считать ту же петлю много раз
+	var r := {"uphill": uphill, "river_uphill": river_uphill, "dead_end": dead_end}
+	r["river_dead_end"] = river_dead_end
+	r["loops"] = loops
+	return r
+
+
+## Озёра на склонах: дно озера выше самого низкого берега (вода бы вытекла).
+static func check_lakes(m) -> Dictionary:
+	var bad := 0
+	var total := 0
+	for lake in components(m, func(i): return (m.water[i] & WorldMap.WATER_LAKE) != 0):
+		total += 1
+		var bed := -INF
+		var shore := INF
+		for c in lake:
+			bed = maxf(bed, m.heights[c])
+			for d in DIRS8:
+				var x: int = c % m.width + d.x
+				var y: int = c / m.width + d.y
+				if not m.in_bounds(x, y):
+					continue
+				var j: int = m.index(x, y)
+				if (m.water[j] & (WorldMap.WATER_LAKE | WorldMap.WATER_SEA)) == 0:
+					shore = minf(shore, m.heights[j])
+		if bed > shore:
+			bad += 1
+	return {"lakes_on_slope": bad, "lake_bodies": total}
+
+
+## Биомы не на своём месте: пустыня и широколиственный лес на холодном севере,
+## тундра и тайга на жарком юге (горные снега не считаются — им можно быть где угодно).
+static func check_biome_zones(m) -> Dictionary:
+	var north_land := 0
+	var south_land := 0
+	var hot_in_north := 0
+	var cold_in_south := 0
+	for y in m.height:
+		var fy := float(y) / float(maxi(m.height - 1, 1))
+		for x in m.width:
+			var i: int = y * m.width + x
+			var b: int = m.biome[i]
+			if b == WorldMap.BIOME_NONE:
+				continue
+			if fy < NORTH_ZONE:
+				north_land += 1
+				if b == WorldMap.BIOME_DESERT or b == WorldMap.BIOME_BROADLEAF_FOREST:
+					hot_in_north += 1
+			elif fy > SOUTH_ZONE:
+				south_land += 1
+				if b == WorldMap.BIOME_TUNDRA or b == WorldMap.BIOME_TAIGA:
+					cold_in_south += 1
+	var hot_share := float(hot_in_north) / maxf(1.0, float(north_land))
+	var cold_share := float(cold_in_south) / maxf(1.0, float(south_land))
+	return {"hot_in_north": hot_share, "cold_in_south": cold_share}
+
+
+## Форма континентов.
+## coast_index — длина береговой линии (рёбра клеток) к длине берега «пиксельного круга» той же площади:
+##   1.0 — круглое пятно, чем больше — тем изрезаннее берег.
+## solidity — доля площади выпуклой оболочки, занятая сушей: 1.0 — выпуклое пятно без заливов,
+##   у Земли заметно меньше (заливы, полуострова, внутренние моря).
+## size_ratio — самый маленький континент к самому большому.
+static func continent_shapes(m) -> Dictionary:
+	var count := 0
+	for f in m.features_of("continent"):
+		count = maxi(count, int(f["id"]))
+	var area := PackedInt32Array()
+	var edges := PackedInt32Array()
+	area.resize(count + 1)
+	edges.resize(count + 1)
+	var points: Array = []
+	for k in count + 1:
+		points.append(PackedVector2Array())
+	for i in m.cell_count():
+		var c: int = m.continent[i]
+		if c == WorldMap.CONTINENT_NONE or c == WorldMap.ISLAND:
+			continue
+		area[c] += 1
+		var x: int = i % m.width
+		var y: int = i / m.width
+		var border := false
+		for d in DIRS4:
+			var nx: int = x + d.x
+			var ny: int = y + d.y
+			if not m.in_bounds(nx, ny) or m.continent[m.index(nx, ny)] != c:
+				edges[c] += 1
+				border = true
+		if border:
+			points[c].append(Vector2(x, y))
+	var coast := []
+	var solid := []
+	var smallest := INF
+	var largest := 0.0
+	for k in range(1, count + 1):
+		var a := float(area[k])
+		if a <= 0.0:
+			continue
+		smallest = minf(smallest, a)
+		largest = maxf(largest, a)
+		# У «пиксельного круга» радиуса r длина берега по рёбрам клеток ≈ 8r.
+		coast.append(float(edges[k]) / (8.0 * sqrt(a / PI)))
+		solid.append(a / maxf(1.0, _hull_area(points[k])))
+	var ratio := smallest / maxf(1.0, largest) if coast.size() > 0 else 0.0
+	return {"continents_found": coast.size(), "coast_index": coast, "solidity": solid, "size_ratio": ratio}
+
+
+static func _hull_area(pts: PackedVector2Array) -> float:
+	if pts.size() < 3:
+		return 0.0
+	var hull := Geometry2D.convex_hull(pts)
+	var s := 0.0
+	for i in hull.size() - 1:
+		s += hull[i].x * hull[i + 1].y - hull[i + 1].x * hull[i].y
+	# Клетки — квадраты 1×1, а точки — их левые верхние углы: добавим полосу по краю оболочки.
+	var perimeter := 0.0
+	for i in hull.size() - 1:
+		perimeter += hull[i].distance_to(hull[i + 1])
+	return absf(s) * 0.5 + perimeter * 0.5 + 1.0
+
+
+## Мелководье у берегов: по какому расстоянию до берега считается глубина моря.
+## Для клеток моря у берега (до SHELF_NEAR клеток) сравниваем, с чем сильнее связана глубина:
+## с «квадратным» расстоянием (по 8 соседям, max(|dx|,|dy|)) или с честным (по прямой).
+## Если с квадратным — линии равной глубины идут квадратами и «ступеньками», а не вдоль берега.
+static func shelf_shape(m, sea_level: float) -> Dictionary:
+	var depth := PackedFloat32Array()
+	var cheb := PackedFloat32Array()
+	var eucl := PackedFloat32Array()
+	for y in m.height:
+		for x in m.width:
+			var i: int = y * m.width + x
+			if (m.water[i] & WorldMap.WATER_SEA) == 0:
+				continue
+			var best_e := INF
+			var best_c := INF
+			for dy in range(-SHELF_NEAR, SHELF_NEAR + 1):
+				for dx in range(-SHELF_NEAR, SHELF_NEAR + 1):
+					var nx: int = x + dx
+					var ny: int = y + dy
+					if not m.in_bounds(nx, ny) or (m.water[ny * m.width + nx] & WorldMap.WATER_SEA) != 0:
+						continue
+					best_e = minf(best_e, sqrt(float(dx * dx + dy * dy)))
+					best_c = minf(best_c, float(maxi(absi(dx), absi(dy))))
+			if best_c <= SHELF_NEAR:
+				depth.append(m.heights[i] - sea_level)
+				cheb.append(best_c)
+				eucl.append(best_e)
+	var corr_square := _corr(depth, cheb)
+	var corr_true := _corr(depth, eucl)
+	return {"shelf_cells": depth.size(), "shelf_corr_square": corr_square, "shelf_corr_true": corr_true}
+
+
+## Коэффициент корреляции Пирсона (по модулю).
+static func _corr(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
+	var n := a.size()
+	if n < 2:
+		return 0.0
+	var ma := 0.0
+	var mb := 0.0
+	for i in n:
+		ma += a[i]
+		mb += b[i]
+	ma /= n
+	mb /= n
+	var sab := 0.0
+	var saa := 0.0
+	var sbb := 0.0
+	for i in n:
+		sab += (a[i] - ma) * (b[i] - mb)
+		saa += (a[i] - ma) * (a[i] - ma)
+		sbb += (b[i] - mb) * (b[i] - mb)
+	return absf(sab) / maxf(sqrt(saa * sbb), 1e-9)
+
+
+## Связные области клеток, для которых pred(i) истинно (по 8 соседям).
+static func components(m, pred: Callable) -> Array:
+	var seen := PackedByteArray()
+	seen.resize(m.cell_count())
+	var out := []
+	for start in m.cell_count():
+		if seen[start] == 1 or not pred.call(start):
+			continue
+		var cells := PackedInt32Array([start])
+		seen[start] = 1
+		var head := 0
+		while head < cells.size():
+			var c: int = cells[head]
+			head += 1
+			for d in DIRS8:
+				var x: int = c % m.width + d.x
+				var y: int = c / m.width + d.y
+				if not m.in_bounds(x, y):
+					continue
+				var ni: int = m.index(x, y)
+				if seen[ni] == 0 and pred.call(ni):
+					seen[ni] = 1
+					cells.append(ni)
+		out.append(cells)
+	return out
+
+
+## Список проблем мира по замерам (пустой — мир нормальный).
+static func problems(r: Dictionary, continents: int) -> Array:
+	var out := []
+	if r["land"] < MIN_LAND:
+		out.append("почти нет суши (%.0f%%)" % (r["land"] * 100.0))
+	if r["land"] > MAX_LAND:
+		out.append("почти нет воды (суши %.0f%%)" % (r["land"] * 100.0))
+	if r["uphill"] > 0:
+		out.append("вода течёт вверх или по ровному: %d клеток (рек %d)" % [r["uphill"], r["river_uphill"]])
+	if r["dead_end"] > 0 or r["loops"] > 0:
+		out.append("сток в никуда: %d клеток без стока, %d петель" % [r["dead_end"], r["loops"]])
+	if r["river_dead_end"] > 0:
+		out.append("реки кончаются на суше: %d" % r["river_dead_end"])
+	if r["lakes_on_slope"] > 0:
+		out.append("озёра на склонах: %d" % r["lakes_on_slope"])
+	if r["hot_in_north"] > MISPLACED_SHARE:
+		out.append("пустыня/широколиственный лес на севере: %.1f%% суши севера" % (r["hot_in_north"] * 100.0))
+	if r["cold_in_south"] > MISPLACED_SHARE:
+		out.append("тундра/тайга на юге: %.1f%% суши юга" % (r["cold_in_south"] * 100.0))
+	if r["continents_found"] != continents:
+		out.append("континентов %d вместо %d (слиплись или пропали)" % [r["continents_found"], continents])
+	if r["rivers"] == 0:
+		out.append("нет больших рек")
+	return out
