@@ -117,6 +117,12 @@ const FORBIDDEN_PAIRS := [
 	"иы",
 	"яы",
 	"юы",
+	# мягкий знак перед гласной, кроме «я», «е», «ю», «и» («Квапальаль»)
+	"ьа",
+	"ьо",
+	"ьу",
+	"ьэ",
+	"ьы",
 ]
 ## Подстроки, дающие грубые или нелепые слова.
 const FORBIDDEN_SUBSTRINGS := [
@@ -171,6 +177,12 @@ const FORBIDDEN_SUBSTRINGS := [
 ]
 ## Буквы, с которых название не начинается.
 const BAD_FIRST := "ьъйы"
+## Сколько раз одна согласная может встретиться в слове («Хрярируш» — три «р»).
+const MAX_SAME_CONSONANT := 2
+## Йотированные гласные, после которых не ставится «й» («Яйное»).
+const IOTATED := "яюё"
+## Йотированные гласные, которые не идут сразу после сочетания согласных в начале слова («Хрярируш»).
+const IOTATED_AFTER_CLUSTER := "яюё"
 
 
 static func is_vowel(c: String) -> bool:
@@ -208,9 +220,10 @@ static func fix_spelling(word: String) -> String:
 	return out
 
 
-## Проверить, что название (в нижнем регистре, без пробелов) читается без запинки.
+## Проверить, что название (в нижнем регистре, без пробелов) читается без запинки и благозвучно.
+## allowed — пары, которые этот язык разрешает вопреки FORBIDDEN_PAIRS; extra_forbidden — запреты языка.
 ## Возвращает пустую строку, если всё хорошо, или описание проблемы.
-static func readability_problem(word: String) -> String:
+static func readability_problem(word: String, allowed: Array = [], extra_forbidden: Array = []) -> String:
 	var w := word.to_lower()
 	if w.length() < MIN_LENGTH:
 		return "слишком короткое"
@@ -220,7 +233,9 @@ static func readability_problem(word: String) -> String:
 		return "плохая первая буква"
 	var problem := _letters_problem(w)
 	if problem == "":
-		problem = _pattern_problem(w)
+		problem = _pattern_problem(w, allowed, extra_forbidden)
+	if problem == "":
+		problem = euphony_problem(w, allowed)
 	return problem
 
 
@@ -253,21 +268,61 @@ static func _letters_problem(w: String) -> String:
 
 
 ## Проверка сочетаний: повтор слога, запрещённые пары и нежелательные слова.
-static func _pattern_problem(w: String) -> String:
+static func _pattern_problem(w: String, allowed: Array, extra_forbidden: Array) -> String:
 	for i in range(w.length() - 3):
 		if w.substr(i, 2) == w.substr(i + 2, 2):
 			return "повтор слога «%s»" % w.substr(i, 2)
 	for pair in FORBIDDEN_PAIRS:
-		if w.contains(pair):
+		if w.contains(pair) and not allowed.has(pair):
 			return "сочетание «%s»" % pair
+	for bad in extra_forbidden:
+		if w.contains(bad):
+			return "сочетание «%s» чуждо языку" % bad
 	for bad in FORBIDDEN_SUBSTRINGS:
 		if w.contains(bad):
 			return "нежелательное слово"
 	return ""
 
 
-static func is_readable(word: String) -> bool:
-	return readability_problem(word) == ""
+## Благозвучие (#37): слова вроде «Бябалуга», «Белоляжуга», «Хрярируш», «Яйное» не выдаются.
+static func euphony_problem(w: String, allowed: Array = []) -> String:
+	# Одна согласная по обе стороны гласной: «бяб», «лол», «нан».
+	for i in range(w.length() - 2):
+		if is_consonant(w[i]) and w[i] != "й" and is_vowel(w[i + 1]) and w[i + 2] == w[i]:
+			return "заикание «%s»" % w.substr(i, 3)
+	# Одна согласная слишком часто.
+	var counts := {}
+	for c in w:
+		if is_consonant(c):
+			counts[c] = counts.get(c, 0) + 1
+			if counts[c] > MAX_SAME_CONSONANT:
+				return "много «%s»" % c
+	# «яй», «юй» — если язык их не разрешает.
+	for i in range(w.length() - 1):
+		if IOTATED.contains(w[i]) and w[i + 1] == "й" and not allowed.has(w.substr(i, 2)):
+			return "сочетание «%s»" % w.substr(i, 2)
+	# Сочетание согласных и сразу «я»/«ю» в начале слова: «хря», «бля».
+	if w.length() > 2 and is_consonant(w[0]) and is_consonant(w[1]) and IOTATED_AFTER_CLUSTER.contains(w[2]):
+		return "тяжёлое начало «%s»" % w.substr(0, 3)
+	return ""
+
+
+## Сколько слогов в слове: группы подряд идущих гласных («Хуаньлин» — 2: «уа» считается одним).
+static func syllable_count(word: String) -> int:
+	var n := 0
+	var in_vowels := false
+	for c in word.to_lower():
+		if is_vowel(c):
+			if not in_vowels:
+				n += 1
+			in_vowels = true
+		else:
+			in_vowels = false
+	return n
+
+
+static func is_readable(word: String, allowed: Array = [], extra_forbidden: Array = []) -> bool:
+	return readability_problem(word, allowed, extra_forbidden) == ""
 
 
 ## Первая буква заглавная, остальные как есть.

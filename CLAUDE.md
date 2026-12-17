@@ -38,6 +38,7 @@ docs/           дизайн-документ
 ```
 godot --headless --import                      # один раз после клонирования / новых ресурсов
 godot --headless -s res://tests/run_tests.gd   # тесты, код выхода 0 = всё ок
+godot --headless -s res://tests/name_samples.gd   # примеры названий по языковым семьям (-- --count=10 --seed=1)
 godot --path .                                 # запустить игру
 ```
 
