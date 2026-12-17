@@ -20,6 +20,7 @@ const Calendar = preload("res://scripts/sim/calendar.gd")
 const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
+const AudioTests = preload("res://tests/test_audio.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
@@ -79,6 +80,7 @@ func _initialize() -> void:
 		"test_game_world_steps_days",
 		"test_settlement_sprites_and_anchors",
 		"test_names",
+		"test_audio",
 		"test_worldgen_continent_count",
 		"test_worldgen_land_fraction",
 		"test_worldgen_rivers_flow_down",
@@ -577,6 +579,12 @@ func test_settlement_sprites_and_anchors() -> void:
 ## Генератор названий: тесты в tests/test_names.gd.
 func test_names() -> void:
 	NamesTests.new(self).run_all()
+	_done()
+
+
+## Звук (этап K): тесты в tests/test_audio.gd.
+func test_audio() -> void:
+	AudioTests.new(self).run_all()
 	_done()
 
 

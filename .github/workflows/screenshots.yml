@@ -84,6 +84,9 @@ jobs:
           shoot art_lab_flora --art-lab --view=flora
           shoot art_lab_combo --art-lab --view=combo
           shoot art_lab_close --art-lab --zoom=4 --center=1010,200
+          # Звуковая лаборатория (этап K): панель фонов природы и шин (звук на кадре не слышен, проверяем, что сцена работает).
+          shoot sound_lab --sound-lab
+          shoot sound_lab_night --sound-lab --biome=swamp --hour=22 --weather=rain
           # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
           shoot art_lab_animals --art-lab --view=animals
           shoot art_lab_animals_night --art-lab --view=animals --night

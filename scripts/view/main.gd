@@ -4,6 +4,8 @@ extends Node
 ##   godot --path . -- --prototype
 ## Лаборатория природы художника (scenes/art_lab.tscn):
 ##   godot --path . -- --art-lab
+## Звуковая лаборатория (scenes/sound_lab.tscn): фоны природы, время суток, погода, шины:
+##   godot --path . -- --sound-lab
 ## Витрина деталей поселения (scenes/settlement_showcase.tscn):
 ##   godot --path . -- --showcase
 ## Лаборатория карты мира художника (scenes/map_lab.tscn): природная и политическая карта, переход к местности:
@@ -18,6 +20,7 @@ extends Node
 ##   лаборатория: --art-lab --screenshot=res://shots/art_lab.png [--view=water] [--zoom=3] [--center=X,Y]
 ##   карта (лаб.): --map-lab --screenshot=res://shots/map_world.png [--seed=1] [--zoom=0.2] [--center=X,Y]
 ##                 [--view=world|mid|political|political_mid|transition|close]
+##   звук:        --sound-lab --screenshot=res://shots/sound_lab.png [--biome=swamp] [--hour=22] [--weather=rain]
 ##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
 
 const WorldView = preload("res://scripts/view/world_view.gd")
@@ -26,6 +29,7 @@ const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
 const MAP_LAB_SCENE := "res://scenes/map_lab.tscn"
 const UI_LAB_SCENE := "res://scenes/ui_lab.tscn"
+const SOUND_LAB_SCENE := "res://scenes/sound_lab.tscn"
 
 
 func _ready() -> void:
@@ -45,6 +49,10 @@ func _ready() -> void:
 	# Лаборатория интерфейса художника.
 	if "--ui-lab" in args:
 		get_tree().change_scene_to_file.call_deferred(UI_LAB_SCENE)
+		return
+	# Звуковая лаборатория звукорежиссёра: отдельная сцена.
+	if "--sound-lab" in args:
+		get_tree().change_scene_to_file.call_deferred(SOUND_LAB_SCENE)
 		return
 	if "--prototype" in args:
 		add_child(load(PROTOTYPE_SCENE).instantiate())

@@ -1,0 +1,133 @@
+"""Проверка звуков «без ушей»: длина, пик, громкость, стык цикла, резкие писки.
+
+Запуск из корня проекта:
+    python3 tools/audio/check_audio.py [папка]   # по умолчанию assets/audio
+Код выхода 0 — всё в норме, 1 — есть замечания (они напечатаны).
+
+Что проверяется у каждого .ogg/.wav (декодируется через ffmpeg, как его услышит игра):
+- длина 20–60 с (бесшовный фон);
+- пик ниже -1 dBFS (нет перегрузки), NaN/тишины нет;
+- стык цикла: скачок между последним и первым отсчётом не больше обычного соседнего шага,
+  «щелчок» (энергия перепада в 3 мс вокруг стыка) не выше 99-го процентиля по файлу,
+  громкость последних и первых 0,1 с (у плотных фонов) отличается не больше чем на 4 дБ;
+- писки: узкий тональный пик выше 9 кГц не выделяется над соседними частотами больше чем на 25 дБ.
+"""
+
+import os
+import subprocess
+import sys
+
+import numpy as np
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SR = 32000
+MIN_SEC = 20.0
+MAX_SEC = 60.0
+PEAK_LIMIT_DB = -1.0
+SEAM_RMS_DIFF_DB = 4.0
+SPARSE_BELOW_DB = 10.0  # окно тише средней громкости файла на столько — это пауза, не фон
+SEAM_WINDOW = 0.1  # с: окно громкости у конца и начала цикла
+CLICK_PERCENTILE = 99.0
+SQUEAL_FREQ = 9000.0
+SQUEAL_PROMINENCE_DB = 25.0
+
+
+def decode(path):
+    cmd = ["ffmpeg", "-loglevel", "error", "-i", path, "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"]
+    raw = subprocess.run(cmd, check=True, capture_output=True).stdout
+    return np.frombuffer(raw, dtype="<f4").reshape(-1, 2).T.astype(np.float64)
+
+
+def db(x):
+    return 20 * np.log10(max(x, 1e-12))
+
+
+def check(path):
+    x = decode(path)
+    problems = []
+    n = x.shape[1]
+    sec = n / SR
+    if not np.all(np.isfinite(x)):
+        problems.append("есть NaN/inf")
+    peak = db(np.max(np.abs(x)))
+    rms = db(np.sqrt(np.mean(x**2)))
+    if not MIN_SEC <= sec <= MAX_SEC:
+        problems.append("длина %.1f с вне %d–%d с" % (sec, MIN_SEC, MAX_SEC))
+    if peak > PEAK_LIMIT_DB:
+        problems.append("пик %.1f dBFS выше %.0f" % (peak, PEAK_LIMIT_DB))
+    if rms < -60:
+        problems.append("почти тишина (RMS %.1f dBFS)" % rms)
+
+    # Стык: шаг через стык против обычных шагов.
+    steps = np.abs(np.diff(x, axis=1))
+    seam_step = np.max(np.abs(x[:, 0] - x[:, -1]))
+    step_p999 = np.percentile(steps, 99.9)
+    if seam_step > step_p999:
+        problems.append("скачок на стыке %.4f больше 99.9%% шагов (%.4f)" % (seam_step, step_p999))
+    # Щелчок: энергия второй разности в окне 3 мс вокруг стыка против таких же окон по файлу.
+    w = int(0.003 * SR)
+    looped = np.concatenate([x[:, -w:], x[:, :w]], axis=1)
+    hp = np.sum(np.diff(looped, n=2, axis=1) ** 2)
+    d2 = np.sum(np.diff(x, n=2, axis=1) ** 2, axis=0)
+    frames = d2[: (len(d2) // (2 * w)) * 2 * w].reshape(-1, 2 * w).sum(axis=1)
+    click_rank = 100.0 * np.mean(frames < hp)
+    if click_rank > CLICK_PERCENTILE:
+        problems.append("щелчок на стыке: перепад выше %.1f%% окон файла" % click_rank)
+    edge = int(SEAM_WINDOW * SR)
+    head = db(np.sqrt(np.mean(x[:, :edge] ** 2)))
+    tail = db(np.sqrt(np.mean(x[:, -edge:] ** 2)))
+    # Для редких слоёв (птицы, сова) у стыка может быть пауза между событиями — сравниваем только плотный звук.
+    dense = min(head, tail) > rms - SPARSE_BELOW_DB
+    if dense and abs(head - tail) > SEAM_RMS_DIFF_DB:
+        problems.append("громкость конца %.1f и начала %.1f dBFS различается" % (tail, head))
+
+    # Писки: спектр средней мощности, пик против медианы в окне ±500 Гц.
+    seg = 4096
+    mono = x.mean(axis=0)
+    frames_m = mono[: (n // seg) * seg].reshape(-1, seg) * np.hanning(seg)
+    psd = np.mean(np.abs(np.fft.rfft(frames_m, axis=1)) ** 2, axis=0)
+    freqs = np.fft.rfftfreq(seg, 1.0 / SR)
+    worst = 0.0
+    worst_f = 0.0
+    half = int(500 / (SR / seg))
+    for i in np.where(freqs > SQUEAL_FREQ)[0]:
+        lo, hi = max(0, i - half), min(len(psd), i + half)
+        prom = 10 * np.log10(psd[i] / (np.median(psd[lo:hi]) + 1e-20) + 1e-20)
+        if prom > worst:
+            worst, worst_f = prom, freqs[i]
+    if worst > SQUEAL_PROMINENCE_DB:
+        problems.append("писк %.0f Гц (+%.0f дБ над соседями)" % (worst_f, worst))
+    info = "%d отсч.  %5.1f с  пик %6.1f  RMS %6.1f dBFS  стык: шаг %.4f/%.4f, перепад %4.1f%%, начало/конец %5.1f/%5.1f" % (
+        n,
+        sec,
+        peak,
+        rms,
+        seam_step,
+        step_p999,
+        click_rank,
+        head,
+        tail,
+    )
+    return info, problems
+
+
+def main():
+    folder = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "assets", "audio")
+    bad = 0
+    for dirpath, _, files in sorted(os.walk(folder)):
+        for name in sorted(files):
+            if not name.endswith((".ogg", ".wav")):
+                continue
+            path = os.path.join(dirpath, name)
+            info, problems = check(path)
+            mark = "OK " if not problems else "!! "
+            print("%s%-18s %s" % (mark, name, info))
+            for p in problems:
+                print("     - " + p)
+            bad += bool(problems)
+    print("Файлов с замечаниями: %d" % bad)
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
