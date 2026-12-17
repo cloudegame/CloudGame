@@ -10,6 +10,7 @@ extends Node2D
 ## animals — все кадры диких животных на всех биомах, animals_world — животные в живом лесу и на лугу.
 ## Переходы между биомами (ниже): forest_steppe, steppe_desert, taiga_tundra, mountains, coast, swamp,
 ## landscape — общий вид, landscape_far — он же издалека.
+## Тропики: jungle_savanna, savanna_steppe, hot_desert, tropics — общий вид, tropics_far — издалека.
 ## --night (или клавиша N) — ночь: то же затемнение, что в витрине поселения.
 ##
 ## Масштаб тот же, что в игре: спрайты SVG рисуются втрое крупнее и уменьшаются (SPRITE_SCALE).
@@ -84,6 +85,12 @@ const VIEWS := {
 	"swamp": [Vector2(640, TRANSITIONS_Y + 1760), 1.0],
 	"landscape": [Vector2(640, TRANSITIONS_Y + 2280), 1.0],
 	"landscape_far": [Vector2(640, TRANSITIONS_Y + 2280), 0.5],
+	# Тропики (#57): разрезы и общий вид ниже общего вида умеренного пояса.
+	"jungle_savanna": [Vector2(640, TRANSITIONS_Y + 2800), 1.0],
+	"savanna_steppe": [Vector2(640, TRANSITIONS_Y + 3120), 1.0],
+	"hot_desert": [Vector2(640, TRANSITIONS_Y + 3440), 1.0],
+	"tropics": [Vector2(640, TRANSITIONS_Y + 3960), 1.0],
+	"tropics_far": [Vector2(640, TRANSITIONS_Y + 3960), 0.5],
 }
 
 # Дикие животные (assets/sprites/animals/, README там же): точка основания в пикселях SVG и кадры.

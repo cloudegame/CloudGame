@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="108" viewBox="0 0 144 108">
+  <!-- Акация саванны: тонкий тёмный ствол развилкой, плоская зонтичная крона. Основание ствола — (66, 100). -->
+  <defs>
+    <linearGradient id="ac" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a7ad5a"/>
+      <stop offset="0.5" stop-color="#7f8a3e"/>
+      <stop offset="1" stop-color="#55602a"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="84" cy="98" rx="58" ry="9" fill="#1d2840" opacity="0.3"/>
+  <!-- ствол и ветви -->
+  <path d="M62 100 Q64 82 62 66 Q56 54 42 44 M64 70 Q70 56 84 46 M63 62 Q62 52 64 42 M70 100 Q68 84 66 68" fill="none" stroke="#4a3626" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M61 99 Q63 82 61 66 M66 68 Q70 56 82 47" fill="none" stroke="#7a604a" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>
+  <!-- тень под зонтом кроны -->
+  <path d="M14 42 Q40 54 72 52 Q104 54 130 42 Q104 48 72 46 Q40 48 14 42 Z" fill="#3b4320" opacity="0.75"/>
+  <!-- плоская крона: несколько слоёв «зонта» -->
+  <path d="M8 38 Q10 26 26 26 Q34 16 52 20 Q64 12 80 18 Q96 12 108 20 Q126 18 134 30 Q142 38 128 44 Q100 50 72 48 Q42 50 16 46 Q4 44 8 38 Z" fill="url(#ac)" stroke="#3b4320" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M24 38 Q34 34 44 38 M56 32 Q66 28 76 32 M90 36 Q100 32 112 36 M40 44 Q50 41 58 44 M84 44 Q94 41 104 44" fill="none" stroke="#55602a" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M12 34 Q16 28 26 28 M34 22 Q44 18 52 22 M64 16 Q72 14 80 18" fill="none" stroke="#d2d08a" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+</svg>

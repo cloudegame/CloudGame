@@ -49,6 +49,15 @@ uniform vec2 swamp_slope = vec2(0.08, 0.2);
 uniform float beach_flat = 0.03;
 uniform float beach_steep = 0.008;
 uniform vec2 beach_slope = vec2(0.1, 0.5);
+uniform vec2 tropic_te = vec2(0.74, 0.86);
+uniform vec2 jungle_m = vec2(0.5, 0.84);
+uniform float savanna_open = 0.9;
+uniform vec2 hamada_te = vec2(0.68, 0.8);
+uniform vec2 hamada_m = vec2(0.1, 0.3);
+uniform vec2 hamada_alt = vec2(0.08, 0.26);
+uniform vec2 salt_fert = vec2(0.003, 0.012);
+uniform vec2 salt_m = vec2(0.12, 0.28);
+uniform vec2 salt_slope = vec2(0.04, 0.14);
 uniform float clump_px = 90.0;
 uniform float clump_edge = 0.07;
 uniform float clump_stretch = 1.8;
@@ -113,10 +122,16 @@ void fragment() {
 	float rock = max(ss(rock_slope, s), (1.0 - ss(rock_cold, te)) * ss(rock_alt, alt));
 	float beach_w = mix(beach_flat, beach_steep, ss(beach_slope, s));
 	float warm = ss(warm_te, te);
+	float tropic = ss(tropic_te, te);
+	float jungle = tropic * ss(jungle_m, m);
+	float savanna = tropic * (1.0 - ss(jungle_m, m));
 	float swamp = ss(swamp_m, m) * (1.0 - ss(swamp_alt, alt)) * (1.0 - ss(swamp_slope, s)) * warm;
 	float beach = (1.0 - smoothstep(beach_w * 0.5, beach_w, alt)) * (1.0 - snow) * (1.0 - swamp);
-	// Влага даёт рощи и перелески (пятна), холод — редкий низкий лес.
-	float woods = ss(forest_m, m) * (1.0 - ss(forest_slope, s))
+	float salt = (1.0 - ss(salt_fert, v.w)) * (1.0 - ss(salt_m, m)) * (1.0 - ss(salt_slope, s)) * warm * (1.0 - beach);
+	float hamada = (1.0 - ss(hamada_m, m)) * ss(hamada_te, te) * ss(hamada_alt, alt) * (1.0 - salt) * (1.0 - beach);
+	// Влага даёт рощи и перелески (пятна), холод — редкий низкий лес; в тропиках саванна разрежает рощи,
+	// джунгли — сплошной лес.
+	float woods = max(ss(forest_m, m) * (1.0 - savanna * savanna_open), jungle) * (1.0 - ss(forest_slope, s))
 		* (1.0 - beach) * (1.0 - swamp * 0.85) * (1.0 - snow) * mix(0.85, 1.0, v.w);
 	float density = ss(forest_te, te);
 	float canopy = 0.0;
@@ -124,11 +139,12 @@ void fragment() {
 		float clump = clamp((nz_fbm4(p / clump_px + 71.3) - 0.5) * clump_stretch + 0.5, 0.0, 1.0);
 		canopy = smoothstep(1.0 - woods - clump_edge, 1.0 - woods + clump_edge, clump) * density;
 	}
-	float grass = ss(grass_m, m) * warm * (1.0 - swamp * 0.7) * (1.0 - beach);
+	float grass = ss(grass_m, m) * warm * (1.0 - swamp * 0.7) * (1.0 - beach) * (1.0 - salt);
 	float dryness = 1.0 - ss(green_m, m);
 	float tundra = (1.0 - ss(tundra_te, te)) * (1.0 - beach);
-	float sand = (1.0 - ss(sand_m, m)) * warm;
-	float earth = ss(earth_rise, m) * (1.0 - ss(earth_fall, m)) * warm * earth_max * (1.0 - beach);
+	float sand = (1.0 - ss(sand_m, m)) * warm * (1.0 - hamada) * (1.0 - salt);
+	float earth = ss(earth_rise, m) * (1.0 - ss(earth_fall, m)) * warm * earth_max * (1.0 - beach) * (1.0 - hamada)
+		* (1.0 - salt);
 
 	// ---- Шумы пикселя ----
 	float detail = 1.0 - smoothstep(1.2, 3.0, length(fwidth(p)));
@@ -144,9 +160,10 @@ void fragment() {
 	}
 
 	// ---- Смешивание по весу и высоте материала ----
-	// Порядок: трава, лесная подстилка, песок, сухая земля, тундра, камень, снег, пляж, болото.
-	float w[9];
-	float ht[9];
+	// Порядок: трава, лесная подстилка, песок, сухая земля, тундра, камень, снег, пляж, болото,
+	// каменистая пустыня, солончак.
+	float w[11];
+	float ht[11];
 	w[0] = grass * (1.0 - canopy);
 	w[1] = canopy;
 	w[2] = sand;
@@ -156,6 +173,8 @@ void fragment() {
 	w[6] = snow;
 	w[7] = beach;
 	w[8] = swamp * (1.0 - canopy);
+	w[9] = hamada;
+	w[10] = clamp(salt * (0.7 + 0.6 * g.mid), 0.0, 1.0);  // край солончака лопастями
 	ht[0] = mix(g.blades, tuft, dryness);
 	ht[1] = 0.5 + 0.3 * g.mid;
 	ht[2] = 0.15 + 0.5 * g.big;
@@ -165,14 +184,16 @@ void fragment() {
 	ht[6] = 0.45 + 0.55 * g.big;
 	ht[7] = 0.3;
 	ht[8] = 0.15 + 0.6 * g.mid;
+	ht[9] = 0.25 + 0.5 * g.mid;
+	ht[10] = 0.1 + 0.55 * g.mid;
 	float top = 0.0;
-	for (int k = 0; k < 9; k++) {
+	for (int k = 0; k < 11; k++) {
 		ht[k] = w[k] + ht[k] * blend_height;
 		top = max(top, w[k] > 0.001 ? ht[k] : 0.0);
 	}
 	vec3 col = vec3(0.0);
 	float total = 0.0;
-	for (int k = 0; k < 9; k++) {
+	for (int k = 0; k < 11; k++) {
 		float b = w[k] > 0.001 ? max(ht[k] - top + blend_depth, 0.0) : 0.0;
 		if (b <= 0.0) {
 			continue;
@@ -183,15 +204,23 @@ void fragment() {
 			c = dryness < 0.02 ? biome_color(0, g) : (dryness > 0.98 ? biome_color(2, g)
 				: mix(biome_color(0, g), biome_color(2, g), dryness));
 			c = mix(c, c * vec3(0.92, 0.95, 0.9) + vec3(0.03), tundra * 0.6);
+			// В тропиках вместо степной травы — высокая золотистая трава саванны (сочная зелень остаётся у джунглей).
+			if (savanna > 0.02) {
+				c = mix(c, biome_color(11, g), savanna * smoothstep(0.0, 0.35, dryness));
+			}
 		} else if (k == 1) {
-			c = biome_color(1, g);
+			// Под кронами: лесная подстилка, в тропиках — сырая красная почва джунглей.
+			c = tropic < 0.02 ? biome_color(1, g) : (tropic > 0.98 ? biome_color(10, g)
+				: mix(biome_color(1, g), biome_color(10, g), tropic));
 		} else if (k == 2) {
 			// Пески: барханы — пологий светлый наветренный склон и резкая тень подветренного.
 			float dn = fract(dot(p, vec2(0.011, 0.006)) + g.big * 1.4 + g.mid * 0.3);
 			float lee = smoothstep(0.72, 0.86, dn) * (1.0 - smoothstep(0.9, 1.0, dn));
 			c = biome_color(3, g) * (mix(0.95, 1.06, smoothstep(0.0, 0.8, dn)) - lee * 0.1);
 		} else if (k == 3) {
+			// Сухая земля; в тропиках краснее (латерит).
 			c = biome_color(9, g);
+			c = mix(c, c * vec3(1.1, 0.86, 0.74), tropic * 0.8);
 		} else if (k == 4) {
 			c = biome_color(5, g);
 		} else if (k == 5) {
@@ -201,8 +230,13 @@ void fragment() {
 		} else if (k == 7) {
 			// Пляж: ниже уровня моря песок мокрый и темнее.
 			c = biome_color(8, g) * mix(1.0, 0.82, smoothstep(0.0, -0.01, v.z - sea_level));
-		} else {
+		} else if (k == 8) {
 			c = biome_color(6, g);
+		} else if (k == 9) {
+			c = biome_color(12, g);
+		} else {
+			// Солончак: к краю корка тоньше — сквозь соль проступает песок.
+			c = mix(biome_color(3, g), biome_color(13, g), smoothstep(0.2, 0.85, w[10]));
 		}
 		col += c * b;
 		total += b;

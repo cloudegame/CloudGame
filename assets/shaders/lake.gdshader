@@ -14,6 +14,9 @@ uniform vec3 color_deep : source_color = vec3(0.12, 0.30, 0.38);
 uniform vec3 color_sky : source_color = vec3(0.75, 0.86, 0.90);
 uniform vec3 color_shore : source_color = vec3(0.24, 0.22, 0.14);
 uniform float lily_amount : hint_range(0.0, 1.0) = 0.6;
+// Солёное озеро пустыни (1): широкая белая соляная кайма берега и корки соли на мелководье.
+// Цвета воды для него задаются снаружи (молочно-бирюзовые), кувшинок нет (lily_amount = 0).
+uniform float salt : hint_range(0.0, 1.0) = 0.0;
 
 varying vec2 local_px;
 
@@ -32,11 +35,11 @@ void fragment() {
 	}
 	// Кольцо мокрого берега снаружи воды.
 	if (depth < 0.0) {
-		float wet = 1.0 - smoothstep(0.0, 0.07, -depth);
+		float wet = 1.0 - smoothstep(0.0, mix(0.07, 0.16, salt), -depth);
 		if (wet <= 0.0) {
 			discard;
 		}
-		COLOR = vec4(color_shore, wet * 0.45);
+		COLOR = vec4(color_shore, wet * mix(0.45, 0.85, salt));
 	} else {
 		float t = TIME * 0.12;
 		float ripple = nz_fbm3(p / 26.0 + vec2(t, t * 0.6));
@@ -59,6 +62,11 @@ void fragment() {
 		col = mix(col, pad_col, pad);
 		float flower = (1.0 - smoothstep(0.08, 0.12, v.x)) * pad * step(0.6, nz_hash12(cell + 5.0));
 		col = mix(col, vec3(0.98, 0.92, 0.95), flower);
+		// Соль: белые корки пятнами на мелководье, у берега их больше.
+		if (salt > 0.0) {
+			float crust = smoothstep(0.55, 0.62, nz_fbm3(p / 14.0 + 9.0) + (0.3 - depth) * 0.6);
+			col = mix(col, vec3(0.96, 0.95, 0.91), crust * salt * (1.0 - smoothstep(0.1, 0.4, depth)));
+		}
 		// Тонкая светлая кромка у самого берега.
 		col = mix(col, vec3(0.80, 0.88, 0.84), (1.0 - smoothstep(0.0, 0.025, depth)) * 0.6);
 		COLOR = vec4(col, mix(0.7, 1.0, smoothstep(0.0, 0.15, depth)));
