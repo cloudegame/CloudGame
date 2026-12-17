@@ -9,6 +9,8 @@ extends RefCounted
 ##    Там, где расход больше порога, — река. Чем больше расход, тем шире река.
 ## Без узлов Godot.
 
+const RegionCenter = preload("res://scripts/sim/region_center.gd")
+
 const FILL_STEP := 0.00002  # на столько засыпанная ямка выше клетки, через которую сливается
 const LAKE_MIN_CELLS := 10  # меньшие низины засыпаются, а не становятся озёрами
 const LAKE_MIN_DEPTH := 0.004  # и слишком мелкие тоже
@@ -241,7 +243,20 @@ static func collect_features(g) -> Array:
 					seen[ni] = 1
 					queue[tail] = ni
 					tail += 1
-		out.append({"kind": "lake", "cells": tail, "center": Vector2i((sum / float(tail)).round()), "name": ""})
+		# Подпись — в самой глубокой клетке озера: у изогнутого озера центр тяжести лежит на суше (#64).
+		var label := RegionCenter.deepest_cell(queue.slice(0, tail), w)
+		(
+			out
+			. append(
+				{
+					"kind": "lake",
+					"cells": tail,
+					"center": Vector2i((sum / float(tail)).round()),
+					"label": label,
+					"name": "",
+				}
+			)
+		)
 	return out
 
 

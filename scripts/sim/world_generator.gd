@@ -9,6 +9,7 @@ const Climate = preload("res://scripts/sim/climate.gd")
 const Hydrology = preload("res://scripts/sim/hydrology.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
+const RegionCenter = preload("res://scripts/sim/region_center.gd")
 
 # --- Суша и море ---
 const LAND_FRACTION := 0.34  # доля суши при уровне моря 0 (на Земле около 0.29)
@@ -525,19 +526,27 @@ func _build_elevation() -> void:
 ## Континенты, хребты, реки и озёра с местом под название.
 func _collect_features() -> void:
 	var sums := []
+	var comps := []
 	for k in continents.size():
 		sums.append([Vector2.ZERO, 0])
+		comps.append(PackedInt32Array())
 	for i in n:
 		var c: int = map.continent[i]
 		if c != map.CONTINENT_NONE and c != map.ISLAND:
 			sums[c - 1][0] += Vector2(i % w, i / w)
 			sums[c - 1][1] += 1
+			if (map.water[i] & (map.WATER_LAKE | map.WATER_SEA)) == 0:
+				comps[c - 1].append(i)  # подпись — на суше, не на озере
 	for k in continents.size():
 		var cells: int = sums[k][1]
 		var center: Vector2 = sums[k][0] / float(maxi(cells, 1))
-		map.features.append(
-			{"kind": "continent", "id": k + 1, "cells": cells, "center": Vector2i(center.round()), "name": ""}
-		)
+		var feature := {
+			"kind": "continent", "id": k + 1, "cells": cells, "center": Vector2i(center.round()), "name": ""
+		}
+		# Подпись — в самой глубокой клетке суши: у изогнутого материка центр тяжести лежит на озере или в море (#64).
+		if not comps[k].is_empty():
+			feature["label"] = RegionCenter.deepest_cell(comps[k], w)
+		map.features.append(feature)
 	for r in ranges:
 		# Только часть хребта, которая на суше.
 		var pts := PackedVector2Array()
