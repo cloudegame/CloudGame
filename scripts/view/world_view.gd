@@ -53,6 +53,7 @@ var fit_zoom := 1.0
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
+var _label_hud := Rect2()  # место строки подсказки, для которого посчитаны _shown (число строк меняется)
 
 
 func _ready() -> void:
@@ -249,9 +250,11 @@ func _draw_labels() -> void:
 	var font := ThemeDB.fallback_font
 	var view := get_viewport().get_canvas_transform()
 	var screen := get_viewport_rect().size
-	if view != _label_view or screen != _label_screen:
+	var hud_rect := Rect2(hud.position, hud.get_minimum_size()) if hud != null else Rect2()
+	if view != _label_view or screen != _label_screen or hud_rect != _label_hud:
 		_label_view = view
 		_label_screen = screen
+		_label_hud = hud_rect
 		_shown = _layout_labels(view, screen)
 	for item in _shown:
 		var l: Dictionary = labels[item[0]]
@@ -291,8 +294,8 @@ func _layout_labels(view: Transform2D, screen: Vector2) -> Array:
 			{"center": _label_center(l, p), "angle": l["angle"], "size": size, "kind": l["kind"], "weight": l["extent"]}
 		)
 	var reserved: Array = []
-	if hud != null:
-		reserved.append(Rect2(hud.position, hud.get_minimum_size()))
+	if _label_hud.has_area():
+		reserved.append(_label_hud)
 	var out: Array = []
 	for i in LabelLayout.place(cand, screen_rect, reserved, LABEL_GAP_PX):
 		out.append([index[i], cand[i]["placed"]])
