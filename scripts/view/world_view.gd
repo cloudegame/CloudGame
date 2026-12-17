@@ -11,6 +11,7 @@ const CameraController = preload("res://scripts/view/camera_controller.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const LabelLayout = preload("res://scripts/view/label_layout.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
+const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -57,6 +58,7 @@ var camera: CameraController
 var map_rect: ColorRect
 var grid_layer: Node2D  # сетка участков (в координатах мира, поверх карты)
 var terrain: TerrainChunks  # детальная местность вблизи
+var animal_layer: AnimalLayer  # животные: значки на карте, звери вблизи
 var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
 var hud: Label
@@ -160,6 +162,7 @@ func _ready() -> void:
 func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector2i, measure := false) -> void:
 	time.paused = true
 	_shot_mode = true
+	animal_layer.animate = false  # звери в кадре не двигаются: кадр не зависит от скорости машины
 	world.step_days(days)
 	if zoom_value > 0.0:
 		var z := clampf(zoom_value, camera.zoom_min, camera.zoom_max)
@@ -235,6 +238,7 @@ func _update_terrain(budget_ms: float) -> void:
 		(map_fade_rect.material as ShaderMaterial).set_shader_parameter("fade", 1.0 - t)
 	# Местность закрыла кадр целиком — дорогую карту под ней не рисуем.
 	map_rect.visible = not (t > 0.0 and terrain.ground_ready())
+	animal_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 
 
 func _redraw() -> void:
@@ -296,6 +300,8 @@ func _update_hud(cell: Vector2i) -> void:
 			lines.append(sea["title"])
 		if not m.is_water(cell.x, cell.y) or m.is_river(cell.x, cell.y):
 			lines.append("Лесистость %.2f, плодородие %.2f" % [m.forest[i], m.fertility[i]])
+			lines.append("Звери участка: " + _animals_text(func(s): return world.animals.count(s, ch.x, ch.y)))
+	lines.append("Звери мира: " + _animals_text(func(s): return int(world.animals.total(s))))
 	if terrain != null and terrain.visible:
 		lines.append(
 			(
@@ -305,6 +311,18 @@ func _update_hud(cell: Vector2i) -> void:
 		)
 	lines.append("1/2/3 — скорость, Пробел — пауза.  Колесо — масштаб, правая кнопка или стрелки — двигать")
 	hud.text = "\n".join(lines)
+
+
+## «олени 120, зайцы 900, волки 6, медведи 2»: число каждого вида от функции count_of(вид).
+func _animals_text(count_of: Callable) -> String:
+	var a = world.animals
+	var parts: PackedStringArray = []
+	for s in a.species_count():
+		parts.append("%s %d" % [a.species_name(s), count_of.call(s)])
+	var text := ", ".join(parts)
+	if a.is_sleeping(a.BEAR, a.month):
+		text += " (медведи спят)"
+	return text
 
 
 func _draw() -> void:
@@ -343,6 +361,10 @@ func _build_map() -> void:
 	grid_layer = Node2D.new()
 	add_child(grid_layer)
 	grid_layer.draw.connect(_draw_chunk_grid)
+	# Значки стад и стай — поверх карты и сетки; звери вблизи живут в слое растений местности.
+	animal_layer = AnimalLayer.new()
+	animal_layer.setup(world, terrain, CELL_PX, TerrainChunks.LAB_CELL_PX)
+	add_child(animal_layer)
 
 
 ## Подписи объектов: постоянного размера на экране; какие видны — решает LabelLayout
@@ -495,10 +517,27 @@ func _coast_near_center() -> Vector2i:
 	return best
 
 
-## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина.
+## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
+## animals — стая волков в участке, где больше всего хищников (звери вблизи).
 func _focus_cell(kind: String) -> Vector2i:
 	var m = world.map
 	match kind:
+		"animals":
+			# Участок, где больше всего хищников (там же и их добыча): его середина.
+			var a = world.animals
+			var best := -1
+			for c in a.chunk_count:
+				var n: float = a.population(a.WOLF, c) + a.population(a.BEAR, c)
+				if best < 0 or n > a.population(a.WOLF, best) + a.population(a.BEAR, best):
+					best = c
+			if best >= 0:
+				# Стая волков этого участка (если её нет — середина участка).
+				var key := Vector2i(best % m.chunks_x, best / m.chunks_x)
+				var cell := animal_layer.first_group_cell(key, a.WOLF)
+				if cell.x >= 0:
+					return cell
+				var cs: int = m.chunk_size
+				return Vector2i(key.x * cs + cs / 2, key.y * cs + cs / 2)
 		"river":
 			var best: Dictionary = {}
 			for f in m.features_of("river"):

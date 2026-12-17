@@ -39,6 +39,7 @@ docs/           дизайн-документ
 godot --headless --import                      # один раз после клонирования / новых ресурсов
 godot --headless -s res://tests/run_tests.gd   # тесты, код выхода 0 = всё ок
 godot --headless -s res://tests/name_samples.gd   # примеры названий по языковым семьям (-- --count=10 --seed=1)
+godot --headless -s res://tests/animal_balance.gd # численность животных по годам (-- --years=100 --seeds=1,2,3)
 godot --path .                                 # запустить игру
 ```
 
@@ -59,6 +60,7 @@ godot --path . -- --screenshot=res://shots/world.png --seed=1 --days=40         
 godot --path . -- --screenshot=res://shots/world4.png --seed=3 --continents=4              # мир с четырьмя континентами
 godot --path . -- --screenshot=res://shots/world_close.png --seed=1 --zoom=2 [--center=X,Y] # приближение
 godot --path . -- --screenshot=res://shots/river.png --seed=1 --zoom=8 --focus=river [--measure]   # местность у реки (mountain — у гор); --measure — замер кадров и памяти в лог
+godot --path . -- --screenshot=res://shots/animals.png --seed=1 --days=150 --zoom=3 --focus=animals  # звери вблизи (стая волков там, где больше всего хищников)
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess

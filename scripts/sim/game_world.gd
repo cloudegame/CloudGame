@@ -8,12 +8,14 @@ const WorldMap = preload("res://scripts/sim/world_map.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const WorldGenerator = preload("res://scripts/sim/world_generator.gd")
+const Animals = preload("res://scripts/sim/animals.gd")
 
 var params
 var rng := RandomNumberGenerator.new()
 var map
 var calendar
 var scheduler
+var animals  # дикие животные: популяции по участкам (этап F)
 
 
 ## params — WorldParams или словарь с теми же ключами (см. WorldParams.from_dict).
@@ -30,6 +32,8 @@ func _init(p = null) -> void:
 	WorldGenerator.generate(map, params, rng)
 	calendar = Calendar.new()
 	scheduler = Scheduler.new(calendar)
+	animals = Animals.new(map, rng)
+	scheduler.subscribe(Scheduler.Period.MONTHLY, animals.step_month)
 
 
 ## Прожить один игровой день.

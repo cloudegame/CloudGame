@@ -159,6 +159,12 @@ func setup(w, data, world_cell_px: float) -> void:
 	_build_rivers()
 
 
+## Добавить узел в слой растений (сортировка по y вместе с деревьями): так звери прячутся за стволами.
+## Координаты узла — пиксели местности.
+func add_sorted(node: Node2D) -> void:
+	_plant_layer.add_child(node)
+
+
 ## Поле параметров каждой клетки мира (то, что ест terrain.gdshader и Ecotone.describe).
 func _build_field_cells() -> void:
 	var m = world.map
