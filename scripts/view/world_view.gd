@@ -18,6 +18,8 @@ const ZOOM_IN_MAX := 6.0  # максимальное приближение (к�
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
+const COLOR_HUD_BACK := Color(0.05, 0.06, 0.08, 0.6)  # полупрозрачная подложка под подсказкой (#26)
+const HUD_PADDING := Vector2(8, 4)  # отступ текста подсказки от края подложки
 const RIVER_SEED_SALT := 7919  # генератор сдвига точек рек: seed мира × это (рисунок рек не меняется)
 
 # Подписи географических объектов: размер шрифта на экране и цвет.
@@ -54,6 +56,7 @@ var _shown: Array = []  # показанные подписи: [номер в la
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
 var _label_hud := Rect2()  # место строки подсказки, для которого посчитаны _shown (число строк меняется)
+var _shot_mode := false  # снимаем кадр: подсказка не зависит от положения мыши
 
 
 func _ready() -> void:
@@ -115,7 +118,16 @@ func _ready() -> void:
 	var hud_layer := CanvasLayer.new()
 	add_child(hud_layer)
 	hud = Label.new()
-	hud.position = Vector2(10, 8)
+	hud.position = Vector2(4, 4)
+	# Подложка под подсказкой: текст поверх карты не сливается с берегом и морем (#26).
+	var hud_style := StyleBoxFlat.new()
+	hud_style.bg_color = COLOR_HUD_BACK
+	hud_style.set_corner_radius_all(4)
+	hud_style.content_margin_left = HUD_PADDING.x
+	hud_style.content_margin_right = HUD_PADDING.x
+	hud_style.content_margin_top = HUD_PADDING.y
+	hud_style.content_margin_bottom = HUD_PADDING.y
+	hud.add_theme_stylebox_override("normal", hud_style)
 	hud.add_theme_color_override("font_color", Color.WHITE)
 	hud.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud.add_theme_constant_override("outline_size", 4)
@@ -128,6 +140,7 @@ func _ready() -> void:
 ## Прокрутить дни, поставить камеру, сохранить кадр в PNG и выйти.
 func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector2i) -> void:
 	time.paused = true
+	_shot_mode = true
 	world.step_days(days)
 	if zoom_value > 0.0:
 		var z := clampf(zoom_value, camera.zoom_min, camera.zoom_max)
@@ -151,6 +164,8 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 func _process(delta: float) -> void:
 	world.step_days(time.advance(delta))
 	var mouse_cell := _cell_at(camera.screen_to_world(get_viewport().get_mouse_position()))
+	if _shot_mode:
+		mouse_cell = Vector2i(-1, -1)  # в кадре нет строки про клетку под мышью: кадр не зависит от мыши (#26)
 	_update_hud(mouse_cell)
 	_redraw()
 

@@ -97,6 +97,7 @@ func _initialize() -> void:
 		"test_geo_names_deterministic",
 		"test_geo_seas_cover_ocean",
 		"test_geo_feature_kinds",
+		"test_geo_labels_inside",
 		"test_worldgen_quality_5_seeds",
 		"test_world_map_view",
 	]
@@ -1027,6 +1028,40 @@ func test_geo_feature_kinds() -> void:
 		if absf(f["label_angle"]) > PI / 2.0 + 0.001:
 			bad_angle += 1
 	_check(bad_angle == 0, "подписи не перевёрнуты вверх ногами")
+	_done()
+
+
+## Подпись континента лежит на его суше, подпись озера — на озере, даже у изогнутых (#64).
+## Seed 5 и 8 (один континент) и seed 3 (четыре) раньше давали подпись континента на озере,
+## seed 1, 3, 6, 7 — подпись озера на суше.
+func test_geo_labels_inside() -> void:
+	var bad_cont := []
+	var bad_lake := []
+	var conts := 0
+	var lakes := 0
+	var dry := WorldMap.WATER_LAKE | WorldMap.WATER_SEA  # подпись континента — не на озере и не в море
+	for cfg in [[1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1], [10, 1], [3, 4], [8, 4]]:
+		var key := "%d/%d/false" % cfg
+		var m = (
+			_gen_cache[key].map if _gen_cache.has(key) else GameWorld.new({"seed": cfg[0], "continents": cfg[1]}).map
+		)
+		for f in m.features:
+			if f["kind"] != "continent" and f["kind"] != "lake":
+				continue
+			var lp: Vector2 = f["label"]
+			var x := int(lp.x)
+			var y := int(lp.y)
+			var inside: bool = x >= 0 and y >= 0 and x < m.width and y < m.height
+			if f["kind"] == "continent":
+				conts += 1
+				if not inside or m.continent[y * m.width + x] != f["id"] or m.water[y * m.width + x] & dry != 0:
+					bad_cont.append("seed %d/%d «%s» (%d,%d)" % [cfg[0], cfg[1], f["name"], x, y])
+			else:
+				lakes += 1
+				if not inside or (m.water[y * m.width + x] & WorldMap.WATER_LAKE) == 0:
+					bad_lake.append("seed %d/%d «%s» (%d,%d)" % [cfg[0], cfg[1], f["name"], x, y])
+	_check(bad_cont.is_empty(), "подпись каждого из %d континентов — на его суше (мимо: %s)" % [conts, bad_cont])
+	_check(bad_lake.is_empty(), "подпись каждого из %d озёр — на озере (мимо: %s)" % [lakes, bad_lake])
 	_done()
 
 
