@@ -23,6 +23,7 @@ const NamesTests = preload("res://tests/test_names.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
+const ArtLab = preload("res://scripts/view/art_lab.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 
@@ -88,6 +89,7 @@ func _initialize() -> void:
 		"test_worldgen_extreme_params",
 		"test_ecotone",
 		"test_ui",
+		"test_art_lab_walkers_stay_on_path",
 		"test_geo_names_unique",
 		"test_geo_names_deterministic",
 		"test_geo_seas_cover_ocean",
@@ -846,6 +848,37 @@ func test_ecotone() -> void:
 ## Стиль интерфейса (отображение): тесты в tests/test_ui.gd.
 func test_ui() -> void:
 	UiTests.new(self).run_all()
+	_done()
+
+
+## Звери в лаборатории природы не застревают за краем дорожки после долгого кадра (баг #42).
+func test_art_lab_walkers_stay_on_path() -> void:
+	# Шаг за край: позиция в пределах, направление — обратно в полосу.
+	var st: Vector2 = ArtLab.walk_step(830.0, 1, 18.0, 760.0, 840.0)
+	_check(is_equal_approx(st.x, 840.0) and int(st.y) == -1, "за правым краем — на краю и влево")
+	st = ArtLab.walk_step(770.0, -1, 100.0, 760.0, 840.0)
+	_check(is_equal_approx(st.x, 760.0) and int(st.y) == 1, "за левым краем — на краю и вправо")
+	st = ArtLab.walk_step(800.0, 1, 5.0, 760.0, 840.0)
+	_check(is_equal_approx(st.x, 805.0) and int(st.y) == 1, "внутри дорожки — идёт дальше")
+	# Сценарий из бага: один долгий кадр, потом 10 секунд обычных — звери на своих дорожках и ходят.
+	var lab = ArtLab.new()
+	var layer := Node2D.new()
+	lab.add_child(layer)
+	lab.add_walker(layer, "wolf", Vector2(800, 120), 1, 760.0, 840.0)
+	lab.add_walker(layer, "deer", Vector2(400, 230), -1, 340.0, 470.0)
+	lab.add_walker(layer, "hare", Vector2(540, 250), 1, 470.0, 620.0)
+	var start := {}
+	lab.step_walkers(4.0)
+	for i in 600:
+		lab.step_walkers(1.0 / 60.0)
+		if i == 299:
+			for w in lab.walkers:
+				start[w.kind] = w.sprite.position.x
+	for w in lab.walkers:
+		var x: float = w.sprite.position.x
+		_check(x >= w.min_x and x <= w.max_x, "%s на дорожке: x=%.1f [%.1f, %.1f]" % [w.kind, x, w.min_x, w.max_x])
+		_check(not is_equal_approx(x, start[w.kind]), "%s не стоит на месте" % w.kind)
+	lab.free()
 	_done()
 
 

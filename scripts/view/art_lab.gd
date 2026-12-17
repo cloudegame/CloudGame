@@ -446,18 +446,37 @@ func _build_combo(origin: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	ecotones.set_camera_zoom(camera.zoom.x)
-	# Идущие звери: перебираем кадры шага и двигаем по разделу (у края — разворот).
+	step_walkers(delta)
+
+
+## Идущие звери: перебираем кадры шага и двигаем по разделу (у края — разворот).
+func step_walkers(delta: float) -> void:
 	for w in walkers:
 		var s: Sprite2D = w.sprite
 		w.timer -= delta
 		if w.timer <= 0.0:
-			w.timer += 1.0 / WALK_FPS[w.kind]
+			# После долгого кадра не «догоняем» пропущенные шаги: следующий кадр шага через обычный промежуток.
+			var period: float = 1.0 / WALK_FPS[w.kind]
+			w.timer = period if w.timer <= -period else w.timer + period
 			w.frame = (w.frame + 1) % w.frames.size()
 			s.texture = _animal_tex(w.kind, w.frames[w.frame])
-		s.position.x += w.dir * WALK_SPEED[w.kind] * delta
-		if s.position.x < w.min_x or s.position.x > w.max_x:
-			w.dir = -w.dir
+		var step := walk_step(s.position.x, w.dir, WALK_SPEED[w.kind] * delta, w.min_x, w.max_x)
+		s.position.x = step.x
+		if int(step.y) != w.dir:
+			w.dir = int(step.y)
 			s.scale.x = absf(s.scale.x) * w.dir
+
+
+## Шаг идущего зверя по дорожке [min_x, max_x]: возвращает (новый x, новое направление).
+## Направление у края задаётся по стороне (левее min_x — вправо, правее max_x — влево), а позиция
+## возвращается в пределы: даже после очень долгого кадра зверь не застревает за краем (баг #42).
+static func walk_step(x: float, dir: int, dist: float, min_x: float, max_x: float) -> Vector2:
+	x += dir * dist
+	if x < min_x:
+		dir = 1
+	elif x > max_x:
+		dir = -1
+	return Vector2(clampf(x, min_x, max_x), dir)
 
 
 func _build_animals(origin: Vector2) -> void:
@@ -509,7 +528,7 @@ func _build_animals_world(origin: Vector2) -> void:
 	]
 	for d in herd:
 		_put_animal(decor, "deer", d[1], origin + d[0], d[2])
-	_add_walker(decor, "deer", origin + Vector2(410, 230), -1, origin.x + 340.0, origin.x + 470.0)
+	add_walker(decor, "deer", origin + Vector2(410, 230), -1, origin.x + 340.0, origin.x + 470.0)
 	# Зайцы по краю луга и в степи.
 	for h in [
 		[Vector2(200, 250), "eat", false],
@@ -518,14 +537,14 @@ func _build_animals_world(origin: Vector2) -> void:
 		[Vector2(460, 95), "stand", false]
 	]:
 		_put_animal(decor, "hare", h[1], origin + h[0], h[2])
-	_add_walker(decor, "hare", origin + Vector2(540, 250), 1, origin.x + 470.0, origin.x + 620.0)
+	add_walker(decor, "hare", origin + Vector2(540, 250), 1, origin.x + 470.0, origin.x + 620.0)
 	# Волчья стая выходит из леса к стаду: вожак бросается вперёд.
 	_put_animal(decor, "wolf", "hunt", origin + Vector2(205, 140))
-	_add_walker(decor, "wolf", origin + Vector2(160, 120), 1, origin.x + 120.0, origin.x + 200.0)
-	_add_walker(decor, "wolf", origin + Vector2(150, 160), 1, origin.x + 110.0, origin.x + 190.0)
+	add_walker(decor, "wolf", origin + Vector2(160, 120), 1, origin.x + 120.0, origin.x + 200.0)
+	add_walker(decor, "wolf", origin + Vector2(150, 160), 1, origin.x + 110.0, origin.x + 190.0)
 	_put_animal(decor, "wolf", "sleep", origin + Vector2(70, 60))
 	# Медведь в лесу: один бредёт по опушке, другой спит, третий встал на дыбы на краю болота.
-	_add_walker(decor, "bear", origin + Vector2(90, 250), 1, origin.x + 60.0, origin.x + 150.0)
+	add_walker(decor, "bear", origin + Vector2(90, 250), 1, origin.x + 60.0, origin.x + 150.0)
 	_put_animal(decor, "bear", "sleep", origin + Vector2(40, 140))
 	_put_animal(decor, "bear", "hunt", origin + Vector2(120, 330), true)
 	# Значки для карты мира (масштаб 1 — как на карте).
@@ -555,7 +574,7 @@ func _put_animal(layer: Node2D, kind: String, frame: String, pos: Vector2, flip 
 
 
 ## Идущий зверь: ходит туда-обратно между min_x и max_x (координаты мира).
-func _add_walker(layer: Node2D, kind: String, pos: Vector2, dir: int, min_x: float, max_x: float) -> void:
+func add_walker(layer: Node2D, kind: String, pos: Vector2, dir: int, min_x: float, max_x: float) -> void:
 	var frames: Array = []
 	for fr in ANIMAL_FRAMES[kind]:
 		if fr.begins_with("walk_"):
