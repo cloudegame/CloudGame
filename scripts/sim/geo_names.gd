@@ -60,10 +60,13 @@ static func generate(g) -> void:
 	map.features.append_array(_peaks(g))
 	map.features.append_array(
 		_biome_massifs(
-			g, [map.BIOME_TAIGA, map.BIOME_MIXED_FOREST, map.BIOME_BROADLEAF_FOREST], "forest", FOREST_MIN_CELLS
+			g,
+			[map.BIOME_TAIGA, map.BIOME_MIXED_FOREST, map.BIOME_BROADLEAF_FOREST, map.BIOME_JUNGLE],
+			"forest",
+			FOREST_MIN_CELLS
 		)
 	)
-	map.features.append_array(_biome_massifs(g, [map.BIOME_DESERT], "desert", DESERT_MIN_CELLS))
+	map.features.append_array(_biome_massifs(g, [map.BIOME_DESERT, map.BIOME_HOT_DESERT], "desert", DESERT_MIN_CELLS))
 	_trace_rivers(g)
 	_place_labels(g)
 	_give_names(g)

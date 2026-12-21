@@ -110,8 +110,12 @@ func _build_biomes() -> void:
 				out = Biome.FOREST if m.forest[i] >= MEADOW_FOREST else Biome.MEADOW
 			m.BIOME_STEPPE:
 				out = Biome.STEPPE
-			m.BIOME_DESERT:
+			m.BIOME_DESERT, m.BIOME_HOT_DESERT:
 				out = Biome.DESERT
+			m.BIOME_JUNGLE:
+				out = Biome.JUNGLE
+			m.BIOME_SAVANNA:
+				out = Biome.SAVANNA
 			m.BIOME_SWAMP:
 				out = Biome.SWAMP
 			m.BIOME_MOUNTAIN:

@@ -1,15 +1,35 @@
 extends RefCounted
 ## Климат мира: температура и влажность клеток.
-## Температура — от широты (север холодный, юг жаркий) и высоты.
-## Влажность — ветер с запада несёт влагу с моря: над морем набирает, над сушей теряет с дождями,
-## перед горами проливается сильнее, а за хребтом остаётся сухая «дождевая тень».
-## Плюс близость моря и сухой пояс на юге (как субтропики Земли). Без узлов Godot.
+## Мир — вся планета: верх карты — северный полюс (−90°), низ — южный (+90°), экватор посередине.
+## Температура — от широты (косинус) и высоты.
+## Влажность — пояса как на Земле (влажный экватор, сухие пояса у ±25–30°, влажные умеренные широты,
+## сухие полярные области) и преобладающие ветры по поясам: пассаты с востока у экватора, западные ветры
+## в умеренных широтах, восточные у полюсов. Ветер несёт влагу с моря: над морем набирает, над сушей
+## теряет с дождями, перед горами проливается сильнее, а за хребтом остаётся сухая «дождевая тень».
+## Плюс близость моря. Без узлов Godot.
 
-const TEMP_NORTH := -14.0  # °C на уровне моря у северного края
-const TEMP_SOUTH := 27.0  # °C на уровне моря у южного края
+const TEMP_POLE := -24.0  # °C на уровне моря у полюса
+const TEMP_EQUATOR := 27.0  # °C на уровне моря на экваторе
 const TEMP_LAPSE := 30.0  # на сколько °C холоднее на максимальной высоте
 const TEMP_NOISE := 4.0  # случайные отклонения температуры, °C
 const TEMP_NOISE_FREQUENCY := 3.5
+
+## Пояса влажности: [широта °, множитель влажности]; между точками — плавный переход.
+const MOISTURE_BELTS := [
+	[0.0, 1.45],  # экватор: влажно круглый год
+	[8.0, 1.3],
+	[18.0, 0.65],
+	[26.0, 0.32],  # сухой пояс (пустыни)
+	[34.0, 0.55],
+	[45.0, 0.95],  # умеренные широты: влажно
+	[58.0, 1.0],
+	[70.0, 0.8],
+	[90.0, 0.55],  # холодный воздух у полюсов сух
+]
+## Преобладающие ветры: до TRADE_WINDS_LAT — пассаты с востока, до POLAR_EASTERLIES_LAT — западные ветры,
+## дальше — снова восточные. На границах поясов ветер слабый, их сглаживает размытие влажности.
+const TRADE_WINDS_LAT := 30.0
+const POLAR_EASTERLIES_LAT := 60.0
 
 const OCEAN_RECHARGE := 0.12  # сколько влаги воздух набирает над морем за клетку (доля до полной)
 const LAND_RAIN := 0.01  # доля влаги, которая выпадает дождём над каждой клеткой суши
@@ -18,12 +38,36 @@ const RAIN_RECYCLE := 0.55  # часть выпавшего дождя испа�
 const OROGRAPHIC_BONUS := 5.0  # влажность наветренного склона выше на подъём × это число
 const COAST_MOISTURE := 0.55  # влажность у самого моря (на любом берегу)
 const COAST_MOISTURE_CELLS := 9.0  # на сколько клеток вглубь действует близость моря
-const SOUTH_DRY_START := 0.62  # с этой доли высоты карты (от севера) начинается сухой пояс
-const SOUTH_DRY := 0.5  # насколько суше у самого южного края
-const NORTH_DRY := 0.8  # холодный воздух на крайнем севере суше
 const MOISTURE_NOISE := 0.15
 const MOISTURE_NOISE_FREQUENCY := 6.0
-const BLUR_RADIUS := 3  # сглаживание влажности (ветер не строго с запада)
+const BLUR_RADIUS := 3  # сглаживание влажности (ветер не строго вдоль широты)
+
+
+## Широта строки карты, градусы: −90 у верхнего края (север), +90 у нижнего (юг), 0 — экватор.
+static func latitude(y: int, h: int) -> float:
+	return (float(y) + 0.5) / float(maxi(h, 1)) * 180.0 - 90.0
+
+
+## Температура на уровне моря по широте, °C.
+static func sea_level_temperature(lat: float) -> float:
+	return lerpf(TEMP_POLE, TEMP_EQUATOR, cos(deg_to_rad(lat)))
+
+
+## Множитель влажности пояса по широте (MOISTURE_BELTS).
+static func belt_moisture(lat: float) -> float:
+	var a := absf(lat)
+	var pts: Array = MOISTURE_BELTS
+	for k in range(1, pts.size()):
+		if a <= pts[k][0]:
+			var t: float = (a - pts[k - 1][0]) / (pts[k][0] - pts[k - 1][0])
+			return lerpf(pts[k - 1][1], pts[k][1], smoothstep(0.0, 1.0, t))
+	return pts[pts.size() - 1][1]
+
+
+## Ветер с запада (true) или с востока (false) на этой широте.
+static func westerly(lat: float) -> bool:
+	var a := absf(lat)
+	return a >= TRADE_WINDS_LAT and a < POLAR_EASTERLIES_LAT
 
 
 static func generate(g) -> void:
@@ -38,13 +82,15 @@ static func generate(g) -> void:
 	var wet := PackedFloat32Array()
 	wet.resize(w * h)
 	for y in h:
-		var fy := float(y) / float(maxi(h - 1, 1))
-		var lat_temp := lerpf(TEMP_NORTH, TEMP_SOUTH, fy)
-		var lat_dry := 1.0 - SOUTH_DRY * smoothstep(SOUTH_DRY_START, 1.0, fy)
-		lat_dry *= lerpf(NORTH_DRY, 1.0, smoothstep(0.0, 0.2, fy))
+		var lat := latitude(y, h)
+		var lat_temp := sea_level_temperature(lat)
+		var belt := belt_moisture(lat)
+		var from_west := westerly(lat)
 		var air := 1.0
 		var prev_e := 0.0
-		for x in w:
+		for k in w:
+			# Идём по строке туда, куда дует ветер: с запада на восток или с востока на запад.
+			var x: int = k if from_west else w - 1 - k
 			var i := y * w + x
 			var e := maxf(elev[i], 0.0)
 			map.temperature[i] = lat_temp + temp_noise.get_noise_2d(x, y) * TEMP_NOISE - e * TEMP_LAPSE
@@ -59,7 +105,7 @@ static func generate(g) -> void:
 				var coast := COAST_MOISTURE * exp(-float(dist[i] - 1) / COAST_MOISTURE_CELLS)
 				m = maxf(air * (1.0 + OROGRAPHIC_BONUS * rise), coast)
 			prev_e = e
-			wet[i] = m * lat_dry + wet_noise.get_noise_2d(x, y) * MOISTURE_NOISE
+			wet[i] = m * belt + wet_noise.get_noise_2d(x, y) * MOISTURE_NOISE
 	_blur(wet, w, h, BLUR_RADIUS)
 	for i in w * h:
 		map.moisture[i] = clampf(wet[i], 0.0, 1.0)
