@@ -25,6 +25,7 @@ const Biomes = preload("res://scripts/sim/biomes.gd")
 const Climate = preload("res://scripts/sim/climate.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
+const EarlyTests = preload("res://tests/test_early.gd")
 const ArtLab = preload("res://scripts/view/art_lab.gd")
 const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
@@ -118,6 +119,7 @@ func _initialize() -> void:
 		"test_animals",
 		"test_history_alarms",
 		"test_people",
+		"test_early",
 	]
 	for t in tests:
 		_current = t
@@ -946,6 +948,12 @@ func test_worldgen_extreme_params() -> void:
 ## Переходы между биомами (отображение): тесты в tests/test_ecotone.gd.
 func test_ecotone() -> void:
 	EcotoneTests.new(self).run_all()
+	_done()
+
+
+## Графика первых эпох (отображение): тесты в tests/test_early.gd.
+func test_early() -> void:
+	EarlyTests.new(self).run_all()
 	_done()
 
 

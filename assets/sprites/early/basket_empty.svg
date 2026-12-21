@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="32" viewBox="0 0 36 32">
+  <!-- Пустая плетёная корзина. Экранный размер 12x11. Основание — (18, 27). Сгенерировано tools/gen_early.py. -->
+  <ellipse cx="20" cy="27" rx="12" ry="2.8" fill="#1d2840" opacity="0.28"/>
+  <path d="M7.9 11.5 L28.1 11.5 L25.7 25.4 Q18 28.9 10.3 25.4 Z" fill="#b8904e" stroke="#5e4626" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M9.1 15.4 Q18 17.5 26.9 15.4" fill="none" stroke="#8a6a36" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M9.8 19.2 Q18 21.4 26.2 19.2" fill="none" stroke="#8a6a36" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10.4 23.1 Q18 25.3 25.6 23.1" fill="none" stroke="#8a6a36" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M11.1 12 L12.4 26.1" fill="none" stroke="#d8b674" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14.6 12 L15.2 26.1" fill="none" stroke="#d8b674" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 12 L18 26.1" fill="none" stroke="#d8b674" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M21.4 12 L20.8 26.1" fill="none" stroke="#d8b674" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24.9 12 L23.6 26.1" fill="none" stroke="#d8b674" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.5 11.5 Q18 14 28.5 11.5" fill="none" stroke="#5e4626" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.5 11.5 Q18 14 28.5 11.5" fill="none" stroke="#d8b674" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <ellipse cx="18" cy="11.6" rx="8.5" ry="1.8" fill="#4a3620"/>
+</svg>

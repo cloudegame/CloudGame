@@ -8,6 +8,8 @@ extends Node
 ##   godot --path . -- --sound-lab
 ## Витрина деталей поселения (scenes/settlement_showcase.tscn):
 ##   godot --path . -- --showcase
+## Витрина графики первых эпох (scenes/early_showcase.tscn): стоянки племени, люди в шкурах, первые земледельцы:
+##   godot --path . -- --early [--view=overview|forest|river|steppe|farmers|people|details|fire] [--night]
 ## Лаборатория карты мира художника (scenes/map_lab.tscn): природная и политическая карта, переход к местности:
 ##   godot --path . -- --map-lab
 ## Лаборатория интерфейса художника (scenes/ui_lab.tscn): карточки, панели, иконки, гербы на фиктивных данных:
@@ -21,12 +23,14 @@ extends Node
 ##   карта (лаб.): --map-lab --screenshot=res://shots/map_world.png [--seed=1] [--zoom=0.2] [--center=X,Y]
 ##                 [--view=world|mid|political|political_mid|transition|close]
 ##   звук:        --sound-lab --screenshot=res://shots/sound_lab.png [--biome=swamp] [--hour=22] [--weather=rain]
+##   первые эпохи: --early --screenshot=res://shots/early.png [--view=forest] [--night] [--zoom=3] [--center=X,Y]
 ##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
 
 const WorldView = preload("res://scripts/view/world_view.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
+const EARLY_SCENE := "res://scenes/early_showcase.tscn"
 const MAP_LAB_SCENE := "res://scenes/map_lab.tscn"
 const UI_LAB_SCENE := "res://scenes/ui_lab.tscn"
 const SOUND_LAB_SCENE := "res://scenes/sound_lab.tscn"
@@ -41,6 +45,10 @@ func _ready() -> void:
 	# Витрина деталей поселения художника: тоже отдельная сцена.
 	if "--showcase" in args:
 		get_tree().change_scene_to_file.call_deferred(SHOWCASE_SCENE)
+		return
+	# Витрина первых эпох художника.
+	if "--early" in args:
+		get_tree().change_scene_to_file.call_deferred(EARLY_SCENE)
 		return
 	# Лаборатория карты мира художника.
 	if "--map-lab" in args:

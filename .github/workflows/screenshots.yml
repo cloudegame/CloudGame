@@ -153,6 +153,17 @@ jobs:
           shoot showcase_work --showcase --view=work
           shoot showcase_biomes --showcase --view=biomes
           shoot showcase_close --showcase --zoom=6 --center=470,90
+          # Первые эпохи (#85): стоянки племени в лесу, у реки, в степи, первые земледельцы, люди, детали, ночь.
+          shoot early --early
+          shoot early_forest --early --view=forest
+          shoot early_river --early --view=river
+          shoot early_steppe --early --view=steppe
+          shoot early_farmers --early --view=farmers
+          shoot early_people --early --view=people
+          shoot early_details --early --view=details
+          shoot early_fire --early --view=fire
+          shoot early_night --early --view=forest --night
+          shoot early_fire_night --early --view=fire --night
           # Лаборатория интерфейса (задача #33): карточки, панели времени и режимов карты, иконки, гербы.
           shoot ui_overview --ui-lab --view=overview
           shoot ui_state --ui-lab --view=state
