@@ -38,6 +38,7 @@ func run_all() -> void:
 	test_bear_sleeps_in_winter()
 	test_view_helpers()
 	test_view_close_animals()
+	test_view_count_change_keeps_animals()
 
 
 func _world(seed_value: int, size: Dictionary = MEDIUM):
@@ -241,6 +242,111 @@ func test_view_close_animals() -> void:
 	layer.update_view(whole, 1.0, 0.0)
 	runner._check(layer.sprite_count == 0, "на карте зверей вблизи нет")
 	runner._check(layer.visible, "на карте видны значки")
+	runner.root.remove_child(layer)
+	layer.free()
+	runner.root.remove_child(terrain)
+	terrain.free()
+
+
+## Численность сменилась (новый месяц): оставшиеся звери на своих местах, меняется только хвост (#83).
+func test_view_count_change_keeps_animals() -> void:
+	var w = _world(1, SMALL)
+	var data := MapData.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	data.build(w, rng)
+	var terrain := TerrainChunks.new()
+	terrain.setup(w, data, CELL_PX)
+	runner.root.add_child(terrain)
+	var layer := AnimalLayer.new()
+	layer.setup(w, terrain, CELL_PX, TerrainChunks.LAB_CELL_PX)
+	runner.root.add_child(layer)
+	var a = w.animals
+	var m = w.map
+	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
+	# Участок, где оленей можно поставить хотя бы 3.
+	var key := Vector2i(-1, -1)
+	for cy in m.chunks_y:
+		for cx in m.chunks_x:
+			if key.x < 0 and layer.first_group_cell(Vector2i(cx, cy), Animals.DEER).x >= 0:
+				key = Vector2i(cx, cy)
+	runner._check(key.x >= 0, "есть участок для оленей")
+	if key.x < 0:
+		_done_layer(layer, terrain)
+		return
+	var idx: int = a.chunk_index(key.x, key.y)
+	var per: float = AnimalLayer.ANIMALS_PER_SPRITE[Animals.DEER]
+	a.pop[Animals.DEER * a.chunk_count + idx] = per * 3.0
+	layer.update_view(whole, 4.0, 1.0)
+	var deer: Array = layer._groups[key]["species"][Animals.DEER].duplicate()
+	runner._check(deer.size() == 3, "в участке 3 оленя (%d)" % deer.size())
+	# Олени успели разойтись: сдвигаем их, как будто они идут.
+	var moved: Array = []
+	for an in deer:
+		an["sprite"].position += Vector2(5, 3)
+		moved.append(an["sprite"].position)
+	var others: Array = []  # звери других видов участка — их смена числа оленей не касается
+	for an in layer._groups[key]["animals"]:
+		if an["s"] != Animals.DEER:
+			others.append(an["sprite"])
+	# Стало больше: старые на месте, новые идут к своим местам издалека.
+	a.pop[Animals.DEER * a.chunk_count + idx] = per * 5.0
+	layer.update_view(whole, 4.0, 1.0)
+	var now: Array = layer._groups[key]["species"][Animals.DEER]
+	var kept := true
+	for i in 3:
+		if now[i] != deer[i] or now[i]["sprite"].position != moved[i]:
+			kept = false
+	runner._check(kept, "при росте численности прежние олени не телепортируются")
+	runner._check(now.size() == 5, "оленей стало 5 (%d)" % now.size())
+	var walking := 0
+	for i in range(3, now.size()):
+		if now[i]["state"] == "walk" and now[i]["sprite"].position != now[i]["home"]:
+			walking += 1
+	runner._check(walking > 0, "новые олени приходят к своему месту, а не появляются на нём")
+	var others_kept := true
+	for sp in others:
+		if not is_instance_valid(sp):
+			others_kept = false
+	runner._check(others_kept, "звери других видов не пересоздаются")
+	# Места первых зверей при любом числе те же (расстановка «с продолжением»).
+	var fresh: Array = layer._place_species(key, Animals.DEER, 5)
+	var same := true
+	for i in 5:
+		if fresh[i]["home"] != now[i]["home"]:
+			same = false
+	runner._check(same, "места зверей те же, что при расстановке заново")
+	# Стало меньше: лишние уходят, остальные стоят, где были.
+	var count_before: int = layer.sprite_count
+	a.pop[Animals.DEER * a.chunk_count + idx] = per * 2.0
+	layer.update_view(whole, 4.0, 1.0)
+	now = layer._groups[key]["species"][Animals.DEER]
+	runner._check(now.size() == 2 and now[0] == deer[0] and now[1] == deer[1], "при убыли остаются первые олени")
+	runner._check(now[0]["sprite"].position == moved[0], "оставшиеся олени не двигаются с места")
+	var leaving := 0
+	for an in layer._groups[key]["animals"]:
+		if an["leaving"]:
+			leaving += 1
+	runner._check(
+		leaving + (count_before - layer.sprite_count) == 3 and leaving > 0,
+		"трое лишних оленей уходят (уходят %d, пропали сразу %d)" % [leaving, count_before - layer.sprite_count]
+	)
+	# Уходящие доходят до своей точки и пропадают.
+	for t in 200:
+		layer._process(0.1)
+	var gone := true
+	for an in layer._groups[key]["animals"]:
+		if an["leaving"]:
+			gone = false
+	runner._check(gone, "ушедшие олени пропали")
+	var total := 0
+	for g in layer._groups.values():
+		total += g["animals"].size()
+	runner._check(total == layer.sprite_count, "счётчик зверей совпадает с числом спрайтов (%d)" % total)
+	_done_layer(layer, terrain)
+
+
+func _done_layer(layer, terrain) -> void:
 	runner.root.remove_child(layer)
 	layer.free()
 	runner.root.remove_child(terrain)

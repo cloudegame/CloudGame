@@ -49,6 +49,11 @@ const PLACE_TRIES := 40  # попыток найти клетку для цен�
 ## Последнюю треть годится любая клетка, где вид вообще живёт (участок, где весь биом подходит плохо).
 const CLEARING_FOREST := 0.6
 const VIEW_MARGIN_CELLS := 8  # участки чуть за краем кадра тоже заселяются (чтобы звери не появлялись на виду)
+## Численность сменилась (новый месяц): оставшиеся звери не трогаются, новые приходят к своему месту
+## издалека, лишние уходят и пропадают (#83). Расстояния — в клетках.
+const ENTER_CELLS := 3.0
+const LEAVE_CELLS := 3.0
+const LEAVE_TRIES := 6  # попыток найти сухую точку, куда уйти (иначе зверь пропадает сразу)
 
 var world
 var terrain  # TerrainChunks: в его слой растений ставим зверей вблизи
@@ -61,7 +66,9 @@ var sprite_count := 0  # зверей вблизи сейчас
 var _view := Rect2()
 var _zoom := 1.0
 var _close: Node2D  # звери вблизи (в координатах местности, сортировка по y вместе с растениями)
-var _groups := {}  # участок Vector2i → {node, counts, animals: [{sprite, s, home, target, state, timer, frame}]}
+## Участок Vector2i → {node, counts, species: [звери каждого вида по порядку расстановки],
+## animals: [все звери участка, и уходящие: {sprite, s, home, target, state, timer, frame, leaving}]}.
+var _groups := {}
 var _textures := {}
 
 
@@ -110,8 +117,12 @@ func _process(delta: float) -> void:
 		return
 	var sleeping_bears := Animals.is_sleeping(Animals.BEAR, world.animals.month)
 	for g in _groups.values():
+		var gone: Array = []
 		for a in g["animals"]:
-			_step_animal(a, delta, sleeping_bears)
+			if _step_animal(a, delta, sleeping_bears):
+				gone.append(a)  # ушедший зверь дошёл до своей точки
+		for a in gone:
+			_remove_animal(g, a)
 
 
 ## --------------------------------------------------------------- значки карты
@@ -190,8 +201,9 @@ static func sprites_for(s: int, n: float) -> int:
 	return clampi(int(ceil(n / ANIMALS_PER_SPRITE[s])), 1, MAX_SPRITES[s])
 
 
-## Участок держит столько зверей, сколько сейчас по численности; если число сменилось — расставляем заново
-## (тем же генератором: группы встают на те же места).
+## Участок держит столько зверей, сколько сейчас по численности. Расстановка детерминированная и
+## «с продолжением»: первые n зверей вида всегда те же, поэтому при смене числа меняется только хвост —
+## новые приходят, лишние уходят, остальные продолжают своё (#83).
 func _sync_group(key: Vector2i) -> void:
 	var a = world.animals
 	var counts := PackedInt32Array()
@@ -199,15 +211,31 @@ func _sync_group(key: Vector2i) -> void:
 		counts.append(sprites_for(s, a.population(s, a.chunk_index(key.x, key.y))))
 	if _groups.has(key) and _groups[key]["counts"] == counts:
 		return
-	_drop_group(key)
-	var node := Node2D.new()
-	node.y_sort_enabled = true
-	_close.add_child(node)
-	var animals: Array = []
+	var fresh := not _groups.has(key)
+	if fresh:
+		var node := Node2D.new()
+		node.y_sort_enabled = true
+		_close.add_child(node)
+		var species: Array = []
+		for s in counts.size():
+			species.append([])
+		_groups[key] = {"node": node, "counts": PackedInt32Array(), "species": species, "animals": []}
+	var g: Dictionary = _groups[key]
 	for s in counts.size():
-		_place_species(key, s, counts[s], node, animals)
-	_groups[key] = {"node": node, "counts": counts, "animals": animals}
-	sprite_count += animals.size()
+		var have: Array = g["species"][s]
+		var n := counts[s]
+		if n < have.size():
+			for i in range(have.size() - 1, n - 1, -1):
+				_leave(g, have[i])
+			have.resize(n)
+		elif n > have.size():
+			var specs := _place_species(key, s, n)
+			for i in range(have.size(), specs.size()):
+				var an := _make_animal(s, specs[i], g["node"], fresh or not animate)
+				have.append(an)
+				g["animals"].append(an)
+				sprite_count += 1
+	g["counts"] = counts
 
 
 func _drop_group(key: Vector2i) -> void:
@@ -226,17 +254,48 @@ func _clear_close() -> void:
 		_drop_group(key)
 
 
-## Расставить n зверей вида s в участке: группами вокруг подходящих клеток.
-func _place_species(key: Vector2i, s: int, n: int, node: Node2D, out: Array) -> void:
-	if n <= 0:
+## Зверь лишний: уходит прочь от центра группы и пропадает (в кадре скриншота — сразу).
+func _leave(g: Dictionary, an: Dictionary) -> void:
+	var sp: Sprite2D = an["sprite"]
+	var r := _rng_of(an)
+	var to := Vector2.ZERO
+	if animate:
+		for t in LEAVE_TRIES:
+			var p: Vector2 = sp.position + Vector2.from_angle(r.randf() * TAU) * LEAVE_CELLS * lab_cell_px
+			if _walkable(p):
+				to = p
+				break
+	if to == Vector2.ZERO:
+		_remove_animal(g, an)
 		return
+	an["leaving"] = true
+	an["target"] = to
+	an["state"] = "walk"
+	an["frame_t"] = 0.0
+	_face(sp, to)
+
+
+func _remove_animal(g: Dictionary, an: Dictionary) -> void:
+	g["animals"].erase(an)
+	sprite_count -= 1
+	var sp: Sprite2D = an["sprite"]
+	sp.get_parent().remove_child(sp)
+	sp.free()
+
+
+## Где встанут первые n зверей вида s в участке: группами вокруг подходящих клеток.
+## Тем же генератором при любом n: первые звери при n и при n + k одни и те же.
+func _place_species(key: Vector2i, s: int, n: int) -> Array:
+	var out: Array = []
+	if n <= 0:
+		return out
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([world.params.seed_value, key.x, key.y, s])  # как в first_group_cell
 	var left := n
 	while left > 0:
 		var center := _find_cell(key, s, rng)
 		if center.x < 0:
-			return  # подходящих клеток нет
+			return out  # подходящих клеток нет
 		var size := mini(left, GROUP_SIZE[s])
 		left -= size
 		for i in size:
@@ -244,7 +303,19 @@ func _place_species(key: Vector2i, s: int, n: int, node: Node2D, out: Array) -> 
 			var home: Vector2 = (center + off) * lab_cell_px
 			if not _walkable(home):
 				home = center * lab_cell_px
-			out.append(_make_animal(s, home, rng, node))
+			(
+				out
+				. append(
+					{
+						"home": home,
+						"flip": -1.0 if rng.randf() < 0.5 else 1.0,
+						"pose": IDLE_FRAME[s] if rng.randf() < IDLE_CHANCE[s] else "stand",
+						"timer": rng.randf_range(0.0, IDLE_TIME.y),
+						"rng": rng.randi(),
+					}
+				)
+			)
+	return out
 
 
 ## Клетка участка, подходящая виду (суша без воды, биом с пригодностью не ниже HABITAT_MIN): середина клетки.
@@ -284,26 +355,37 @@ func _walkable(p: Vector2) -> bool:
 	return m.in_bounds(x, y) and m.water[m.index(x, y)] == m.WATER_NONE
 
 
-func _make_animal(s: int, home: Vector2, rng: RandomNumberGenerator, node: Node2D) -> Dictionary:
+## Зверь по месту spec из _place_species. at_home — сразу на месте (участок только что появился у кадра
+## или кадр скриншота), иначе приходит к нему издалека.
+func _make_animal(s: int, spec: Dictionary, node: Node2D, at_home: bool) -> Dictionary:
+	var home: Vector2 = spec["home"]
 	var sp := Sprite2D.new()
 	sp.centered = false
 	sp.offset = -ANCHORS[s]
 	sp.position = home
-	var flip := -1.0 if rng.randf() < 0.5 else 1.0
-	sp.scale = Vector2(SPRITE_SCALE * flip, SPRITE_SCALE)
+	sp.scale = Vector2(SPRITE_SCALE * spec["flip"], SPRITE_SCALE)
 	var a := {
 		"sprite": sp,
 		"s": s,
 		"home": home,
 		"target": home,
 		"state": "idle",
-		"pose": IDLE_FRAME[s] if rng.randf() < IDLE_CHANCE[s] else "stand",
-		"timer": rng.randf_range(0.0, IDLE_TIME.y),
+		"pose": spec["pose"],
+		"timer": spec["timer"],
 		"frame": 0,
 		"frame_t": 0.0,
-		"rng": rng.randi(),
+		"rng": spec["rng"],
+		"leaving": false,
 	}
-	sp.texture = _tex(s, _pose(a, Animals.is_sleeping(s, world.animals.month)))
+	if not at_home:
+		var r := _rng_of(a)
+		var from: Vector2 = home + Vector2.from_angle(r.randf() * TAU) * ENTER_CELLS * lab_cell_px
+		if _walkable(from):
+			sp.position = from
+			a["state"] = "walk"
+			_face(sp, home)
+	var pose := "walk_0" if a["state"] == "walk" else _pose(a, Animals.is_sleeping(s, world.animals.month))
+	sp.texture = _tex(s, pose)
 	node.add_child(sp)
 	return a
 
@@ -316,14 +398,16 @@ func _pose(a: Dictionary, sleeping: bool) -> String:
 
 
 ## Один шаг жизни зверя вблизи: стоит или ест, потом идёт к новой точке около центра группы.
-func _step_animal(a: Dictionary, delta: float, sleeping_bears: bool) -> void:
+func _step_animal(a: Dictionary, delta: float, sleeping_bears: bool) -> bool:
 	var s: int = a["s"]
 	var sp: Sprite2D = a["sprite"]
-	if s == Animals.BEAR and sleeping_bears:
+	if a["leaving"]:
+		return _walk(a, delta)
+	if s == Animals.BEAR and sleeping_bears and a["state"] != "walk":
 		if a["state"] != "sleep":
 			a["state"] = "sleep"
 			sp.texture = _tex(s, "sleep")
-		return
+		return false
 	if a["state"] == "sleep":
 		a["state"] = "idle"
 		a["timer"] = 0.0
@@ -331,18 +415,25 @@ func _step_animal(a: Dictionary, delta: float, sleeping_bears: bool) -> void:
 		a["timer"] -= delta
 		if a["timer"] <= 0.0:
 			_pick_target(a)
-		return
-	# Идёт к цели, перебирая кадры шага.
-	var to: Vector2 = a["target"] - sp.position
-	var dist: float = WALK_SPEED[s] * delta
-	if to.length() <= dist:
-		sp.position = a["target"]
+		return false
+	if _walk(a, delta):
 		a["state"] = "idle"
 		var r := _rng_of(a)
 		a["pose"] = IDLE_FRAME[s] if r.randf() < IDLE_CHANCE[s] else "stand"
 		a["timer"] = r.randf_range(IDLE_TIME.x, IDLE_TIME.y)
 		sp.texture = _tex(s, a["pose"])
-		return
+	return false
+
+
+## Шаг к цели с кадрами ходьбы. true — дошёл.
+func _walk(a: Dictionary, delta: float) -> bool:
+	var s: int = a["s"]
+	var sp: Sprite2D = a["sprite"]
+	var to: Vector2 = a["target"] - sp.position
+	var dist: float = WALK_SPEED[s] * delta
+	if to.length() <= dist:
+		sp.position = a["target"]
+		return true
 	sp.position += to.normalized() * dist
 	a["frame_t"] += delta
 	var period: float = 1.0 / WALK_FPS[s]
@@ -350,6 +441,7 @@ func _step_animal(a: Dictionary, delta: float, sleeping_bears: bool) -> void:
 		a["frame_t"] = fmod(a["frame_t"], period)
 		a["frame"] = (a["frame"] + 1) % WALK_FRAMES[s]
 		sp.texture = _tex(s, "walk_%d" % a["frame"])
+	return false
 
 
 func _pick_target(a: Dictionary) -> void:
@@ -360,6 +452,11 @@ func _pick_target(a: Dictionary) -> void:
 		t = a["home"]
 	a["target"] = t
 	a["state"] = "walk"
+	_face(sp, t)
+
+
+## Повернуть спрайт мордой к точке t.
+func _face(sp: Sprite2D, t: Vector2) -> void:
 	var dir := signf(t.x - sp.position.x)
 	if dir != 0.0:
 		sp.scale.x = absf(sp.scale.x) * dir
