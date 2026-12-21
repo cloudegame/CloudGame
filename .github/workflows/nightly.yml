@@ -10,8 +10,6 @@ name: Nightly history
 on:
   schedule:
     - cron: "7 0 * * *" # 03:07 по Москве
-  push: # ВРЕМЕННО: проверка тревог в ветке PR, будет убрано
-    branches: [agent/47-nightly-history]
   workflow_dispatch:
     inputs:
       years:
@@ -45,7 +43,7 @@ jobs:
       - name: Run history
         env:
           YEARS: ${{ github.event.inputs.years || '200' }}
-          BREAK: ${{ github.event.inputs.break_metric || (github.event_name == 'push' && 'deer') || '' }}
+          BREAK: ${{ github.event.inputs.break_metric || '' }}
         shell: bash
         run: |
           mkdir -p history
