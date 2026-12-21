@@ -90,6 +90,7 @@ func _initialize() -> void:
 		"test_worldgen_all_biomes",
 		"test_worldgen_nature_ranges",
 		"test_worldgen_climate",
+		"test_ancient_language_by_seed",
 		"test_worldgen_features",
 		"test_worldgen_extreme_params",
 		"test_ecotone",
@@ -823,6 +824,31 @@ func test_worldgen_climate() -> void:
 			lo_n += 1
 	_check(bad == 0, "влажность в пределах 0…1")
 	_check(hi_n > 0 and hi_t / hi_n < lo_t / maxi(lo_n, 1), "в горах в среднем холоднее, чем на равнинах")
+	_done()
+
+
+## Древний язык мира: семья выбирается по seed (решение владельца 21.12, #73) — разные seed звучат
+## по-разному, один seed всегда даёт тот же язык и те же названия.
+func test_ancient_language_by_seed() -> void:
+	var families := {}
+	for s in range(1, 13):
+		var m = GameWorld.new({"seed": s, "width": 64, "height": 32}).map
+		var lang = m.languages[WorldMap.LANGUAGE_ANCIENT]
+		families[lang.family] = true
+	_check(families.size() >= 4, "разные seed — разные семьи древнего языка: %s" % str(families.keys()))
+	var a = GameWorld.new({"seed": 7, "width": 128, "height": 64}).map
+	var b = GameWorld.new({"seed": 7, "width": 128, "height": 64}).map
+	var same: bool = a.languages[WorldMap.LANGUAGE_ANCIENT].family == b.languages[WorldMap.LANGUAGE_ANCIENT].family
+	same = same and a.features.size() == b.features.size()
+	for k in mini(a.features.size(), b.features.size()):
+		if a.features[k]["title"] != b.features[k]["title"]:
+			same = false
+	_check(same, "один seed — та же семья и те же названия")
+	var unnamed := 0
+	for f in a.features:
+		if String(f["name"]).is_empty() or f["language"] != WorldMap.LANGUAGE_ANCIENT:
+			unnamed += 1
+	_check(unnamed == 0, "все объекты названы на древнем языке (без названия: %d)" % unnamed)
 	_done()
 
 

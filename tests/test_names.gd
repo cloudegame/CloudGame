@@ -372,13 +372,16 @@ func test_language_evolution() -> void:
 	# Заимствования
 	var donor = Language.generate("turkic", rng)
 	donor.id = "соседи"
-	var before: int = lang.endings[Language.SETTLEMENT].size()
+	var before := _endings_total(lang)
 	var got: int = lang.borrow_from(donor, rng, 5)
 	runner._check(got == 5 and lang.loans.size() == 5, "заимствовано 5 окончаний")
-	var after := 0
-	for kind in Language.KINDS:
-		after += lang.endings[kind].size()
-	runner._check(after > before, "окончаний после заимствования больше")
+	var after := _endings_total(lang)
+	runner._check(after == before + 5, "окончаний после заимствования на 5 больше (%d → %d)" % [before, after])
+	var loans_in_endings := 0
+	for loan in lang.loans:
+		if lang.endings[loan[1]].has(loan[2]):
+			loans_in_endings += 1
+	runner._check(loans_in_endings == 5, "заимствованные окончания есть среди окончаний своего вида")
 	runner._check(lang.loans[0][0] == "соседи", "заимствование помнит донора")
 	# Детерминированность деления
 	var ra := RandomNumberGenerator.new()
@@ -424,3 +427,11 @@ func _similarity(a: Dictionary, b: Dictionary) -> float:
 		if b.has(k):
 			s += a[k] * b[k]
 	return s
+
+
+## Сколько окончаний у языка по всем видам названий.
+func _endings_total(lang) -> int:
+	var n := 0
+	for kind in Language.KINDS:
+		n += lang.endings[kind].size()
+	return n
