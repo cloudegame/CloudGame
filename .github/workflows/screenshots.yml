@@ -2,6 +2,7 @@
 # Нужны художнику и директору, чтобы видеть результат работы.
 # Результат: PNG-файлы в ветке «screenshots» (pr-<номер>/ или main/). Если съёмка упала — ещё и артефакт
 # «screenshots» в запуске; логи игры — всегда артефакт «screenshot-logs» (gh run download <id> -n screenshot-logs).
+# Для PR там же сводка сравнения с main: pr-<номер>/diff.md и картинки-разницы diff_<кадр>.png (#46).
 name: Screenshots
 
 on:
@@ -23,7 +24,7 @@ jobs:
       - name: Install Godot and software rendering
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils > /dev/null
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils python3-pil python3-numpy > /dev/null
           wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
           unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
           sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
@@ -203,6 +204,7 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           DEST: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+          PR_NUMBER: ${{ github.event.number }}
           TOKEN: ${{ github.token }}
           # Для PR GITHUB_SHA — служебный merge-коммит, которого нет в ветке (#24).
           # Первой строкой commit.txt пишем коммит ветки PR, второй — merge-коммит, по которому сняты кадры.
@@ -227,9 +229,21 @@ jobs:
             if [ "${HEAD_SHA}" != "${GITHUB_SHA}" ]; then
               echo "merge ${GITHUB_SHA}" >> "$DEST/commit.txt"
             fi
+            # Сравнение кадров PR с main/ (#46): diff.md и diff_<кадр>.png. Только для сведения:
+            # ошибка сравнения не мешает публикации кадров.
+            if [ -n "$PR_NUMBER" ]; then
+              python3 "$GITHUB_WORKSPACE/.github/scripts/screenshot_diff.py" main "$GITHUB_WORKSPACE/shots" "$DEST" \
+                --pr="$PR_NUMBER" > /tmp/diff.log 2>&1 || { echo "::warning::Сравнение с main не удалось"; cat /tmp/diff.log; }
+              [ -f "$DEST/diff.md" ] && cp "$DEST/diff.md" /tmp/diff.md
+            fi
             git add -A
             git commit -q -m "Скриншоты ${DEST} (${HEAD_SHA::7})" || return 0
             git push -q origin screenshots
           }
-          for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
+          summary() {
+            # Сводку сравнения показываем и на странице запуска (Summary).
+            [ -f /tmp/diff.md ] && cat /tmp/diff.md >> "$GITHUB_STEP_SUMMARY"
+            return 0
+          }
+          for i in 1 2 3 4 5; do publish && summary && exit 0; sleep $((i * 3)); done
           echo "Не удалось опубликовать скриншоты" && exit 1
