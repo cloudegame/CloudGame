@@ -1,0 +1,215 @@
+extends Node2D
+## Люди на карте мира (этап G1, #100). Только отображение: читает world.people.
+##
+## Каждая живая родовая община — значок на месте стоянки (шатёр и костёр в круге цвета народа),
+## под значком — численность. Значок всегда ICON_PX на экране, на любом масштабе.
+## Клик по значку открывает карточку общины (имя рода, народ и язык, численность по возрастам),
+## клик мимо значков — закрывает. Пока карточка простая; полные карточки — этап I.
+## Значок рисуется кодом; когда художник нарисует значок стоянки для карты, его можно подставить в _draw_icon.
+
+const UI_THEME := preload("res://assets/ui/observer_theme.tres")
+
+const ICON_PX := 26.0  # значок на экране
+const ICON_FONT := 12  # число под значком
+const ICON_TEXT := Color("fff4d6")
+const ICON_OUTLINE := Color(0, 0, 0, 0.8)
+const ICON_OUTLINE_PX := 3
+const RIM := Color("2e2418")  # тёмный обод, как у значков зверей
+const PAPER := Color("f1e4c2")  # светлое поле внутри
+const TENT := Color("6b4a2a")  # шатёр из шкур
+const TENT_DARK := Color("3a2a1a")
+const FIRE := Color("e0702a")
+const FIRE_CORE := Color("ffd27a")
+const SHADOW := Color(0.11, 0.16, 0.25, 0.35)
+const SELECT_RING := Color("ffd98a")
+## Цвет кольца народа (по номеру народа, по кругу).
+const PEOPLE_COLORS := [
+	Color("a8322a"),
+	Color("2f5d8a"),
+	Color("6a3d6e"),
+	Color("3f6e3a"),
+	Color("a8792a"),
+	Color("2e6e6a"),
+]
+## На местности (вблизи) значки чуть прозрачнее, чтобы не закрывать землю.
+const TERRAIN_ALPHA := 0.85
+const CARD_POS := Vector2(16, 140)  # карточка: левый верхний угол на экране
+const CARD_WIDTH := 300.0
+
+var world
+var cell_px := 8.0
+var selected = null  # выбранная община (Community) или null
+var _view := Rect2()
+var _zoom := 1.0
+var _alpha := 1.0
+var _card: PanelContainer
+var _card_title: Label
+var _card_sub: Label
+var _card_facts: GridContainer
+
+
+func setup(w, world_cell_px: float) -> void:
+	world = w
+	cell_px = world_cell_px
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_build_card(layer)
+
+
+## Камера сдвинулась: перерисовать значки. blend — сколько видно местности (0…1).
+func update_view(view: Rect2, z: float, blend: float) -> void:
+	_view = view
+	_zoom = z
+	_alpha = lerpf(1.0, TERRAIN_ALPHA, blend)
+	if selected != null:
+		_fill_card()  # численность меняется по годам
+	queue_redraw()
+
+
+## Центр значка общины в пикселях мира.
+func icon_center(c) -> Vector2:
+	return (Vector2(c.cell) + Vector2(0.5, 0.5)) * cell_px
+
+
+## Община под точкой pos (пиксели мира) на масштабе z или null.
+func community_at(pos: Vector2, z: float):
+	var r := ICON_PX * 0.5 / maxf(z, 0.001)
+	var best = null
+	var best_d := r * r
+	for c in world.people.alive_communities():
+		var d := pos.distance_squared_to(icon_center(c))
+		if d <= best_d:
+			best_d = d
+			best = c
+	return best
+
+
+## Самая большая живая община (для кадра --focus=people).
+func largest():
+	var best = null
+	for c in world.people.alive_communities():
+		if best == null or c.size() > best.size():
+			best = c
+	return best
+
+
+## Выбрать общину (показать карточку) или снять выбор (null).
+func select(c) -> void:
+	selected = c
+	_card.visible = c != null
+	if c != null:
+		_fill_card()
+	queue_redraw()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		select(community_at(get_global_mouse_position(), _zoom))
+
+
+## --------------------------------------------------------------- значки
+
+
+func _draw() -> void:
+	var k := 1.0 / maxf(_zoom, 0.001)  # пиксель экрана в пикселях мира
+	var font := ThemeDB.fallback_font
+	var area := _view.grow(ICON_PX * k * 2.0)
+	for c in world.people.alive_communities():
+		var center := icon_center(c)
+		if not area.has_point(center):
+			continue
+		draw_set_transform(center, 0.0, Vector2(k, k))
+		_draw_icon(c, c == selected)
+		var text := str(c.headcount())
+		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
+		var base := Vector2(-size.x * 0.5, ICON_PX * 0.5 + font.get_ascent(ICON_FONT))
+		var outline := Color(ICON_OUTLINE, ICON_OUTLINE.a * _alpha)
+		draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
+		draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, Color(ICON_TEXT, _alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Значок в координатах экрана вокруг (0, 0): тень, обод, кольцо цвета народа, светлое поле, шатёр, костёр.
+func _draw_icon(c, is_selected: bool) -> void:
+	var r := ICON_PX * 0.5
+	var a := _alpha
+	if is_selected:
+		draw_circle(Vector2.ZERO, r + 3.0, Color(SELECT_RING, a))
+	draw_circle(Vector2(0.6, 0.8), r, Color(SHADOW, SHADOW.a * a))
+	draw_circle(Vector2.ZERO, r, Color(RIM, a))
+	draw_circle(Vector2.ZERO, r - 1.0, Color(PEOPLE_COLORS[c.people_id % PEOPLE_COLORS.size()], a))
+	draw_circle(Vector2.ZERO, r - 3.5, Color(PAPER, a))
+	# Шатёр: треугольник с тёмным входом.
+	var s := r / 13.0
+	var tent := PackedVector2Array([Vector2(-7, 5) * s, Vector2(-0.5, -7) * s, Vector2(6, 5) * s])
+	draw_colored_polygon(tent, Color(TENT, a))
+	var door := PackedVector2Array([Vector2(-2, 5) * s, Vector2(-0.5, 0) * s, Vector2(1, 5) * s])
+	draw_colored_polygon(door, Color(TENT_DARK, a))
+	draw_line(Vector2(-0.5, -7) * s, Vector2(-2.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
+	draw_line(Vector2(-0.5, -7) * s, Vector2(1.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
+	# Костёр справа у входа.
+	draw_circle(Vector2(7.5, 4) * s, 2.6 * s, Color(FIRE, a))
+	draw_circle(Vector2(7.5, 4.4) * s, 1.3 * s, Color(FIRE_CORE, a))
+
+
+## --------------------------------------------------------------- карточка
+
+
+func _build_card(layer: CanvasLayer) -> void:
+	_card = PanelContainer.new()
+	_card.theme = UI_THEME
+	_card.position = CARD_POS
+	_card.custom_minimum_size = Vector2(CARD_WIDTH, 0)
+	_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_card.visible = false
+	layer.add_child(_card)
+	var box := VBoxContainer.new()
+	_card.add_child(box)
+	_card_title = Label.new()
+	_card_title.theme_type_variation = "CardTitle"
+	box.add_child(_card_title)
+	_card_sub = Label.new()
+	_card_sub.theme_type_variation = "CardSubtitle"
+	box.add_child(_card_sub)
+	_card_facts = GridContainer.new()
+	_card_facts.columns = 2
+	box.add_child(_card_facts)
+
+
+func _fill_card() -> void:
+	var c = selected
+	var p = world.people
+	_card_title.text = "Род " + c.name.trim_prefix("род ")
+	_card_sub.text = "родовая община, народ %d" % (c.people_id + 1)
+	var facts := [
+		["Численность", people_text(c.headcount())],
+		["Дети", str(int(round(c.children)))],
+		["Взрослые", str(int(round(c.adults)))],
+		["Старики", str(int(round(c.elders)))],
+		["Язык", "%s семья" % p.family_title(c)],
+		["Стоянка", "клетка %d, %d" % [c.cell.x, c.cell.y]],
+		["С года", str(c.founded_year)],
+	]
+	var labels := _card_facts.get_children()
+	if labels.size() != facts.size() * 2:
+		for l in labels:
+			l.queue_free()
+		labels = []
+		for f in facts:
+			for variation in ["FactKey", "FactValue"]:
+				var l := Label.new()
+				l.theme_type_variation = variation
+				_card_facts.add_child(l)
+				labels.append(l)
+	for j in facts.size():
+		labels[j * 2].text = facts[j][0]
+		labels[j * 2 + 1].text = facts[j][1]
+
+
+## «1 человек», «3 человека», «25 человек».
+static func people_text(n: int) -> String:
+	var m10 := n % 10
+	var m100 := n % 100
+	if m10 >= 2 and m10 <= 4 and (m100 < 12 or m100 > 14):
+		return "%d человека" % n
+	return "%d человек" % n

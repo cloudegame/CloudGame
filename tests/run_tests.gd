@@ -32,6 +32,7 @@ const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 const AnimalsTests = preload("res://tests/test_animals.gd")
 const HistoryRun = preload("res://tests/history_run.gd")
+const PeopleTests = preload("res://tests/test_people.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -110,6 +111,7 @@ func _initialize() -> void:
 		"test_terrain_chunks",
 		"test_animals",
 		"test_history_alarms",
+		"test_people",
 	]
 	for t in tests:
 		_current = t
@@ -988,6 +990,11 @@ func test_terrain_chunks() -> void:
 
 func test_animals() -> void:
 	AnimalsTests.new(self).run_all()
+	_done()
+
+
+func test_people() -> void:
+	PeopleTests.new(self).run_all()
 	_done()
 
 

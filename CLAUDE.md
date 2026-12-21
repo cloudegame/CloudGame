@@ -62,6 +62,7 @@ godot --path . -- --screenshot=res://shots/world4.png --seed=3 --continents=4   
 godot --path . -- --screenshot=res://shots/world_close.png --seed=1 --zoom=2 [--center=X,Y] # приближение
 godot --path . -- --screenshot=res://shots/river.png --seed=1 --zoom=8 --focus=river [--measure]   # местность у реки (mountain — у гор); --measure — замер кадров и памяти в лог
 godot --path . -- --screenshot=res://shots/animals.png --seed=1 --days=150 --zoom=3 --focus=animals  # звери вблизи (стая волков там, где больше всего хищников)
+godot --path . -- --screenshot=res://shots/people.png --seed=1 --days=3600 --zoom=1.2 --focus=people  # родовые общины, карточка самой большой
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess

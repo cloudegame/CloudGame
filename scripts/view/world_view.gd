@@ -13,6 +13,7 @@ const LabelLayout = preload("res://scripts/view/label_layout.gd")
 const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
+const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -62,6 +63,7 @@ var map_rect: ColorRect
 var grid_layer: Node2D  # сетка участков (в координатах мира, поверх карты)
 var terrain: TerrainChunks  # детальная местность вблизи
 var animal_layer: AnimalLayer  # животные: значки на карте, звери вблизи
+var people_layer: PeopleLayer  # люди: значки родовых общин и карточка общины
 var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
 var hud: WorldHud  # панель времени, режим карты, сведения о клетке (стиль наблюдателя, #62)
@@ -229,6 +231,7 @@ func _update_terrain(budget_ms: float) -> void:
 	# Местность закрыла кадр целиком — дорогую карту под ней не рисуем.
 	map_rect.visible = not (t > 0.0 and terrain.ground_ready())
 	animal_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
+	people_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 
 
 func _redraw() -> void:
@@ -291,6 +294,9 @@ func _update_hud(cell: Vector2i) -> void:
 			lines.append("Лесистость %.2f, плодородие %.2f" % [m.forest[i], m.fertility[i]])
 			lines.append("Звери участка: " + _animals_text(func(s): return world.animals.count(s, ch.x, ch.y)))
 	lines.append("Звери мира: " + _animals_text(func(s): return int(world.animals.total(s))))
+	lines.append(
+		"Люди: общин %d, человек %d" % [world.people.alive_communities().size(), int(round(world.people.total()))]
+	)
 	if terrain != null and terrain.visible:
 		lines.append(
 			(
@@ -354,6 +360,9 @@ func _build_map() -> void:
 	animal_layer = AnimalLayer.new()
 	animal_layer.setup(world, terrain, CELL_PX, TerrainChunks.LAB_CELL_PX)
 	add_child(animal_layer)
+	people_layer = PeopleLayer.new()
+	people_layer.setup(world, CELL_PX)
+	add_child(people_layer)
 
 
 ## Подписи объектов: постоянного размера на экране; какие видны — решает LabelLayout
@@ -525,10 +534,16 @@ func _coast_near_center() -> Vector2i:
 
 
 ## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
-## animals — стая волков в участке, где больше всего хищников (звери вблизи).
+## animals — стая волков в участке, где больше всего хищников (звери вблизи);
+## people — самая большая родовая община, её карточка открыта.
 func _focus_cell(kind: String) -> Vector2i:
 	var m = world.map
 	match kind:
+		"people":
+			var c = people_layer.largest()
+			if c != null:
+				people_layer.select(c)
+				return c.cell
 		"animals":
 			# Участок, где больше всего хищников (там же и их добыча): его середина.
 			var a = world.animals
