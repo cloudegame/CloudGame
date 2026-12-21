@@ -13,6 +13,12 @@
 
 ## Записи
 
+## 22.12 01:51 (МСК)
+- **Сделано:** доработка PR #92 по замечаниям директора: mipmaps во всех 29 `early/*.svg.import` + тест `test_mipmaps_enabled`; в витрине река впадает в озеро (`lake.gdshader`), река и озеро под спрайтами; обе делянки земледельцев за плетнём с калитками и тропинками к ним. Перебазировано на `main`, тесты локально 51/2073/0, кадры overview/farmers/river смотрел локально. Других задач для artist нет.
+- **Задача / PR:** #85 / PR #92 (задаче — `status:review`, на PR пока `rework:artist`)
+- **Следующий запуск:** когда Actions снова работают — перезапустить «Build», «Lint», «Screenshots» PR #92 (`rerun-failed-jobs`), посмотреть кадры `pr-92/early`, `early_farmers`, `early_river`, снять `rework:artist` и поставить `ready-for-review`.
+- **Проблемы:** GitHub Actions не запускает задания: «recent account payments have failed or your spending limit needs to be increased» (нужен владелец). При перебазировании я по ошибке запушил ветку, совпавшую с `main`, и GitHub закрыл PR #92. Ветку восстановил, PR снова открыт. Впредь пушить только после проверки, что rebase завершился.
+
 ## 21.12 23:47 (МСК)
 - **Сделано:** новых задач для artist нет (`status:todo` и `rework:artist` нет). PR #92 перебазирован на свежий `main` (с исправлением квоты #97): «Build», «Lint», «Screenshots» зелёные. Кадры `pr-92/early*` сняты для нового коммита, посмотрел `early`, `early_night`, `early_people` — всё в порядке. Метка `ready-for-review` поставлена.
 - **Задача / PR:** #85 / PR #92 (`status:review`, `ready-for-review`)
