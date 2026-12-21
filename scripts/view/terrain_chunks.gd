@@ -237,7 +237,7 @@ static func cell_field(m, i: int, sea_level: float) -> Vector4:
 	match m.biome[i]:
 		m.BIOME_SWAMP:
 			fm = maxf(wm, SWAMP_FIELD_M)
-		m.BIOME_DESERT:
+		m.BIOME_DESERT, m.BIOME_HOT_DESERT:
 			fm = wm * DESERT_M_K
 		m.BIOME_STEPPE:
 			fm = minf(fm, lerpf(STEPPE_M.x, STEPPE_M.y, clampf(wm / STEPPE_WORLD_M, 0.0, 1.0)))

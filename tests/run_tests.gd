@@ -22,6 +22,7 @@ const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
 const AudioTests = preload("res://tests/test_audio.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
+const Climate = preload("res://scripts/sim/climate.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
 const ArtLab = preload("res://scripts/view/art_lab.gd")
@@ -90,6 +91,7 @@ func _initialize() -> void:
 		"test_worldgen_all_biomes",
 		"test_worldgen_nature_ranges",
 		"test_worldgen_climate",
+		"test_worldgen_climate_belts",
 		"test_worldgen_features",
 		"test_worldgen_extreme_params",
 		"test_ecotone",
@@ -768,7 +770,10 @@ func test_worldgen_all_biomes() -> void:
 	_check(missing.is_empty(), "на наборе seed встречаются все биомы, нет: %s" % str(missing))
 	# Таблица «температура × влажность»: крайние случаи.
 	_check(Biomes.lookup(-20.0, 0.5) == WorldMap.BIOME_TUNDRA, "холодно → тундра")
-	_check(Biomes.lookup(25.0, 0.0) == WorldMap.BIOME_DESERT, "жарко и сухо → пустыня")
+	_check(Biomes.lookup(25.0, 0.0) == WorldMap.BIOME_HOT_DESERT, "жарко и сухо → жаркая пустыня")
+	_check(Biomes.lookup(12.0, 0.05) == WorldMap.BIOME_DESERT, "тепло и сухо → холодная пустыня")
+	_check(Biomes.lookup(25.0, 0.6) == WorldMap.BIOME_JUNGLE, "тропики и сыро → джунгли")
+	_check(Biomes.lookup(25.0, 0.3) == WorldMap.BIOME_SAVANNA, "тропики и полусухо → саванна")
 	_check(Biomes.lookup(0.0, 0.6) == WorldMap.BIOME_TAIGA, "прохладно и влажно → тайга")
 	_done()
 
@@ -801,12 +806,24 @@ func test_worldgen_nature_ranges() -> void:
 
 func test_worldgen_climate() -> void:
 	var m = _gen_world(2).map
+	# Мир от полюса до полюса: у обоих краёв карты холодно, на экваторе (середина) жарко.
 	var north := 0.0
 	var south := 0.0
+	var equator := 0.0
 	for x in m.width:
 		north += m.temperature[m.index(x, 2)]
 		south += m.temperature[m.index(x, m.height - 3)]
-	_check(north < south, "на севере холоднее, чем на юге (%.1f < %.1f)" % [north / m.width, south / m.width])
+		equator += m.temperature[m.index(x, m.height / 2)]
+	north /= m.width
+	south /= m.width
+	equator /= m.width
+	_check(north < equator - 25.0, "у северного полюса холоднее, чем на экваторе (%.1f < %.1f)" % [north, equator])
+	_check(south < equator - 25.0, "у южного полюса холоднее, чем на экваторе (%.1f < %.1f)" % [south, equator])
+	_check(absf(north - south) < 6.0, "полюса похожи по температуре (%.1f и %.1f)" % [north, south])
+	# Пояса влажности: экватор влажнее сухих поясов у ±26°, ветер у экватора с востока, в умеренных — с запада.
+	_check(Climate.belt_moisture(0.0) > Climate.belt_moisture(26.0) * 2.0, "экватор влажнее сухого пояса")
+	_check(Climate.belt_moisture(50.0) > Climate.belt_moisture(-26.0) * 2.0, "умеренные широты влажнее сухого пояса")
+	_check(not Climate.westerly(10.0) and Climate.westerly(-45.0) and not Climate.westerly(75.0), "ветры по поясам")
 	var hi_t := 0.0
 	var hi_n := 0
 	var lo_t := 0.0
@@ -823,6 +840,42 @@ func test_worldgen_climate() -> void:
 			lo_n += 1
 	_check(bad == 0, "влажность в пределах 0…1")
 	_check(hi_n > 0 and hi_t / hi_n < lo_t / maxi(lo_n, 1), "в горах в среднем холоднее, чем на равнинах")
+	_done()
+
+
+## Мир от полюса до полюса (#54): джунгли у экватора, жаркие пустыни в сухих поясах, тундра у полюсов;
+## пустыни — заметная часть суши, но не больше трети.
+func test_worldgen_climate_belts() -> void:
+	for s in [1, 2, 3]:
+		var m = _gen_world(s).map
+		var lat_sum := {}
+		var cnt := {}
+		var land := 0
+		for y in m.height:
+			var lat := absf(Climate.latitude(y, m.height))
+			for x in m.width:
+				var b: int = m.biome[m.index(x, y)]
+				if b == WorldMap.BIOME_NONE:
+					continue
+				land += 1
+				lat_sum[b] = lat_sum.get(b, 0.0) + lat
+				cnt[b] = cnt.get(b, 0) + 1
+		var mean := func(b): return lat_sum.get(b, 0.0) / maxf(1.0, cnt.get(b, 0))
+		var jungle: float = mean.call(WorldMap.BIOME_JUNGLE)
+		var savanna: float = mean.call(WorldMap.BIOME_SAVANNA)
+		var hot_desert: float = mean.call(WorldMap.BIOME_HOT_DESERT)
+		var taiga: float = mean.call(WorldMap.BIOME_TAIGA)
+		_check(
+			cnt.get(WorldMap.BIOME_JUNGLE, 0) > 0 and jungle < 20.0, "seed %d: джунгли у экватора (%.0f°)" % [s, jungle]
+		)
+		_check(savanna < 30.0, "seed %d: саванна в тропиках (%.0f°)" % [s, savanna])
+		_check(
+			hot_desert > 8.0 and hot_desert < 40.0, "seed %d: жаркие пустыни в сухих поясах (%.0f°)" % [s, hot_desert]
+		)
+		_check(taiga > 45.0, "seed %d: тайга в высоких широтах (%.0f°)" % [s, taiga])
+		var deserts: int = cnt.get(WorldMap.BIOME_DESERT, 0) + cnt.get(WorldMap.BIOME_HOT_DESERT, 0)
+		var share := float(deserts) / maxf(1.0, float(land))
+		_check(share > 0.08 and share < 0.34, "seed %d: пустыни — %.0f%% суши" % [s, share * 100.0])
 	_done()
 
 
@@ -1102,10 +1155,12 @@ func test_worldgen_quality_5_seeds() -> void:
 		var lk: Dictionary = WorldgenChecks.check_lakes(m)
 		_check(lk["lakes_on_slope"] == 0, "%s: озёр на склонах нет (%d)" % [tag, lk["lakes_on_slope"]])
 		var bz: Dictionary = WorldgenChecks.check_biome_zones(m)
-		var north_msg := "%s: на севере нет пустынь и широколиственных лесов (%.1f%%)"
-		_check(bz["hot_in_north"] <= WorldgenChecks.MISPLACED_SHARE, north_msg % [tag, bz["hot_in_north"] * 100.0])
-		var south_msg := "%s: на юге нет тундры и тайги (%.1f%%)"
-		_check(bz["cold_in_south"] <= WorldgenChecks.MISPLACED_SHARE, south_msg % [tag, bz["cold_in_south"] * 100.0])
+		var pole_msg := "%s: у полюсов нет жарких биомов (%.1f%%)"
+		_check(bz["hot_near_poles"] <= WorldgenChecks.MISPLACED_SHARE, pole_msg % [tag, bz["hot_near_poles"] * 100.0])
+		var eq_msg := "%s: у экватора нет тундры и тайги (%.1f%%)"
+		_check(
+			bz["cold_near_equator"] <= WorldgenChecks.MISPLACED_SHARE, eq_msg % [tag, bz["cold_near_equator"] * 100.0]
+		)
 		var cs: Dictionary = WorldgenChecks.continent_shapes(m)
 		_check(cs["continents_found"] == cfg[1], "%s: найдено континентов %d" % [tag, cs["continents_found"]])
 	# Проверки сами ловят ошибки: испорченная карта даёт нарушения.

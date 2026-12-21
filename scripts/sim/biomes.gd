@@ -6,7 +6,8 @@ extends RefCounted
 const WorldMap = preload("res://scripts/sim/world_map.gd")
 
 ## Границы полос температуры (°C) и влажности (0…1) для таблицы.
-const TEMP_BANDS := [-7.0, 2.0, 9.0, 16.0]  # 5 полос: холодно, прохладно, умеренно, тепло, жарко
+## 6 полос: холодно, прохладно, умеренно, тепло, жарко, тропики.
+const TEMP_BANDS := [-7.0, 2.0, 9.0, 16.0, 20.0]
 const MOISTURE_BANDS := [0.16, 0.3, 0.45]  # 4 полосы: сухо, полусухо, влажно, сыро
 
 ## Таблица биомов: строка — полоса температуры (от холодной), столбец — полоса влажности (от сухой).
@@ -15,11 +16,13 @@ const BIOME_TABLE := [
 	[WorldMap.BIOME_STEPPE, WorldMap.BIOME_TAIGA, WorldMap.BIOME_TAIGA, WorldMap.BIOME_TAIGA],
 	[WorldMap.BIOME_STEPPE, WorldMap.BIOME_STEPPE, WorldMap.BIOME_MIXED_FOREST, WorldMap.BIOME_MIXED_FOREST],
 	[WorldMap.BIOME_DESERT, WorldMap.BIOME_STEPPE, WorldMap.BIOME_BROADLEAF_FOREST, WorldMap.BIOME_BROADLEAF_FOREST],
-	[WorldMap.BIOME_DESERT, WorldMap.BIOME_DESERT, WorldMap.BIOME_STEPPE, WorldMap.BIOME_BROADLEAF_FOREST],
+	[WorldMap.BIOME_HOT_DESERT, WorldMap.BIOME_STEPPE, WorldMap.BIOME_STEPPE, WorldMap.BIOME_BROADLEAF_FOREST],
+	[WorldMap.BIOME_HOT_DESERT, WorldMap.BIOME_SAVANNA, WorldMap.BIOME_SAVANNA, WorldMap.BIOME_JUNGLE],
 ]
 
 const MOUNTAIN_HEIGHT := 0.4  # выше (высота над морем 0…1) — горы
-const SNOW_HEIGHT := 0.82  # выше — вечные снега
+const SNOW_HEIGHT := 0.82  # выше — вечные снега, если вершина не в тёплых краях
+const SNOW_PEAK_TEMP := -12.0  # высокая вершина теплее этого (тропики) — горы без снега
 const SNOW_TEMP := -17.0  # в горах холоднее этого — снега
 const ICE_TEMP := -14.0  # на равнине холоднее этого — ледник (тоже «снега»)
 const COAST_HEIGHT := 0.05  # низкий берег у моря — побережье
@@ -32,8 +35,10 @@ const SWAMP_MIN_TEMP := -4.0
 const SWAMP_RIVER_BONUS := 0.08  # у рек и озёр болото возникает и при меньшей влажности
 
 ## Лесистость и плодородие по биомам (номер биома → значение 0…1).
-const FOREST_BY_BIOME := [0.0, 0.08, 0.85, 0.85, 0.9, 0.1, 0.0, 0.45, 0.25, 0.0, 0.15]
-const FERTILITY_BY_BIOME := [0.0, 0.1, 0.35, 0.65, 0.75, 0.8, 0.08, 0.4, 0.15, 0.0, 0.35]
+## Порядок: вода, тундра, тайга, смешанный, широколиственный, степь, холодная пустыня, болото, горы, снега,
+## побережье, джунгли, саванна, жаркая пустыня.
+const FOREST_BY_BIOME := [0.0, 0.08, 0.85, 0.85, 0.9, 0.1, 0.0, 0.45, 0.25, 0.0, 0.15, 0.95, 0.18, 0.0]
+const FERTILITY_BY_BIOME := [0.0, 0.1, 0.35, 0.65, 0.75, 0.8, 0.08, 0.4, 0.15, 0.0, 0.35, 0.5, 0.5, 0.04]
 const FOREST_MOISTURE_EFFECT := 0.4  # во влажных местах лесистость выше
 const FERTILITY_MOISTURE_EFFECT := 0.3
 const FERTILITY_RIVER_BONUS := 0.15  # у рек и озёр почва плодороднее (наносы)
@@ -77,7 +82,7 @@ static func generate(g) -> void:
 static func _pick_biome(map, i: int, x: int, y: int, e: float, dist_sea: int, near_water: bool) -> int:
 	var t: float = map.temperature[i]
 	var m: float = map.moisture[i]
-	if e >= SNOW_HEIGHT or (e >= MOUNTAIN_HEIGHT and t < SNOW_TEMP) or t < ICE_TEMP:
+	if (e >= SNOW_HEIGHT and t < SNOW_PEAK_TEMP) or (e >= MOUNTAIN_HEIGHT and t < SNOW_TEMP) or t < ICE_TEMP:
 		return map.BIOME_SNOW
 	if e >= MOUNTAIN_HEIGHT:
 		return map.BIOME_MOUNTAIN

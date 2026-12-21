@@ -19,8 +19,8 @@ const DIRS8 := [
 # Пороги «странного мира».
 const MIN_LAND := 0.15  # суши меньше — почти пустой мир
 const MAX_LAND := 0.55  # суши больше — почти нет воды
-const NORTH_ZONE := 0.3  # верхние 30% карты — холодный север
-const SOUTH_ZONE := 0.7  # нижние 30% карты — жаркий юг
+const POLAR_LAT := 72.0  # ближе к полюсам (|широта| больше) — холодные края карты
+const EQUATOR_LAT := 20.0  # ближе к экватору — жаркий пояс
 const MISPLACED_SHARE := 0.01  # биом не на своём месте, если таких клеток больше 1% суши зоны
 const SHELF_NEAR := 5  # мелководье: клетки моря не дальше стольких клеток от суши (шельф генератора)
 
@@ -137,28 +137,31 @@ static func check_lakes(m) -> Dictionary:
 ## Биомы не на своём месте: пустыня и широколиственный лес на холодном севере,
 ## тундра и тайга на жарком юге (горные снега не считаются — им можно быть где угодно).
 static func check_biome_zones(m) -> Dictionary:
-	var north_land := 0
-	var south_land := 0
-	var hot_in_north := 0
-	var cold_in_south := 0
+	var polar_land := 0
+	var equator_land := 0
+	var hot_polar := 0
+	var cold_equator := 0
+	var hot := [
+		WorldMap.BIOME_HOT_DESERT, WorldMap.BIOME_JUNGLE, WorldMap.BIOME_SAVANNA, WorldMap.BIOME_BROADLEAF_FOREST
+	]
 	for y in m.height:
-		var fy := float(y) / float(maxi(m.height - 1, 1))
+		var lat := absf((float(y) + 0.5) / float(m.height) * 180.0 - 90.0)
 		for x in m.width:
 			var i: int = y * m.width + x
 			var b: int = m.biome[i]
 			if b == WorldMap.BIOME_NONE:
 				continue
-			if fy < NORTH_ZONE:
-				north_land += 1
-				if b == WorldMap.BIOME_DESERT or b == WorldMap.BIOME_BROADLEAF_FOREST:
-					hot_in_north += 1
-			elif fy > SOUTH_ZONE:
-				south_land += 1
+			if lat > POLAR_LAT:
+				polar_land += 1
+				if b in hot:
+					hot_polar += 1
+			elif lat < EQUATOR_LAT:
+				equator_land += 1
 				if b == WorldMap.BIOME_TUNDRA or b == WorldMap.BIOME_TAIGA:
-					cold_in_south += 1
-	var hot_share := float(hot_in_north) / maxf(1.0, float(north_land))
-	var cold_share := float(cold_in_south) / maxf(1.0, float(south_land))
-	return {"hot_in_north": hot_share, "cold_in_south": cold_share}
+					cold_equator += 1
+	var hot_share := float(hot_polar) / maxf(1.0, float(polar_land))
+	var cold_share := float(cold_equator) / maxf(1.0, float(equator_land))
+	return {"hot_near_poles": hot_share, "cold_near_equator": cold_share}
 
 
 ## Форма континентов.
@@ -321,10 +324,10 @@ static func problems(r: Dictionary, continents: int) -> Array:
 		out.append("реки кончаются на суше: %d" % r["river_dead_end"])
 	if r["lakes_on_slope"] > 0:
 		out.append("озёра на склонах: %d" % r["lakes_on_slope"])
-	if r["hot_in_north"] > MISPLACED_SHARE:
-		out.append("пустыня/широколиственный лес на севере: %.1f%% суши севера" % (r["hot_in_north"] * 100.0))
-	if r["cold_in_south"] > MISPLACED_SHARE:
-		out.append("тундра/тайга на юге: %.1f%% суши юга" % (r["cold_in_south"] * 100.0))
+	if r["hot_near_poles"] > MISPLACED_SHARE:
+		out.append("жаркие биомы у полюсов: %.1f%% суши полярных краёв" % (r["hot_near_poles"] * 100.0))
+	if r["cold_near_equator"] > MISPLACED_SHARE:
+		out.append("тундра/тайга у экватора: %.1f%% суши пояса" % (r["cold_near_equator"] * 100.0))
 	if r["continents_found"] != continents:
 		out.append("континентов %d вместо %d (слиплись или пропали)" % [r["continents_found"], continents])
 	if r["rivers"] == 0:
