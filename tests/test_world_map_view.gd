@@ -25,6 +25,7 @@ func run_all() -> void:
 	test_label_overlap_hidden()
 	test_label_off_screen_hidden()
 	test_label_area_shifts_aside()
+	test_sea_label_avoids_land()
 	test_labels_fewer_when_far()
 	test_seas_are_large()
 
@@ -121,6 +122,26 @@ func test_label_area_shifts_aside() -> void:
 	runner._check(labels[0]["placed"] != Vector2(500, 300), "название континента сдвинуто")
 	var rivers := [_label("range", Vector2(500, 300), 160, 50), _label("river", Vector2(500, 300), 80, 50)]
 	runner._check(LabelLayout.place(rivers, SCREEN).size() == 1, "река под хребтом не сдвигается — скрыта")
+
+
+## Подпись моря не ложится на сушу (#71): место на «острове» отвергается, подпись уходит вбок;
+## если суша всюду — подпись скрыта. Остальные виды подписей проверка не трогает.
+func test_sea_label_avoids_land() -> void:
+	var island := Rect2(560, 260, 120, 80)  # «остров» на экране; подпись моря шириной 160 в его середине
+	var blocked := func(l: Dictionary, c: Vector2) -> bool:
+		return l["kind"] == "sea" and Rect2(c - l["size"] * 0.5, l["size"]).intersects(island)
+	var labels := [_label("sea", Vector2(620, 300), 160)]
+	runner._check(LabelLayout.place(labels, SCREEN, [], 6.0, blocked).size() == 1, "подпись моря нашла место")
+	var p: Vector2 = labels[0]["placed"]
+	runner._check(
+		not Rect2(p - labels[0]["size"] * 0.5, labels[0]["size"]).intersects(island), "подпись моря — не на острове"
+	)
+	var everywhere := func(l: Dictionary, _c: Vector2) -> bool: return l["kind"] == "sea"
+	var hidden := [_label("sea", Vector2(620, 300), 160)]
+	runner._check(LabelLayout.place(hidden, SCREEN, [], 6.0, everywhere).is_empty(), "суша всюду — подпись моря скрыта")
+	var lake := [_label("lake", Vector2(620, 300), 160)]
+	runner._check(LabelLayout.place(lake, SCREEN, [], 6.0, everywhere).size() == 1, "подписи озёр проверка не касается")
+	runner._check(lake[0]["placed"] == Vector2(620, 300), "подпись озера на своём месте")
 
 
 ## При отдалении подписей заметно меньше, но континенты и океаны есть; при приближении появляются мелкие.
