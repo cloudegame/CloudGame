@@ -61,6 +61,7 @@ jobs:
       - name: Upload build (Actions)
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: ${{ env.EXPORT_NAME }}-windows
           path: build/windows/
 

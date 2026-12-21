@@ -164,6 +164,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: screenshots
           path: shots/
           if-no-files-found: warn
@@ -172,6 +173,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: screenshot-logs
           path: logs/
           if-no-files-found: ignore
