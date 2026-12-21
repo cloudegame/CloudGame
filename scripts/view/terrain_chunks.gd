@@ -113,6 +113,16 @@ const FERN_P := 0.09  # папоротники в просветах джунг�
 const THORN_P := 0.012  # колючие кусты саванны и пустыни
 const CACTUS_P := 0.006  # кактусы жаркой пустыни
 const HAMADA_ROCK_P := 0.02  # камни каменистой пустыни
+# Солёное озеро (#55): молочно-бирюзовая вода и белая соляная кайма — параметры lake.gdshader
+# из лаборатории переходов художника (ecotone_lab.gd, SALT_LAKE).
+const SALT_LAKE := {
+	"color_shallow": Color("a9d6cc"),
+	"color_deep": Color("5fa3a6"),
+	"color_sky": Color("e4f2f0"),
+	"color_shore": Color("f4f1e6"),
+	"lily_amount": 0.0,
+	"salt": 1.0,
+}
 
 
 ## Кусок земли или воды участка: рисует прямоугольник в общих координатах местности,
@@ -157,6 +167,8 @@ var _lake_rects: Array = []  # Rect2i клеток каждого озера
 ## куском воды — иначе в пересечении вода легла бы дважды и вышел бы светлый прямоугольник (#78).
 var _lake_group := PackedInt32Array()  # номер озера → номер группы
 var _group_rects: Array = []  # Rect2i клеток куска воды группы (с запасом; группы не пересекаются)
+var _lake_salt: Array = []  # номер озера → солёное ли (#55)
+var _group_salt: Array = []  # номер группы → есть ли в ней солёное озеро (кусок воды рисуется солёным)
 var _lake_pieces := {}  # номер группы → построенный кусок воды (рисуется целиком, без швов по участкам)
 var _lake_builds := {}  # номер группы → недостроенный кусок (форма считается по рядам за несколько шагов)
 var _river_pts := {}  # участок → Array[[точка, радиус]] (пиксели местности)
@@ -231,6 +243,7 @@ func _build_lake_ids() -> void:
 		if _lake_s[start] <= 0.0 or _lake_id[start] >= 0:
 			continue
 		var id := _lake_rects.size()
+		_lake_salt.append(m.is_salt_lake(start))
 		var r := Rect2i(start % w, start / w, 1, 1)
 		var stack := [start]
 		_lake_id[start] = id
@@ -269,10 +282,14 @@ func _build_lake_groups() -> void:
 					merged = true
 	_lake_group.resize(_lake_rects.size())
 	_group_rects = []
+	_group_salt = []
 	for g in groups.size():
 		_group_rects.append(groups[g][0])
+		var salt := false
 		for id in groups[g][1]:
 			_lake_group[id] = g
+			salt = salt or _lake_salt[id]
+		_group_salt.append(salt)
 
 
 ## Параметры поля клетки i: x влажность, y температура, z высота, w плодородие (0..1, как в ecotone.gd).
@@ -309,7 +326,10 @@ static func cell_field(m, i: int, sea_level: float) -> Vector4:
 			fm = maxf(fm, STEPPE_M.x)
 	if (m.water[i] & (m.WATER_SEA | m.WATER_LAKE)) != 0:
 		fm = wm
-	var fert := maxf(m.fertility[i], MIN_LAND_FERT)
+	# Плодородие 0 — солончак (Ecotone.SALT_FERT): сухое дно бессточной котловины и берег солёного озера (#55);
+	# у остальной суши — не ниже MIN_LAND_FERT (#77).
+	var salt: bool = m.salt_flat[i] == 1 or m.is_salt_lake(i)
+	var fert: float = 0.0 if salt else maxf(m.fertility[i], MIN_LAND_FERT)
 	return Vector4(clampf(fm, 0.0, 1.0), clampf(ft, 0.0, 1.0), clampf(fh, 0.0, 1.0), fert)
 
 
@@ -922,6 +942,9 @@ func _continue_lake(g: int) -> void:
 	lm.shader = SHADER_LAKE
 	lm.set_shader_parameter("use_shape_map", true)
 	lm.set_shader_parameter("shape_map", lake.tex)
+	if _group_salt[g]:
+		for k in SALT_LAKE:
+			lm.set_shader_parameter(k, SALT_LAKE[k])
 	lake.material = lm
 	_water_layer.add_child(lake)
 	_lake_pieces[g] = lake

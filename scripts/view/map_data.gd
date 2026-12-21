@@ -48,6 +48,7 @@ var river_widths: Array = []  # PackedFloat32Array: ширина реки (кл�
 var lakes: Array = []  # Vector2 — центр озера, клетки
 var lake_sizes: Array = []  # радиус озера в клетках (по числу его клеток)
 var lake_img := PackedByteArray()  # 255 — клетка озера (картинка размером с карту, читается B-сплайном)
+var salt_img := PackedByteArray()  # 255 — клетка солёного озера (#55): другой цвет воды на карте
 var sea_shape := PackedFloat32Array()  # гладкая глубина моря 0 (берег) … 1 (открытое море)
 
 
@@ -76,6 +77,7 @@ func map_shader_params() -> Dictionary:
 		"water_size": cells * WATER_SCALE,
 		"sea_map": sea_depth_texture(),
 		"lake_map": ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_R8, lake_img)),
+		"salt_lake_map": ImageTexture.create_from_image(Image.create_from_data(w, h, false, Image.FORMAT_R8, salt_img)),
 		"sea_level": world.params.sea_level,
 	}
 
@@ -130,6 +132,10 @@ func _build_biomes() -> void:
 				out = Biome.SNOW
 		if (m.water[i] & m.WATER_LAKE) != 0:
 			out = Biome.MEADOW  # под озером — луг: у берега озера не должно быть полосы песка
+			if m.is_salt_lake(i):
+				out = Biome.SALT_FLAT  # у солёного озера берег — соляная корка
+		elif m.salt_flat[i] == 1:
+			out = Biome.SALT_FLAT  # сухое дно бессточной котловины (#55)
 		biomes[i] = out
 
 
@@ -211,9 +217,12 @@ func _build_rivers(rng: RandomNumberGenerator) -> void:
 		river_widths.append(point_widths)
 	# Озёра: отдельная картинка клеток; шейдер читает её B-сплайном, и берег озера — плавная кривая.
 	lake_img.resize(n)
+	salt_img.resize(n)
 	for i in n:
 		if (m.water[i] & m.WATER_LAKE) != 0:
 			lake_img[i] = 255
+			if m.is_salt_lake(i):
+				salt_img[i] = 255
 	for f in m.features_of("lake"):
 		lakes.append(Vector2(f["center"]) + Vector2(0.5, 0.5))
 		lake_sizes.append(sqrt(float(f["cells"]) / PI) + 0.6)

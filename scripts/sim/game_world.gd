@@ -11,6 +11,7 @@ const WorldGenerator = preload("res://scripts/sim/world_generator.gd")
 const Animals = preload("res://scripts/sim/animals.gd")
 const People = preload("res://scripts/sim/people/people.gd")
 const History = preload("res://scripts/sim/history.gd")
+const Lakes = preload("res://scripts/sim/lakes.gd")
 
 var params
 var rng := RandomNumberGenerator.new()
@@ -20,6 +21,7 @@ var scheduler
 var animals  # дикие животные: популяции по участкам (этап F)
 var people  # люди: родовые общины и народы (этап G)
 var history  # снимки состояния мира раз в год (основа машины времени)
+var lakes  # наполненность солёных озёр по годам (#55)
 
 
 ## params — WorldParams или словарь с теми же ключами (см. WorldParams.from_dict).
@@ -43,6 +45,8 @@ func _init(p = null) -> void:
 	history = History.new()
 	history.record(calendar.year(), people)
 	scheduler.subscribe(Scheduler.Period.YEARLY, _record_history)
+	lakes = Lakes.new(map, rng)
+	scheduler.subscribe(Scheduler.Period.YEARLY, lakes.step_year)
 
 
 ## Прожить один игровой день.

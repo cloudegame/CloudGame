@@ -77,6 +77,10 @@ static func generate(g) -> void:
 				s += FERTILITY_RIVER_BONUS
 			s += soil_noise.get_noise_2d(x, y) * NATURE_NOISE * (1.0 if FERTILITY_BY_BIOME[b] > 0.0 else 0.0)
 			map.fertility[i] = clampf(s, 0.0, 1.0)
+			if map.salt_flat[i] == 1:
+				# Солончак (#55): солёное дно высохшей котловины — ни леса, ни плодородной почвы.
+				map.forest[i] = 0.0
+				map.fertility[i] = 0.0
 
 
 static func _pick_biome(map, i: int, x: int, y: int, e: float, dist_sea: int, near_water: bool) -> int:

@@ -7,6 +7,9 @@ extends RefCounted
 ##    глубокие становятся озёрами, мелкие ямки засыпаются до уровня перелива.
 ## 3. Расход воды: каждая клетка даёт дождь по своей влажности, всё стекает вниз и суммируется.
 ##    Там, где расход больше порога, — река. Чем больше расход, тем шире река.
+## 4. Бессточные озёра (#55): если приток в озеро меньше испарения с его глади (сухо и жарко),
+##    вода из озера не вытекает — озеро солёное, уровень ниже (оно меньше котловины), а осушенное
+##    дно котловины — солончак. Совсем маленький приток — котловина высохла целиком: только солончак.
 ## Без узлов Godot.
 
 const RegionCenter = preload("res://scripts/sim/region_center.gd")
@@ -19,6 +22,17 @@ const RAIN_MOUNTAIN_BONUS := 1.5  # в горах дождя больше: ре�
 const RIVER_MIN_FLOW_PER_CELLS := 0.00055  # порог реки: столько «клеток дождя» на каждую клетку карты
 const RIVER_MIN_FLOW := 25.0  # но не меньше этого
 const MAJOR_RIVER_LENGTH := 12  # реки короче (в клетках от истока до устья) не попадают в список объектов
+# Испарение с клетки озера (в тех же «клетках дождя», что и расход): EVAP_BASE × сухость × тепло.
+const EVAP_BASE := 7.0
+const EVAP_DRY_MOISTURE := 0.5  # при такой влажности и выше испарение не больше дождя (сухость 0)
+const EVAP_WARM_T := Vector2(-5.0, 20.0)  # тепло 0…1 между этими температурами (°C), дальше растёт до EVAP_WARM_MAX
+const EVAP_WARM_MAX := 1.2
+const SALT_BALANCE := 1.0  # приток / испарение ниже этого — озеро бессточное и солёное
+const DRY_BALANCE := 0.3  # ниже этого — котловина пересохла: только солончак
+const SALT_LAKE_SHRINK := 0.8  # солёное озеро занимает долю котловины = баланс × это (уровень ниже)
+const SALT_LAKE_MIN_CELLS := 3  # солёное озеро меньше этого не остаётся — котловина сухая
+const ENDORHEIC_PASSES := 4  # сколько раз пересчитывать расход: бессточное озеро выше по течению
+## уменьшает приток в озёра ниже (обычно хватает 2 проходов)
 
 const DIRS := [
 	Vector2i(1, 0),
@@ -157,25 +171,135 @@ static func generate(g) -> void:
 		for c in lake:
 			heights[c] = minf(heights[c], level - FILL_STEP)
 
-	# --- 3. Расход воды и реки ---
+	# --- 3. Расход воды; 4. бессточные озёра ---
+	var region := PackedInt32Array()  # номер котловины озера в клетке (индекс в lakes), -1 — нет
+	region.resize(n)
+	region.fill(-1)
+	for li in lakes.size():
+		for c in lakes[li]:
+			region[c] = li
+	var evap := PackedFloat32Array()  # испарение с глади каждого озера
+	evap.resize(lakes.size())
+	for li in lakes.size():
+		for c in lakes[li]:
+			evap[li] += evaporation(map.moisture[c], map.temperature[c])
 	var elev: PackedFloat32Array = g.elevation
 	var flow: PackedFloat32Array = map.river_flow
+	var closed_lake := PackedByteArray()  # 1 — озеро бессточное: из него вода не вытекает
+	closed_lake.resize(lakes.size())
+	var balance := PackedFloat32Array()
+	balance.resize(lakes.size())
+	var changed := true
+	var passes := 0
+	while changed and passes < ENDORHEIC_PASSES:
+		var inflow := _accumulate_flow(map, order, order_len, parent, ocean, elev, region, closed_lake, flow)
+		passes += 1
+		changed = false
+		for li in lakes.size():
+			balance[li] = inflow[li] / maxf(evap[li], 1e-6)
+			if closed_lake[li] == 0 and balance[li] < SALT_BALANCE:
+				closed_lake[li] = 1
+				changed = true
+	if changed:
+		# На последнем проходе появились новые бессточные озёра: сток ниже них пересчитать ещё раз
+		# (баланс уже решённых озёр не трогаем — их приток от этого только уменьшается).
+		_accumulate_flow(map, order, order_len, parent, ocean, elev, region, closed_lake, flow)
+	_shrink_closed_lakes(map, lakes, closed_lake, balance)
+	var threshold := maxf(RIVER_MIN_FLOW, RIVER_MIN_FLOW_PER_CELLS * n)
+	map.river_min_flow = threshold
 	for i in n:
+		map.flow_to[i] = parent[i] if ocean[i] == 0 else map.NO_CELL
+		var dry_bed: bool = map.salt_flat[i] == 1
+		if ocean[i] == 0 and map.water[i] == map.WATER_NONE and not dry_bed and flow[i] >= threshold:
+			map.water[i] = map.WATER_RIVER
+	map.heights = heights
+	g.flow_order = order.slice(0, order_len)
+
+
+## Испарение с клетки озера (в «клетках дождя») по влажности и температуре климата.
+static func evaporation(moisture: float, temperature: float) -> float:
+	var dry := clampf((EVAP_DRY_MOISTURE - moisture) / EVAP_DRY_MOISTURE, 0.0, 1.0)
+	var warm := clampf((temperature - EVAP_WARM_T.x) / (EVAP_WARM_T.y - EVAP_WARM_T.x), 0.0, EVAP_WARM_MAX)
+	return EVAP_BASE * dry * warm
+
+
+## Расход воды по всей карте (от истоков вниз по течению). Из бессточного озера вода дальше не идёт.
+## Возвращает приток в каждое озеро (всё, что дошло до его выходов, вместе с дождём на гладь).
+static func _accumulate_flow(
+	map,
+	order: PackedInt32Array,
+	order_len: int,
+	parent: PackedInt32Array,
+	ocean: PackedByteArray,
+	elev: PackedFloat32Array,
+	region: PackedInt32Array,
+	closed_lake: PackedByteArray,
+	flow: PackedFloat32Array
+) -> PackedFloat32Array:
+	var inflow := PackedFloat32Array()
+	inflow.resize(closed_lake.size())
+	for i in flow.size():
 		flow[i] = 0.0
 	for k in range(order_len - 1, -1, -1):
 		var c := order[k]
 		flow[c] += map.moisture[c] * (1.0 + RAIN_MOUNTAIN_BONUS * maxf(elev[c], 0.0))
 		var p := parent[c]
+		var li := region[c]
+		if li >= 0 and (p < 0 or region[p] != li):
+			# Выход из котловины озера: всё, что в неё стекло.
+			inflow[li] += flow[c]
+			if closed_lake[li] == 1:
+				continue
 		if p >= 0 and ocean[p] == 0:
 			flow[p] += flow[c]
-	var threshold := maxf(RIVER_MIN_FLOW, RIVER_MIN_FLOW_PER_CELLS * n)
-	map.river_min_flow = threshold
-	for i in n:
-		map.flow_to[i] = parent[i] if ocean[i] == 0 else map.NO_CELL
-		if ocean[i] == 0 and map.water[i] == map.WATER_NONE and flow[i] >= threshold:
-			map.water[i] = map.WATER_RIVER
-	map.heights = heights
-	g.flow_order = order.slice(0, order_len)
+	return inflow
+
+
+## Бессточные озёра: вода остаётся в самых глубоких клетках котловины (доля по балансу), остальное дно —
+## солончак; при совсем малом притоке озера нет, вся котловина — солончак. Список озёр — в map.lakes.
+static func _shrink_closed_lakes(map, lakes: Array, closed_lake: PackedByteArray, balance: PackedFloat32Array) -> void:
+	map.lakes.clear()
+	map.lake_id.fill(-1)
+	for li in lakes.size():
+		var cells: PackedInt32Array = lakes[li]
+		var keep := cells.size()
+		if closed_lake[li] == 1:
+			keep = int(floor(cells.size() * balance[li] * SALT_LAKE_SHRINK))
+			if balance[li] < DRY_BALANCE or keep < SALT_LAKE_MIN_CELLS:
+				keep = 0
+		var sorted := Array(cells)
+		if keep < cells.size():
+			# Самые глубокие клетки — первыми (при равной высоте — по номеру клетки: детерминированно).
+			sorted.sort_custom(
+				func(a: int, b: int) -> bool:
+					return map.heights[a] < map.heights[b] or (map.heights[a] == map.heights[b] and a < b)
+			)
+		var water_cells := PackedInt32Array()
+		for k in sorted.size():
+			var c: int = sorted[k]
+			if k < keep:
+				water_cells.append(c)
+			else:
+				map.water[c] = map.WATER_NONE
+				map.salt_flat[c] = 1
+		if keep == 0:
+			continue
+		var id: int = map.lakes.size()
+		for c in water_cells:
+			map.lake_id[c] = id
+		(
+			map
+			. lakes
+			. append(
+				{
+					"cells": water_cells,
+					"basin": cells.size(),
+					"salt": closed_lake[li] == 1,
+					"balance": balance[li],
+					"fullness": 1.0,
+				}
+			)
+		)
 
 
 ## Реки (по устьям) и озёра для списка географических объектов.
@@ -253,6 +377,7 @@ static func collect_features(g) -> Array:
 					"cells": tail,
 					"center": Vector2i((sum / float(tail)).round()),
 					"label": label,
+					"salt": map.is_salt_lake(start),  # бессточное солёное озеро (#55)
 					"name": "",
 				}
 			)

@@ -80,6 +80,14 @@ var flow_to := PackedInt32Array()  # куда стекает вода из кл�
 var river_flow := PackedFloat32Array()  # расход воды через клетку (сумма дождя со всего бассейна выше)
 var river_min_flow := 1.0  # с какого расхода начинается река (задаёт генератор)
 
+## Озёра (#55): номер озера в клетке (индекс в lakes) или -1. Озеро — словарь:
+## "cells" (PackedInt32Array клеток воды), "basin" (клеток во всей котловине), "salt" (бессточное, солёное),
+## "balance" (приток / испарение; ниже 1 — бессточное), "fullness" (наполненность 0…1, меняется по годам — lakes.gd).
+var lake_id := PackedInt32Array()
+var lakes: Array = []
+## Солончак (#55): 1 — сухое солёное дно котловины бессточного озера (суша без леса, плодородие 0).
+var salt_flat := PackedByteArray()
+
 ## Географические объекты: словари с ключом "kind" ("continent", "ocean", "sea", "bay", "island",
 ## "range", "peak", "river", "lake", "forest", "desert"). У каждого: "name" и "title" (подпись целиком),
 ## "language" (язык происхождения названия), "year" (год, когда дано), "label" (точка подписи
@@ -112,6 +120,9 @@ func _init(w: int, h: int, chunk: int) -> void:
 	flow_to.resize(n)
 	flow_to.fill(NO_CELL)
 	river_flow.resize(n)
+	lake_id.resize(n)
+	lake_id.fill(-1)
+	salt_flat.resize(n)
 
 
 func cell_count() -> int:
@@ -144,6 +155,11 @@ func is_sea(x: int, y: int) -> bool:
 
 func is_lake(x: int, y: int) -> bool:
 	return (water[y * width + x] & WATER_LAKE) != 0
+
+
+## Солёное (бессточное) ли озеро в клетке i.
+func is_salt_lake(i: int) -> bool:
+	return lake_id[i] >= 0 and lakes[lake_id[i]]["salt"]
 
 
 func is_river(x: int, y: int) -> bool:

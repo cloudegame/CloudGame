@@ -222,8 +222,8 @@ func test_field_follows_biomes() -> void:
 		var is_sea: bool = (m.water[i] & m.WATER_SEA) != 0
 		if is_sea != (v.z < Ecotone.SEA_LEVEL):
 			water_ok = false
-		if is_sea or (m.water[i] & m.WATER_LAKE) != 0:
-			continue
+		if is_sea or (m.water[i] & m.WATER_LAKE) != 0 or m.salt_flat[i] == 1:
+			continue  # солончак (#55) — не пески
 		var d := Ecotone.describe(v, 0.0, Vector2.ZERO)
 		var b: int = m.biome[i]
 		var ok := true
