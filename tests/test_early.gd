@@ -16,6 +16,7 @@ func run_all() -> void:
 	test_sprites_and_anchors()
 	test_frames_same_size()
 	test_walker_turns_back()
+	test_mipmaps_enabled()
 
 
 ## Каждый спрайт набора загружается, точка привязки лежит внутри картинки; README описывает все файлы.
@@ -87,6 +88,18 @@ func test_walker_turns_back() -> void:
 	runner._check(s.texture != null, "кадр шага выставлен")
 	s.free()
 	show.free()
+
+
+## У всех спрайтов набора включены mipmaps (как в settlement/): иначе на дальнем масштабе рябь.
+func test_mipmaps_enabled() -> void:
+	for file in EarlyShowcase.sprite_files():
+		var path: String = EarlyShowcase.DIR + file + ".svg.import"
+		var cfg := ConfigFile.new()
+		var err := cfg.load(path)
+		runner._check(err == OK, "есть файл импорта %s" % path)
+		if err != OK:
+			continue
+		runner._check(cfg.get_value("params", "mipmaps/generate", false) == true, "mipmaps включены в %s" % path)
 
 
 func _kind_of(name: String) -> String:

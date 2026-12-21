@@ -18,6 +18,7 @@ const SHADER_GROUND := preload("res://assets/shaders/ground.gdshader")
 const SHADER_PATH := preload("res://assets/shaders/path.gdshader")
 const SHADER_RIVER := preload("res://assets/shaders/river.gdshader")
 const SHADER_WIND := preload("res://assets/shaders/wind_sway.gdshader")
+const SHADER_LAKE := preload("res://assets/shaders/lake.gdshader")
 const TEX_GLOW := preload("res://assets/sprites/effects/glow.svg")
 
 const DIR := "res://assets/sprites/early/"
@@ -111,7 +112,7 @@ const VIEWS := {
 	"forest": [Vector2(196, 168), 3.4],
 	"river": [Vector2(584, 160), 3.4],
 	"steppe": [Vector2(960, 160), 3.4],
-	"farmers": [Vector2(196, 466), 3.4],
+	"farmers": [Vector2(200, 480), 3.4],
 	"people": [Vector2(696, 380), 4.6],
 	"details": [Vector2(720, 460), 2.0],
 	"fire": [Vector2(192, 168), 7.0],
@@ -339,10 +340,11 @@ func _build_forest_camp(o: Vector2) -> void:
 
 
 func _build_river_camp(o: Vector2) -> void:
-	# Река с севера на юг по правому краю, стоянка на высоком берегу.
-	var river := [o + Vector2(300, -10), o + Vector2(316, 80), o + Vector2(296, 170), o + Vector2(318, 250)]
-	river.append(o + Vector2(330, 330))
+	# Река с севера на юг по правому краю и впадает в озеро; стоянка на высоком берегу.
+	var river := [o + Vector2(300, 0), o + Vector2(316, 80), o + Vector2(296, 170), o + Vector2(312, 244)]
+	river.append(o + Vector2(310, 268))
 	_river(river, 26.0)
+	_lake(Rect2(o + Vector2(248, 232), Vector2(124, 78)))  # поверх устья реки
 	var c := o + Vector2(170, 158)
 	# Тропы: к воде, в лес, к земледельцам.
 	_path([c + Vector2(20, 4), o + Vector2(240, 170), o + Vector2(282, 176)], PATH_WIDTH)
@@ -362,10 +364,10 @@ func _build_river_camp(o: Vector2) -> void:
 	_walker("gatherer", c + Vector2(26, 6), o + Vector2(276, 174))
 	_walker("hunter", o + Vector2(60, 86), o + Vector2(10, 34))
 	# Камыш по берегам, деревья по краю луга.
-	for p in [Vector2(286, 30), Vector2(330, 60), Vector2(282, 140), Vector2(312, 200), Vector2(300, 286)]:
+	for p in [Vector2(286, 30), Vector2(330, 60), Vector2(282, 140), Vector2(334, 206), Vector2(252, 262)]:
 		for k in 3:
 			_put("reeds", o + p + Vector2(rng.randf_range(-6, 6), k * 7), rng.randf_range(0.8, 1.05), rng.randf() < 0.5)
-	var trees := [Vector2(20, 140), Vector2(40, 250), Vector2(90, 300), Vector2(240, 290), Vector2(200, 30)]
+	var trees := [Vector2(20, 140), Vector2(40, 250), Vector2(90, 300), Vector2(220, 300), Vector2(200, 30)]
 	for p in trees + [Vector2(110, 20)]:
 		_put(["birch", "oak", "birch"][rng.randi() % 3], o + p, rng.randf_range(0.85, 1.1), rng.randf() < 0.5)
 	_put("bush", o + Vector2(250, 60))
@@ -414,18 +416,21 @@ func _build_farmers(o: Vector2) -> void:
 	_hearth(o + Vector2(196, 136))
 	_put("sitter", o + Vector2(181, 138))
 	_put("shelter_branch", o + Vector2(330, 100), 0.85, true)
-	# Делянки: одна огорожена плетнём, вторая — спелая, у опушки.
-	_put("plot_sown", o + Vector2(78, 228))
-	_fence(o + Vector2(54, 186), 2, 2, 0)
-	_put("plot_ripe", o + Vector2(300, 236))
+	# Делянки за плетнём; в плетне проход-калитка, к нему тропинка от общей тропы.
+	_put("plot_sown", o + Vector2(78, 222))
+	_fence(o + Vector2(54, 186), 2, 2, 1)
+	_path([o + Vector2(90, 236), o + Vector2(140, 256), o + Vector2(226, 252)], PATH_WIDTH * 0.7)
+	_put("plot_ripe", o + Vector2(300, 234))
+	_fence(o + Vector2(276, 198), 2, 2, 0)
+	_path([o + Vector2(228, 254), o + Vector2(264, 254), o + Vector2(288, 248)], PATH_WIDTH * 0.7)
 	_put("basket_empty", o + Vector2(250, 222))
-	_put("gatherer_stand", o + Vector2(270, 250), 1.0, true, Color.WHITE, ANCHORS["gatherer"])
-	_put("basket_berries", o + Vector2(120, 250))
+	_put("gatherer_stand", o + Vector2(304, 256), 1.0, true, Color.WHITE, ANCHORS["gatherer"])
+	_put("basket_berries", o + Vector2(118, 272))
 	_put("brushwood", o + Vector2(96, 120))
 	_put("hide_frame", o + Vector2(290, 140), 0.85)
 	_walker("gatherer", o + Vector2(196, 150), o + Vector2(232, 250))
 	var trees := [Vector2(20, 20), Vector2(60, 10), Vector2(20, 120), Vector2(340, 30), Vector2(370, 180)]
-	for p in trees + [Vector2(140, 246)]:
+	for p in trees + [Vector2(150, 300)]:
 		_put(["birch", "oak", "pine"][rng.randi() % 3], o + p, rng.randf_range(0.85, 1.1), rng.randf() < 0.5)
 	_scatter_grass(Rect2(o, Vector2(CAMP.x, 320)), GRASS_MEADOW, 280, ["daisy", "poppy"], 16)
 
@@ -634,7 +639,19 @@ func _river(points: Array, width: float) -> void:
 	line.texture = _white_texture()
 	line.material = _shader_material(SHADER_RIVER, {"width_px": width})
 	add_child(line)
+	move_child(line, path_layer.get_index())  # под тропами и спрайтами: камыш стоит в воде
 	paths.append([line.points, width + 6.0])
+
+
+## Озеро: овал lake.gdshader на весь прямоугольник, под тропами и спрайтами (поверх реки, если вызвано после неё).
+func _lake(rect: Rect2) -> void:
+	var lake := ColorRect.new()
+	lake.position = rect.position
+	lake.size = rect.size
+	lake.material = _shader_material(SHADER_LAKE, {"lily_amount": 0.3})
+	add_child(lake)
+	move_child(lake, path_layer.get_index())
+	occupied.append(rect.grow(4))
 
 
 func _patch(center: Vector2, k: Vector2) -> void:
