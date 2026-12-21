@@ -6,6 +6,8 @@ const UiTheme = preload("res://scripts/view/ui/ui_theme.gd")
 const CoatOfArms = preload("res://scripts/view/ui/coat_of_arms.gd")
 const ShareBar = preload("res://scripts/view/ui/share_bar.gd")
 const UiLab = preload("res://scripts/view/ui_lab.gd")
+const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
+const TimeControl = preload("res://scripts/sim/time_control.gd")
 const THEME_PATH := "res://assets/ui/observer_theme.tres"
 const VARIATIONS := {
 	"WoodPanel": "PanelContainer",
@@ -37,6 +39,7 @@ func run_all() -> void:
 	test_arms_deterministic_and_varied()
 	test_arms_tincture_rule()
 	test_share_bar_rest()
+	test_world_hud_time_buttons()
 
 
 ## Сохранённая тема загружается, в ней все вариации и она совпадает со сборщиком (не забыли пересобрать).
@@ -114,3 +117,36 @@ func test_share_bar_rest() -> void:
 		total += float(s[1])
 	runner._check(absf(total - 1.0) < 0.001, "доли в сумме 100%")
 	bar.free()
+
+
+## Интерфейс карты мира (#62): кнопки времени управляют TimeControl так же, как клавиши,
+## а после клавиш кнопки показывают текущее состояние; «Политика» видна, но неактивна.
+func test_world_hud_time_buttons() -> void:
+	var time = TimeControl.new()
+	var hud = WorldHud.new(time)
+	runner._check(hud.theme == load(THEME_PATH), "у интерфейса карты мира тема наблюдателя")
+	runner._check(hud.time_buttons.size() == 4, "кнопки: пауза, 1×, 2×, 5×")
+	runner._check(hud.time_buttons[1].button_pressed, "в начале нажата 1×")
+	hud.time_buttons[3].pressed.emit()
+	runner._check(time.speed() == 5 and not time.paused, "кнопка 5× ставит скорость 5 (%d)" % time.speed())
+	hud.time_buttons[0].pressed.emit()
+	runner._check(time.paused, "кнопка паузы ставит паузу")
+	hud.time_buttons[2].pressed.emit()
+	runner._check(time.speed() == 2 and not time.paused, "кнопка 2× снимает паузу и ставит 2")
+	# Клавиши (Пробел, 1/2/3) меняют TimeControl напрямую — кнопки догоняют.
+	time.toggle_pause()
+	hud.refresh_time()
+	runner._check(
+		hud.time_buttons[0].button_pressed and not hud.time_buttons[2].button_pressed, "после Пробела нажата пауза"
+	)
+	runner._check(hud.speed_label.text == WorldHud.PAUSE_TEXT, "под датой написано «пауза»")
+	time.toggle_pause()
+	time.set_speed_index(0)
+	hud.refresh_time()
+	runner._check(hud.time_buttons[1].button_pressed, "после клавиши 1 нажата 1×")
+	runner._check(hud.nature_button.button_pressed, "режим «Природа» включён")
+	runner._check(hud.politics_button.visible and hud.politics_button.disabled, "«Политика» видна, но неактивна")
+	runner._check(hud.politics_button.tooltip_text.contains("государств"), "подсказка объясняет, почему неактивна")
+	hud.set_date("1 января, год 1")
+	runner._check(hud.date_label.text == "1 января, год 1", "дата в панели времени")
+	hud.free()

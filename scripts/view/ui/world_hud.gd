@@ -1,0 +1,198 @@
+extends Control
+## Интерфейс карты мира в стиле наблюдателя (задача #62, стиль — #33, docs/art-style.md «Интерфейс»):
+## деревянная панель времени по центру сверху (дата, пауза, 1×/2×/5×), переключатель «Природа / Политика»
+## справа сверху, подсказка по управлению на пергаменте слева снизу, над ней — сведения о мире и клетке
+## под мышью (растут вверх, не заходят на верхние панели). Только отображение: читает мир, управляет только TimeControl.
+
+const THEME := preload("res://assets/ui/observer_theme.tres")
+const ICON_DIR := "res://assets/ui/icons/control/%s.svg"
+
+const MARGIN := 12.0  # отступ панелей от края экрана
+const BUTTON_PX := 40.0  # сторона кнопки
+const CONTROL_ICON := 24  # иконка на кнопке, пикселей
+const DATE_MIN_WIDTH := 190.0  # ширина под дату, чтобы панель не прыгала при смене месяца
+const INFO_WIDTH := 470.0  # ширина текста сведений (длинные строки переносятся)
+const PANEL_GAP := 6.0  # зазор между пергаментами слева снизу
+## Кнопки времени: [иконка, надпись, подсказка]; первая — пауза, дальше скорости TimeControl.SPEEDS.
+const TIME_BUTTONS := [
+	["pause", "", "Пауза (Пробел)"],
+	["speed1", "1×", "1 день в секунду (1)"],
+	["speed2", "2×", "2 дня в секунду (2)"],
+	["speed5", "5×", "5 дней в секунду (3)"],
+]
+const SPEED_TEXT := ["1 день в секунду", "2 дня в секунду", "5 дней в секунду"]
+const PAUSE_TEXT := "пауза"
+const POLITICS_TIP := "Политическая карта появится вместе с государствами"
+const CONTROLS_TEXT := "Пробел — пауза, 1/2/3 — скорость.  Колесо — масштаб, правая кнопка или стрелки — двигать"
+
+var time  # TimeControl
+var date_label: Label
+var speed_label: Label
+var time_buttons: Array[Button] = []
+var nature_button: Button
+var politics_button: Button
+var info_label: Label
+var time_panel: PanelContainer
+var mode_panel: PanelContainer
+var info_panel: PanelContainer
+var controls_panel: PanelContainer
+
+
+func _init(p_time = null) -> void:
+	time = p_time
+	theme = THEME
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_build_time_panel()
+	_build_mode_panel()
+	_build_info_panel()
+	_build_controls_panel()
+	refresh_time()
+
+
+func _ready() -> void:
+	get_viewport().size_changed.connect(layout)
+	layout()
+
+
+## Расставить панели по краям экрана (после смены размера окна или текста).
+func layout() -> void:
+	var screen := get_viewport_rect().size if is_inside_tree() else Vector2(1280, 720)
+	time_panel.reset_size()
+	mode_panel.reset_size()
+	info_panel.reset_size()
+	controls_panel.reset_size()
+	time_panel.position = Vector2(roundf((screen.x - time_panel.size.x) * 0.5), MARGIN)
+	mode_panel.position = Vector2(screen.x - mode_panel.size.x - MARGIN, MARGIN)
+	controls_panel.position = Vector2(MARGIN, screen.y - controls_panel.size.y - MARGIN)
+	info_panel.position = Vector2(MARGIN, controls_panel.position.y - info_panel.size.y - PANEL_GAP)
+
+
+## Дата мира в панели времени.
+func set_date(text: String) -> void:
+	date_label.text = text
+
+
+## Сведения о мире и клетке (строки) на пергаменте слева снизу.
+func set_info(lines: PackedStringArray) -> void:
+	var text := "\n".join(lines)
+	if info_label.text == text:
+		return
+	info_label.text = text
+	info_panel.reset_size()
+
+
+## Кнопки показывают текущее состояние времени (его могли поменять клавиши).
+func refresh_time() -> void:
+	if time == null:
+		return
+	var active: int = 0 if time.paused else time.speed_index + 1
+	for i in time_buttons.size():
+		time_buttons[i].set_pressed_no_signal(i == active)
+	speed_label.text = PAUSE_TEXT if time.paused else SPEED_TEXT[time.speed_index]
+
+
+## Нажата кнопка времени: 0 — пауза, 1…3 — скорость.
+func press_time_button(i: int) -> void:
+	if time == null:
+		return
+	if i == 0:
+		time.paused = true
+	else:
+		time.paused = false
+		time.set_speed_index(i - 1)
+	refresh_time()
+
+
+## Прямоугольники панелей на экране: подписи карты их обходят.
+func reserved_rects() -> Array:
+	var out: Array = []
+	for p in [time_panel, mode_panel, info_panel, controls_panel]:
+		if p.visible:
+			out.append(Rect2(p.position, p.size))
+	return out
+
+
+func _build_time_panel() -> void:
+	time_panel = PanelContainer.new()
+	time_panel.theme_type_variation = "WoodPanel"
+	time_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	time_panel.add_child(row)
+	var date_box := VBoxContainer.new()
+	date_box.add_theme_constant_override("separation", -4)
+	date_box.custom_minimum_size.x = DATE_MIN_WIDTH
+	date_label = _label("", "DateLabel")
+	speed_label = _label("", "WoodLabel")
+	date_box.add_child(date_label)
+	date_box.add_child(speed_label)
+	row.add_child(date_box)
+	var group := ButtonGroup.new()
+	for i in TIME_BUTTONS.size():
+		var b := _icon_button(TIME_BUTTONS[i][0], TIME_BUTTONS[i][1], TIME_BUTTONS[i][2])
+		b.toggle_mode = true
+		b.button_group = group
+		b.pressed.connect(press_time_button.bind(i))
+		row.add_child(b)
+		time_buttons.append(b)
+	add_child(time_panel)
+
+
+func _build_mode_panel() -> void:
+	mode_panel = PanelContainer.new()
+	mode_panel.theme_type_variation = "WoodPanel"
+	mode_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	mode_panel.add_child(row)
+	var group := ButtonGroup.new()
+	nature_button = _icon_button("map_nature", "Природа", "Природная карта")
+	politics_button = _icon_button("map_politics", "Политика", POLITICS_TIP)
+	for b in [nature_button, politics_button]:
+		b.toggle_mode = true
+		b.button_group = group
+		row.add_child(b)
+	nature_button.button_pressed = true
+	# Политического режима пока нет: кнопка видна, но неактивна (подсказка объясняет почему).
+	politics_button.disabled = true
+	politics_button.mouse_filter = Control.MOUSE_FILTER_PASS  # подсказка показывается и у неактивной кнопки
+	add_child(mode_panel)
+
+
+func _build_info_panel() -> void:
+	info_panel = PanelContainer.new()
+	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_label = _label("", "Caption")
+	info_label.custom_minimum_size.x = INFO_WIDTH
+	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_panel.add_child(info_label)
+	add_child(info_panel)
+
+
+func _build_controls_panel() -> void:
+	controls_panel = PanelContainer.new()
+	controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls_panel.add_child(_label(CONTROLS_TEXT, "Caption"))
+	add_child(controls_panel)
+
+
+func _icon_button(icon_name: String, text: String, tip: String) -> Button:
+	var b := Button.new()
+	b.theme_type_variation = "Button" if text != "" else "IconButton"
+	b.icon = load(ICON_DIR % icon_name)
+	b.text = text
+	b.tooltip_text = tip
+	b.expand_icon = false
+	b.add_theme_constant_override("icon_max_width", CONTROL_ICON)
+	b.custom_minimum_size = Vector2(BUTTON_PX, BUTTON_PX)
+	b.focus_mode = Control.FOCUS_NONE
+	return b
+
+
+static func _label(text: String, variation: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.theme_type_variation = variation
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
