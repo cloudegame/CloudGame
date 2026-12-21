@@ -40,6 +40,7 @@ godot --headless --import                      # один раз после кл
 godot --headless -s res://tests/run_tests.gd   # тесты, код выхода 0 = всё ок
 godot --headless -s res://tests/name_samples.gd   # примеры названий по языковым семьям (-- --count=10 --seed=1)
 godot --headless -s res://tests/animal_balance.gd # численность животных по годам (-- --years=100 --seeds=1,2,3)
+godot --headless -s res://tests/history_run.gd   # ночной прогон истории: 5 миров × 200 лет, отчёт и тревоги (-- --years=20 --out=/tmp/h)
 godot --path .                                 # запустить игру
 ```
 
