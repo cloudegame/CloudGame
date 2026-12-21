@@ -31,6 +31,15 @@ const MOISTURE_BELTS := [
 const TRADE_WINDS_LAT := 30.0
 const POLAR_EASTERLIES_LAT := 60.0
 
+## Экваториальные ливни (зона сходимости пассатов): у экватора дождь идёт и в глубине материка,
+## даже когда ветер с моря уже высох. Влажность не ниже CONVECTIVE_MOISTURE на экваторе,
+## к CONVECTIVE_LAT этот «пол» сходит на нет.
+const CONVECTIVE_MOISTURE := 0.55
+const CONVECTIVE_FULL_LAT := 6.0  # до этой широты ливни в полную силу
+const CONVECTIVE_LAT := 22.0
+## Границы поясов не по линейке: широта для поясов влажности сдвигается шумом до ±LAT_WOBBLE градусов.
+const LAT_WOBBLE := 7.0
+const LAT_WOBBLE_FREQUENCY := 2.5
 const OCEAN_RECHARGE := 0.12  # сколько влаги воздух набирает над морем за клетку (доля до полной)
 const LAND_RAIN := 0.01  # доля влаги, которая выпадает дождём над каждой клеткой суши
 const OROGRAPHIC_RAIN := 7.0  # во сколько раз сильнее дождь на подъёме (на единицу высоты)
@@ -76,6 +85,7 @@ static func generate(g) -> void:
 	var h: int = g.h
 	var temp_noise = g.make_noise(TEMP_NOISE_FREQUENCY, 2)
 	var wet_noise = g.make_noise(MOISTURE_NOISE_FREQUENCY, 3)
+	var lat_noise = g.make_noise(LAT_WOBBLE_FREQUENCY, 2)
 	var elev: PackedFloat32Array = g.elevation
 	var ocean: PackedByteArray = g.ocean
 	var dist: PackedInt32Array = g.dist_to_ocean
@@ -84,7 +94,6 @@ static func generate(g) -> void:
 	for y in h:
 		var lat := latitude(y, h)
 		var lat_temp := sea_level_temperature(lat)
-		var belt := belt_moisture(lat)
 		var from_west := westerly(lat)
 		var air := 1.0
 		var prev_e := 0.0
@@ -105,7 +114,9 @@ static func generate(g) -> void:
 				var coast := COAST_MOISTURE * exp(-float(dist[i] - 1) / COAST_MOISTURE_CELLS)
 				m = maxf(air * (1.0 + OROGRAPHIC_BONUS * rise), coast)
 			prev_e = e
-			wet[i] = m * belt + wet_noise.get_noise_2d(x, y) * MOISTURE_NOISE
+			var lat_w: float = lat + lat_noise.get_noise_2d(x, y) * LAT_WOBBLE
+			var convective := CONVECTIVE_MOISTURE * (1.0 - smoothstep(CONVECTIVE_FULL_LAT, CONVECTIVE_LAT, absf(lat_w)))
+			wet[i] = maxf(m * belt_moisture(lat_w), convective) + wet_noise.get_noise_2d(x, y) * MOISTURE_NOISE
 	_blur(wet, w, h, BLUR_RADIUS)
 	for i in w * h:
 		map.moisture[i] = clampf(wet[i], 0.0, 1.0)
