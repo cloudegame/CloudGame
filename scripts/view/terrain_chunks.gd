@@ -44,14 +44,26 @@ const SEA_DEPTH := 0.22  # перепад высоты поля до «глуб�
 # Перевод данных клетки мира в параметры поля (ecotone.gd: все параметры 0..1).
 # Температура генератора (°C) → климатическая температура поля: точки ломаной [°C, 0..1].
 # Ледник генератора (−14 °C) — снег, граница тундры и тайги (−7 °C) — середина лесотундры,
-# тайга до 2 °C — густой хвойный лес, дальше смешанный и широколиственный, 27 °C — жаркая пустыня.
-const TEMP_POINTS := [[-20.0, -0.1], [-14.0, 0.04], [-7.0, 0.2], [2.0, 0.38], [9.0, 0.55], [27.0, 1.0]]
+# тайга до 2 °C — густой хвойный лес, дальше смешанный и широколиственный.
+# Тропики (#77): граница тропиков генератора (20 °C, biomes.gd) — середина Ecotone.TROPIC_TE (0,8),
+# поэтому джунгли и саванна начинаются там же, где на карте, а широколиственный лес остаётся лесом.
+const TEMP_POINTS := [
+	[-20.0, -0.1], [-14.0, 0.04], [-7.0, 0.2], [2.0, 0.38], [9.0, 0.55], [16.0, 0.72], [20.0, 0.8], [30.0, 1.0]
+]
 const DESERT_M_K := 0.25  # влажность поля в пустыне генератора = влажность × это (пески)
 const STEPPE_M := Vector2(0.22, 0.4)  # влажность поля в степи: от сухой степи до лесостепи
 const STEPPE_WORLD_M := 0.45  # самая влажная степь генератора
 const FOREST_MIN := 0.05  # лесистость, с которой влажность поля подгоняется под лес генератора
 const DRY_LAND_MAX_M := 0.4  # без леса влажность поля не выше этой (иначе на степи вырастут рощи)
 const SWAMP_FIELD_M := 0.86  # влажность поля в болоте генератора
+# Влажность поля в джунглях генератора: сплошной тропический лес, но ещё не болото (Ecotone.SWAMP_M от 0,72).
+const JUNGLE_FIELD_M := 0.74
+# Температура поля в жаркой пустыне генератора (она бывает и от 16 °C): «жаркая» для поля — пустыня с кактусами,
+# колючими кустами и рыжими камнями, как в лаборатории (верх Ecotone.TROPIC_TE).
+const HOT_DESERT_FIELD_TE := 0.86
+# Плодородие поля 0 — метка солончака (Ecotone.SALT_FERT, котловины солёных озёр, #55). У остальной суши
+# плодородие не ниже этого: иначе бедные почвы пустынь генератора (0–0,01) рисовались бы солончаком.
+const MIN_LAND_FERT := 0.015
 const RIVER_MIN_PX := 7.0  # самая тонкая река, пиксели местности
 const RIVER_BANK_PX := 4.0  # растения не ближе стольких пикселей к воде реки
 const RIVER_CURVE_POINTS := 8  # точек в кривой ширины реки
@@ -76,6 +88,14 @@ const SPRITES := {
 	"buttercup": ["res://assets/sprites/settlement/flowers_buttercup.svg", Vector2(21, 36)],
 	"cornflower": ["res://assets/sprites/settlement/flowers_cornflower.svg", Vector2(21, 36)],
 	"fireweed": ["res://assets/sprites/settlement/flowers_fireweed.svg", Vector2(21, 36)],
+	# Тропики (#57, #77): точки основания — как в лаборатории переходов (ecotone_lab.gd).
+	"jungle": ["res://assets/sprites/nature/tree_jungle.svg", Vector2(72, 146)],
+	"jungle_low": ["res://assets/sprites/nature/tree_jungle_low.svg", Vector2(48, 88)],
+	"palm": ["res://assets/sprites/nature/palm.svg", Vector2(50, 124)],
+	"acacia": ["res://assets/sprites/nature/tree_acacia.svg", Vector2(66, 100)],
+	"fern": ["res://assets/sprites/nature/fern.svg", Vector2(30, 38)],
+	"thorn": ["res://assets/sprites/nature/shrub_thorn.svg", Vector2(30, 40)],
+	"cactus": ["res://assets/sprites/nature/cactus.svg", Vector2(27, 78)],
 }
 const GRASS_LUSH := Color("8fb558")
 const GRASS_STEPPE := Color("d2b86c")
@@ -83,6 +103,16 @@ const GRASS_DESERT := Color("c9b27a")
 const GRASS_TUNDRA := Color("a09a72")
 const SHRUB_GREEN := Color("8fb558")
 const SHRUB_DRY := Color("b8b878")
+# Тропики — числа и цвета из лаборатории переходов художника (ecotone_lab.gd, #57).
+const GRASS_SAVANNA := Color("e6c46a")  # трава саванны золотистая
+const ROCK_DESERT := Color("e0b48c")  # камни жаркой пустыни
+const JUNGLE_TINTS := [Color(1, 1, 1), Color(0.82, 0.94, 0.86), Color(0.94, 1.0, 0.8), Color(0.76, 0.86, 0.8)]
+const ACACIA_P := 0.03  # вероятность акации в клетке сетки деревьев при полной густоте
+const PALM_BEACH_P := 0.05  # пальмы на тропическом пляже
+const FERN_P := 0.09  # папоротники в просветах джунглей
+const THORN_P := 0.012  # колючие кусты саванны и пустыни
+const CACTUS_P := 0.006  # кактусы жаркой пустыни
+const HAMADA_ROCK_P := 0.02  # камни каменистой пустыни
 
 
 ## Кусок земли или воды участка: рисует прямоугольник в общих координатах местности,
@@ -258,6 +288,8 @@ static func cell_field(m, i: int, sea_level: float) -> Vector4:
 		fh = Ecotone.SEA_LEVEL * clampf(1.0 + (h - sea_level) / (1.0 + sea_level), 0.0, 1.0)
 	# Температура генератора уже с поправкой на высоту; ecotone.gd сам охлаждает с высотой, поэтому добавляем её.
 	var te := temperature_to_field(m.temperature[i])
+	if m.biome[i] == m.BIOME_HOT_DESERT:
+		te = maxf(te, HOT_DESERT_FIELD_TE)
 	var ft := te + alt * Ecotone.LAPSE
 	var wm: float = m.moisture[i]
 	var fm := minf(wm, DRY_LAND_MAX_M)
@@ -270,12 +302,15 @@ static func cell_field(m, i: int, sea_level: float) -> Vector4:
 			fm = maxf(wm, SWAMP_FIELD_M)
 		m.BIOME_DESERT, m.BIOME_HOT_DESERT:
 			fm = wm * DESERT_M_K
+		m.BIOME_JUNGLE:
+			fm = maxf(fm, JUNGLE_FIELD_M)
 		m.BIOME_STEPPE:
 			fm = minf(fm, lerpf(STEPPE_M.x, STEPPE_M.y, clampf(wm / STEPPE_WORLD_M, 0.0, 1.0)))
 			fm = maxf(fm, STEPPE_M.x)
 	if (m.water[i] & (m.WATER_SEA | m.WATER_LAKE)) != 0:
 		fm = wm
-	return Vector4(clampf(fm, 0.0, 1.0), clampf(ft, 0.0, 1.0), clampf(fh, 0.0, 1.0), m.fertility[i])
+	var fert := maxf(m.fertility[i], MIN_LAND_FERT)
+	return Vector4(clampf(fm, 0.0, 1.0), clampf(ft, 0.0, 1.0), clampf(fh, 0.0, 1.0), fert)
 
 
 ## Климатическая температура поля (0 — полюс, 1 — жаркая пустыня) по температуре генератора, °C.
@@ -598,6 +633,8 @@ func _build_ground(key: Vector2i) -> void:
 				"grass_y": _grid_start(rect.position.y, GRASS_STEP),
 				"tree_rng": _chunk_rng(key, 1),
 				"grass_rng": _chunk_rng(key, 2),
+				# Свой генератор для тропиков: в умеренных краях он не тратится, и там всё растёт, как раньше.
+				"tropic_rng": _chunk_rng(key, 3),
 				"sprites": 0,
 			}
 		)
@@ -911,6 +948,7 @@ func _chunk_rng(key: Vector2i, salt: int) -> RandomNumberGenerator:
 func _plant_trees(key: Vector2i) -> void:
 	var c: Dictionary = loaded[key]
 	var rng: RandomNumberGenerator = c["tree_rng"]
+	var trng: RandomNumberGenerator = c["tropic_rng"]
 	var rect: Rect2 = c["rect"]
 	var plants: Node2D = c["plants"]
 	var y: float = c["tree_y"]
@@ -932,10 +970,20 @@ func _plant_trees(key: Vector2i) -> void:
 		if v.z < Ecotone.SEA_LEVEL:
 			continue
 		var d := Ecotone.describe(v, _slope(c, p, v.z), p)
-		if r < d.canopy * 0.92 or r < d.forest * SINGLE_TREE:
+		# Тропики: редкие акации саванны, пальмы на пляже (как в лаборатории переходов).
+		if r < d.acacia * ACACIA_P and d.canopy < 0.3:
+			_put(plants, "acacia", p, trng.randf_range(0.8, 1.1), rng)
+		elif r < d.beach * d.tropic * PALM_BEACH_P:
+			_put(plants, "palm", p, trng.randf_range(0.8, 1.05), rng)
+		elif r < d.canopy * 0.92 or r < d.forest * SINGLE_TREE:
+			if d.tropic > 0.0 and trng.randf() < d.tropic:
+				_put_jungle_tree(plants, p, trng, rng)
+				continue
 			var kind: String
-			if kind_r < d.conifer:
+			if kind_r < d.conifer and d.tropic <= 0.0:
 				kind = "pine" if kind_r2 < 0.6 else "fir"
+			elif d.tropic > 0.0:
+				kind = "oak"  # на краю тропиков — только широколиственные: ни берёз, ни хвойных
 			else:
 				# Дуб — в тёплом и сухом, берёза — во влажном и прохладном.
 				kind = "oak" if kind_r2 < 0.25 + smoothstep(0.35, 0.65, d.te) * 0.5 else "birch"
@@ -944,6 +992,15 @@ func _plant_trees(key: Vector2i) -> void:
 	c["trees_done"] = y + TREE_STEP >= rect.end.y
 	c["sprites"] += _placed
 	sprite_count += _placed
+
+
+## Дерево джунглей: высокие деревья, подлесок из бананов, кое-где пальмы; оттенки зелени — JUNGLE_TINTS.
+func _put_jungle_tree(plants: Node2D, p: Vector2, trng: RandomNumberGenerator, rng: RandomNumberGenerator) -> void:
+	var jr := trng.randf()
+	var kind := "jungle" if jr < 0.5 else ("jungle_low" if jr < 0.88 else "palm")
+	var tint: Color = JUNGLE_TINTS[trng.randi() % JUNGLE_TINTS.size()]
+	var k := trng.randf_range(1.05, 1.35) if kind == "jungle" else trng.randf_range(0.85, 1.1)
+	_put(plants, kind, p, k, rng, tint)
 
 
 ## Первая точка сетки с шагом step, не левее a (сетка общая для всех участков).
@@ -955,6 +1012,7 @@ static func _grid_start(a: float, step: float) -> float:
 func _plant_ground_cover(key: Vector2i) -> void:
 	var c: Dictionary = loaded[key]
 	var rng: RandomNumberGenerator = c["grass_rng"]
+	var trng: RandomNumberGenerator = c["tropic_rng"]
 	var rect: Rect2 = c["rect"]
 	var layer: Node2D = c["plants"]
 	var grass: Node2D = c["grass"]
@@ -975,6 +1033,23 @@ func _plant_ground_cover(key: Vector2i) -> void:
 			continue
 		var d := Ecotone.describe(v, _slope(c, p, v.z), p)
 		var open: float = (1.0 - d.canopy) * (1.0 - d.snow) * (1.0 - d.beach * 0.9)
+		# Тропики: папоротники в джунглях, колючие кусты саванны и пустыни, кактусы в жаркой пустыне.
+		var fern_p: float = FERN_P * d.jungle * (1.0 - d.canopy * 0.6)
+		if r < fern_p:
+			_put(grass, "fern", p, trng.randf_range(0.8, 1.15), rng)
+			continue
+		r -= fern_p
+		var dry_hot: float = d.tropic * (d.sand * 0.3 + d.hamada + d.earth) * (1.0 - d.salt)
+		var thorn_p: float = THORN_P * open * (d.savanna * d.grass * 0.6 + dry_hot)
+		if r < thorn_p:
+			_put(layer, "thorn", p, trng.randf_range(0.8, 1.1), rng)
+			continue
+		r -= thorn_p
+		var cactus_p: float = CACTUS_P * dry_hot
+		if r < cactus_p:
+			_put(layer, "cactus", p, trng.randf_range(0.75, 1.05), rng)
+			continue
+		r -= cactus_p
 		# Кусты: опушки и перелески, горный и тундровый кустарник.
 		var edge: float = smoothstep(0.05, 0.35, d.forest) * (1.0 - smoothstep(0.6, 0.95, d.forest))
 		var shrub_w: float = 0.022 * edge + 0.008 * d.tundra * (1.0 - d.rock) + 0.003 * d.grass * (1.0 - d.dryness)
@@ -989,8 +1064,10 @@ func _plant_ground_cover(key: Vector2i) -> void:
 		r -= shrub_p
 		# Камни: кручи, высокогорье, тундра, сухая земля.
 		var rock_p: float = 0.05 * d.rock * (1.0 - d.snow * 0.7) + 0.012 * d.tundra * open + 0.004 * d.earth
+		rock_p += HAMADA_ROCK_P * d.hamada
 		if r < rock_p:
-			_put(layer, "rock", p, rng.randf_range(0.45, 0.9), rng, Color.WHITE, false)
+			var rock_tint := Color.WHITE.lerp(ROCK_DESERT, d.tropic)  # в жаркой пустыне камни рыжие
+			_put(layer, "rock", p, rng.randf_range(0.45, 0.9), rng, rock_tint, false)
 			continue
 		r -= rock_p
 		# Камыш и кочки на болоте.
@@ -1014,8 +1091,11 @@ func _plant_ground_cover(key: Vector2i) -> void:
 			var tint := GRASS_LUSH.lerp(GRASS_STEPPE, smoothstep(0.0, 0.7, d.dryness))
 			tint = tint.lerp(GRASS_DESERT, smoothstep(0.7, 1.0, d.dryness) * (1.0 - smoothstep(0.1, 0.25, d.grass)))
 			tint = tint.lerp(GRASS_TUNDRA, d.tundra * 0.8)
-			var k := lerpf(1.0, 0.65, d.dryness) * lerpf(1.0, 0.7, d.tundra)
-			if d.dryness > 0.55 and d.tundra < 0.3 and rng.randf() < 0.45:
+			# Саванна: трава золотистая и выше, чем в степи.
+			var sav: float = d.savanna * smoothstep(0.0, 0.35, d.dryness)
+			tint = tint.lerp(GRASS_SAVANNA, sav)
+			var k := lerpf(1.0, 0.65, d.dryness) * lerpf(1.0, 0.7, d.tundra) * lerpf(1.0, 1.4, sav)
+			if d.dryness > 0.55 and d.tundra < 0.3 and sav < 0.5 and rng.randf() < 0.45:
 				_put(grass, "feather", p, k * 0.9, rng)
 			else:
 				_put(grass, "grass_a" if rng.randf() < 0.55 - d.dryness * 0.3 else "grass_b", p, k, rng, tint)
