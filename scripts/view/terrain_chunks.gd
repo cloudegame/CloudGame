@@ -58,6 +58,7 @@ const RIVER_CURVE_POINTS := 8  # точек в кривой ширины рек�
 const LAKE_EDGE := -0.35  # форма озера ниже этого — суша, где растут растения
 const LAKE_WOBBLE := 1.6  # изрезанность берега озера шумом (иначе у озёр из ровных рядов клеток прямые берега)
 const LAKE_WOBBLE_PX := 40.0  # размер изгибов берега, пиксели местности
+const LAKE_STEP_MS := 3.0  # один шаг построения озера: считать ряды формы, пока не прошло столько мс
 
 const SPRITES := {
 	"fir": ["res://assets/sprites/nature/tree_fir.svg", Vector2(48, 108)],
@@ -122,7 +123,12 @@ var _f_fert := PackedFloat32Array()
 var _lake_s := PackedFloat32Array()  # +1 — клетка озера, -1 — нет (сглаживается B-сплайном)
 var _lake_id := PackedInt32Array()  # номер озера в клетке (-1 — не озеро)
 var _lake_rects: Array = []  # Rect2i клеток каждого озера
-var _lake_pieces := {}  # номер озера → построенный кусок воды (озеро рисуется целиком, без швов)
+## Группы озёр: соседние озёра, чьи прямоугольники (с запасом FIELD_MARGIN) пересекаются, рисуются одним
+## куском воды — иначе в пересечении вода легла бы дважды и вышел бы светлый прямоугольник (#78).
+var _lake_group := PackedInt32Array()  # номер озера → номер группы
+var _group_rects: Array = []  # Rect2i клеток куска воды группы (с запасом; группы не пересекаются)
+var _lake_pieces := {}  # номер группы → построенный кусок воды (рисуется целиком, без швов по участкам)
+var _lake_builds := {}  # номер группы → недостроенный кусок (форма считается по рядам за несколько шагов)
 var _river_pts := {}  # участок → Array[[точка, радиус]] (пиксели местности)
 var _ground_layer: Node2D
 var _water_layer: Node2D
@@ -156,6 +162,7 @@ func setup(w, data, world_cell_px: float) -> void:
 	_wind.shader = SHADER_WIND
 	_build_field_cells()
 	_build_lake_ids()
+	_build_lake_groups()
 	_build_rivers()
 
 
@@ -212,6 +219,30 @@ func _build_lake_ids() -> void:
 					_lake_id[j] = id
 					stack.append(j)
 		_lake_rects.append(r)
+
+
+## Соседние озёра — в группы: прямоугольники кусков воды разных групп не пересекаются.
+## Прямоугольник группы — общий охватывающий, поэтому сливаем, пока есть пересечения.
+func _build_lake_groups() -> void:
+	var groups: Array = []  # [Rect2i, [номера озёр]]
+	for id in _lake_rects.size():
+		groups.append([_lake_rects[id].grow(FIELD_MARGIN), [id]])
+	var merged := true
+	while merged:
+		merged = false
+		for a in groups.size():
+			for b in range(groups.size() - 1, a, -1):
+				if groups[a][0].intersects(groups[b][0]):
+					groups[a][0] = groups[a][0].merge(groups[b][0])
+					groups[a][1].append_array(groups[b][1])
+					groups.remove_at(b)
+					merged = true
+	_lake_group.resize(_lake_rects.size())
+	_group_rects = []
+	for g in groups.size():
+		_group_rects.append(groups[g][0])
+		for id in groups[g][1]:
+			_lake_group[id] = g
 
 
 ## Параметры поля клетки i: x влажность, y температура, z высота, w плодородие (0..1, как в ecotone.gd).
@@ -340,6 +371,7 @@ func update_view(view: Rect2, z: float, active: bool) -> void:
 			_water_layer.remove_child(_lake_pieces[id])
 			_lake_pieces[id].free()
 		_lake_pieces.clear()
+		_lake_builds.clear()
 		return
 	var rect := Rect2(view.position / scale.x, view.size / scale.x)
 	_view_center = rect.get_center()
@@ -369,7 +401,7 @@ func ground_ready() -> bool:
 	for key in in_view:
 		if not loaded.has(key):
 			return false
-	return not in_view.is_empty()
+	return not in_view.is_empty() and _lake_builds.is_empty()
 
 
 ## Строить нужные участки, пока не кончится бюджет budget_ms (хотя бы один шаг за вызов).
@@ -389,17 +421,22 @@ func process_jobs(budget_ms: float) -> bool:
 				_plant_trees(job[0])
 			"grass":
 				_plant_ground_cover(job[0])
+			"lake":
+				_continue_lake(job[0])
 		build_ms_total += (Time.get_ticks_usec() - t0) / 1000.0
 		if (Time.get_ticks_usec() - start) / 1000.0 >= budget_ms:
 			return _next_job(need_grass).is_empty()
 	return true
 
 
-## Следующий шаг: сначала земля всех нужных участков (чтобы под камерой не было дыр), потом деревья, потом трава.
+## Следующий шаг: сначала земля всех нужных участков (чтобы под камерой не было дыр), потом озёра,
+## потом деревья, потом трава.
 func _next_job(need_grass: bool) -> Array:
 	for key in wanted:
 		if not loaded.has(key):
 			return [key, "ground"]
+	for g in _lake_builds:
+		return [g, "lake"]
 	for key in wanted:
 		if not loaded[key]["trees_done"]:
 			return [key, "trees"]
@@ -510,9 +547,17 @@ func _build_ground(key: Vector2i) -> void:
 		sea.material = sm
 		water.add_child(sea)
 	if _has_lake(key):
+		# Шум берега считается только там, где он может что-то решить: он сдвигает форму не больше чем на
+		# LAKE_WOBBLE / 2, поэтому точки, далёкие от воды, — суша без расчёта шума (результат тот же).
+		var cols := _lake_cols(rect.position.x, tw)
+		var cache := {}
+		var near := LAKE_EDGE - LAKE_WOBBLE * 0.5
 		for y in th:
+			var py := rect.position.y + (y + 0.5) * GRID_PX
+			var row := _lake_row(py, cols, cache)
 			for x in tw:
-				if _lake_shape(rect.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * GRID_PX) > LAKE_EDGE:
+				var v := row[x]
+				if v > near and v + _lake_wobble(Vector2(rect.position.x + (x + 0.5) * GRID_PX, py)) > LAKE_EDGE:
 					mask[y * tw + x] = 1
 		_build_lakes_near(key)
 	# Реки в маске: растения не встают в воду и на самую кромку.
@@ -686,13 +731,71 @@ func _lake_at(c: Vector2) -> float:
 	return s
 
 
+## Изрезанность берега в точке p (пиксели местности): от -LAKE_WOBBLE / 2 до +LAKE_WOBBLE / 2.
+static func _lake_wobble(p: Vector2) -> float:
+	return (NatureNoise.fbm3(p.x / LAKE_WOBBLE_PX, p.y / LAKE_WOBBLE_PX) - 0.5) * LAKE_WOBBLE
+
+
 ## Форма озёр в точке p (пиксели местности): гладкая по клеткам и чуть изрезанная шумом. > 0 — вода.
 func _lake_shape(p: Vector2) -> float:
-	var wobble := (NatureNoise.fbm3(p.x / LAKE_WOBBLE_PX, p.y / LAKE_WOBBLE_PX) - 0.5) * LAKE_WOBBLE
-	return _lake_at(p / LAB_CELL_PX) + wobble
+	return _lake_at(p / LAB_CELL_PX) + _lake_wobble(p)
 
 
-## Озёра рядом с участком: каждое строится один раз целиком (блики и кувшинки без швов по участкам).
+## Ряд точек сетки по x (x0 + (i + 0.5) × GRID_PX, i < n): для каждой — столбец клетки и 4 веса B-сплайна.
+## С ним форма озёр на сетке считается по строкам и столбцам отдельно (как fine_grid) — в разы быстрее
+## _lake_at в каждой точке, а числа те же.
+func _lake_cols(x0: float, n: int) -> Array:
+	var w: int = world.map.width
+	var ix := PackedInt32Array()
+	var wt := PackedFloat32Array()
+	ix.resize(n * 4)
+	wt.resize(n * 4)
+	for i in n:
+		var st := (x0 + (i + 0.5) * GRID_PX) / LAB_CELL_PX - 0.5
+		var c := floori(st)
+		var b := TerrainField._bspline(st - c)
+		for k in 4:
+			ix[i * 4 + k] = clampi(c - 1 + k, 0, w - 1)
+			wt[i * 4 + k] = b[k]
+	return [ix, wt]
+
+
+## Гладкая форма озёр (как _lake_at) в ряду точек с высотой py (пиксели местности) и столбцами cols.
+## cache — проходы по x для строк клеток (общий для рядов одной сетки).
+func _lake_row(py: float, cols: Array, cache: Dictionary) -> PackedFloat32Array:
+	var m = world.map
+	var ix: PackedInt32Array = cols[0]
+	var wt: PackedFloat32Array = cols[1]
+	var n := ix.size() / 4
+	var st := py / LAB_CELL_PX - 0.5
+	var iy := floori(st)
+	var wy := TerrainField._bspline(st - iy)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for j in 4:
+		var cy := clampi(iy - 1 + j, 0, m.height - 1)
+		if not cache.has(cy):
+			var xr := PackedFloat32Array()
+			xr.resize(n)
+			var base: int = cy * m.width
+			for i in n:
+				var a := i * 4
+				xr[i] = (
+					_lake_s[base + ix[a]] * wt[a]
+					+ _lake_s[base + ix[a + 1]] * wt[a + 1]
+					+ _lake_s[base + ix[a + 2]] * wt[a + 2]
+					+ _lake_s[base + ix[a + 3]] * wt[a + 3]
+				)
+			cache[cy] = xr
+		var row: PackedFloat32Array = cache[cy]
+		var k: float = wy[j]
+		for i in n:
+			out[i] += row[i] * k
+	return out
+
+
+## Озёра рядом с участком: кусок воды каждой группы строится один раз целиком (блики и кувшинки без швов
+## по участкам), но по частям — за несколько шагов (#79).
 func _build_lakes_near(key: Vector2i) -> void:
 	var m = world.map
 	var y0 := maxi(0, key.y * CHUNK_CELLS - FIELD_MARGIN)
@@ -702,37 +805,79 @@ func _build_lakes_near(key: Vector2i) -> void:
 	for y in range(y0, y1 + 1):
 		for x in range(x0, x1 + 1):
 			var id: int = _lake_id[y * m.width + x]
-			if id >= 0 and not _lake_pieces.has(id):
-				_lake_pieces[id] = _build_lake(id)
+			if id < 0:
+				continue
+			var g: int = _lake_group[id]
+			if not _lake_pieces.has(g) and not _lake_builds.has(g):
+				_lake_builds[g] = _start_lake(g)
 
 
 ## Выгрузить озёра, которых не касается ни один построенный участок (камера ушла от них).
 func _unload_far_lakes() -> void:
-	for id in _lake_pieces.keys():
-		var cells: Rect2i = _lake_rects[id].grow(FIELD_MARGIN)
-		var c0 := Vector2i(floori(float(cells.position.x) / CHUNK_CELLS), floori(float(cells.position.y) / CHUNK_CELLS))
-		var c1 := Vector2i(floori(float(cells.end.x - 1) / CHUNK_CELLS), floori(float(cells.end.y - 1) / CHUNK_CELLS))
-		var used := false
-		for cy in range(c0.y, c1.y + 1):
-			for cx in range(c0.x, c1.x + 1):
-				if loaded.has(Vector2i(cx, cy)):
-					used = true
-		if not used:
-			_water_layer.remove_child(_lake_pieces[id])
-			_lake_pieces[id].free()
-			_lake_pieces.erase(id)
+	for g in _lake_pieces.keys() + _lake_builds.keys():
+		if _group_used(g):
+			continue
+		if _lake_pieces.has(g):
+			_water_layer.remove_child(_lake_pieces[g])
+			_lake_pieces[g].free()
+			_lake_pieces.erase(g)
+		_lake_builds.erase(g)
 
 
-func _build_lake(id: int) -> Piece:
-	var cells: Rect2i = _lake_rects[id].grow(FIELD_MARGIN)
+## Касается ли кусок воды группы g хоть одного построенного участка.
+func _group_used(g: int) -> bool:
+	var cells: Rect2i = _group_rects[g]
+	var c0 := Vector2i(floori(float(cells.position.x) / CHUNK_CELLS), floori(float(cells.position.y) / CHUNK_CELLS))
+	var c1 := Vector2i(floori(float(cells.end.x - 1) / CHUNK_CELLS), floori(float(cells.end.y - 1) / CHUNK_CELLS))
+	for cy in range(c0.y, c1.y + 1):
+		for cx in range(c0.x, c1.x + 1):
+			if loaded.has(Vector2i(cx, cy)):
+				return true
+	return false
+
+
+## Начать кусок воды группы g: карта формы с шагом GRID_PX считается по рядам в _continue_lake.
+func _start_lake(g: int) -> Dictionary:
+	var cells: Rect2i = _group_rects[g]
 	var rect := Rect2(Vector2(cells.position) * LAB_CELL_PX, Vector2(cells.size) * LAB_CELL_PX)
 	var tw := int(rect.size.x / GRID_PX)
 	var th := int(rect.size.y / GRID_PX)
 	var shape := PackedFloat32Array()
 	shape.resize(tw * th)
-	for y in th:
+	return {
+		"rect": rect,
+		"tw": tw,
+		"th": th,
+		"shape": shape,
+		"row": 0,
+		"cols": _lake_cols(rect.position.x, tw),
+		"cache": {},
+	}
+
+
+## Шаг построения куска воды группы g: ряды формы, пока не прошло LAKE_STEP_MS (хотя бы один ряд).
+## Готовая форма — кусок воды в слое воды.
+func _continue_lake(g: int) -> void:
+	var b: Dictionary = _lake_builds[g]
+	var start := Time.get_ticks_usec()
+	var rect: Rect2 = b["rect"]
+	var tw: int = b["tw"]
+	var th: int = b["th"]
+	var shape: PackedFloat32Array = b["shape"]
+	var y: int = b["row"]
+	while y < th:
+		var py := rect.position.y + (y + 0.5) * GRID_PX
+		var row := _lake_row(py, b["cols"], b["cache"])
 		for x in tw:
-			shape[y * tw + x] = _lake_shape(rect.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * GRID_PX)
+			shape[y * tw + x] = row[x] + _lake_wobble(Vector2(rect.position.x + (x + 0.5) * GRID_PX, py))
+		y += 1
+		if (Time.get_ticks_usec() - start) / 1000.0 >= LAKE_STEP_MS:
+			break
+	b["row"] = y
+	b["shape"] = shape  # PackedFloat32Array копируется при записи: вернуть изменённый в словарь
+	if y < th:
+		return
+	_lake_builds.erase(g)
 	var lake := Piece.new()
 	lake.rect = rect
 	lake.tex = _float_texture(tw, th, shape)
@@ -742,7 +887,7 @@ func _build_lake(id: int) -> Piece:
 	lm.set_shader_parameter("shape_map", lake.tex)
 	lake.material = lm
 	_water_layer.add_child(lake)
-	return lake
+	_lake_pieces[g] = lake
 
 
 ## Можно ли ставить растение в точке p (пиксели местности): не в реке и не в озере.

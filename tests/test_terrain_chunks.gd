@@ -35,6 +35,7 @@ func run_all() -> void:
 	test_fine_grid_matches_field()
 	test_no_seam_between_chunks()
 	test_field_follows_biomes()
+	test_lakes_one_piece()
 
 
 func _make_terrain() -> TerrainChunks:
@@ -101,7 +102,7 @@ func test_load_and_unload() -> void:
 	runner._check(left == 0, "участки, ушедшие далеко с экрана, выгружены")
 	var lakes_ok := true
 	for id in t._lake_pieces:
-		var r: Rect2i = t._lake_rects[id].grow(TerrainChunks.FIELD_MARGIN)
+		var r: Rect2i = t._group_rects[id]
 		var near := false
 		for k in t.loaded:
 			var kr := Rect2i(k * TerrainChunks.CHUNK_CELLS, Vector2i.ONE * TerrainChunks.CHUNK_CELLS)
@@ -239,3 +240,64 @@ func test_field_follows_biomes() -> void:
 		var share := float(stats[b][1]) / float(stats[b][0])
 		runner._check(share >= 0.9, "биом %s: местность совпадает в %.0f%% клеток" % [m.BIOME_NAMES[b], share * 100.0])
 	runner._check(stats.size() >= 3, "проверено несколько биомов (%d)" % stats.size())
+
+
+## Озёра (#78, #79): соседние озёра — один кусок воды (куски не накладываются), форма считается по частям,
+## а числа те же, что у прямого расчёта _lake_shape; маска растений — тоже.
+func test_lakes_one_piece() -> void:
+	var t := _make_terrain()
+	var n: int = t._lake_rects.size()
+	runner._check(n > 0, "в мире есть озёра (%d)" % n)
+	var disjoint := true
+	for a in t._group_rects.size():
+		for b in range(a + 1, t._group_rects.size()):
+			if t._group_rects[a].intersects(t._group_rects[b]):
+				disjoint = false
+	runner._check(disjoint, "куски воды разных групп не пересекаются (%d групп)" % t._group_rects.size())
+	var inside := true
+	for id in n:
+		var r: Rect2i = t._lake_rects[id].grow(TerrainChunks.FIELD_MARGIN)
+		if not t._group_rects[t._lake_group[id]].encloses(r):
+			inside = false
+	runner._check(inside, "каждое озеро целиком в куске своей группы")
+	# Самое большое озеро в кадре.
+	var big := 0
+	for id in n:
+		if t._lake_rects[id].get_area() > t._lake_rects[big].get_area():
+			big = id
+	var center := Vector2(t._lake_rects[big].get_center())
+	t.update_view(_view(center), ZOOM, true)
+	# Земля в кадре готова, а озеро ещё строится — карта под местностью остаётся (нет дыры вместо воды).
+	while not t._next_job(false).is_empty() and t._next_job(false)[1] == "ground":
+		t.process_jobs(0.0)
+	if not t._lake_builds.is_empty():
+		runner._check(not t.ground_ready(), "пока озеро строится, местность не считается готовой")
+	t.process_jobs(INF)
+	runner._check(t._lake_builds.is_empty(), "озёра достроены")
+	var g: int = t._lake_group[big]
+	runner._check(t._lake_pieces.has(g), "кусок воды большого озера построен")
+	var worst := 0.0
+	var checked := 0
+	for key in t._lake_pieces:
+		var piece = t._lake_pieces[key]
+		var img: Image = piece.tex.get_image()
+		for y in range(0, img.get_height(), 3):
+			for x in range(0, img.get_width(), 3):
+				var p: Vector2 = piece.rect.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * TerrainChunks.GRID_PX
+				worst = maxf(worst, absf(img.get_pixel(x, y).r - t._lake_shape(p)))
+				checked += 1
+	runner._check(worst < 1e-4, "форма озёр та же, что прямым расчётом (%d точек, расхождение %.6f)" % [checked, worst])
+	var mask_ok := true
+	for key in t.loaded:
+		var c: Dictionary = t.loaded[key]
+		if not t._has_lake(key):
+			continue
+		var tw: int = c["mask_w"]
+		for y in c["mask_h"]:
+			for x in tw:
+				var p: Vector2 = c["rect"].position + (Vector2(x, y) + Vector2(0.5, 0.5)) * TerrainChunks.GRID_PX
+				var wet: bool = t._lake_shape(p) > TerrainChunks.LAKE_EDGE
+				if wet and c["mask"][y * tw + x] == 0:
+					mask_ok = false
+	runner._check(mask_ok, "растения не встают в озёра (маска как прямым расчётом)")
+	_free(t)
