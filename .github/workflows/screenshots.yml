@@ -216,6 +216,22 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          # Сравнение кадров PR с main/ (#46): diff.md и diff_<кадр>.png. Считаем ОДИН раз до публикации,
+          # чтобы повтор отклонённого push не пересчитывал всё заново. Только для сведения:
+          # ошибка сравнения не мешает публикации кадров.
+          mkdir -p /tmp/diff
+          if [ -n "$PR_NUMBER" ]; then
+            mkdir -p /tmp/main_shots
+            if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
+              git archive FETCH_HEAD main 2>/dev/null | tar -x -C /tmp/main_shots 2>/dev/null || true
+            fi
+            python3 "$GITHUB_WORKSPACE/.github/scripts/screenshot_diff.py" /tmp/main_shots/main \
+              "$GITHUB_WORKSPACE/shots" /tmp/diff --pr="$PR_NUMBER" > /tmp/diff.log 2>&1 \
+              || { echo "::warning::Сравнение с main не удалось"; cat /tmp/diff.log; }
+            # Сводку сравнения показываем и на странице запуска (Summary).
+            [ -f /tmp/diff/diff.md ] && cat /tmp/diff/diff.md >> "$GITHUB_STEP_SUMMARY"
+            echo "Картинок-разниц: $(ls /tmp/diff/diff_*.png 2>/dev/null | wc -l)"
+          fi
           publish() {
             if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
               git checkout -q -B screenshots FETCH_HEAD
@@ -229,21 +245,11 @@ jobs:
             if [ "${HEAD_SHA}" != "${GITHUB_SHA}" ]; then
               echo "merge ${GITHUB_SHA}" >> "$DEST/commit.txt"
             fi
-            # Сравнение кадров PR с main/ (#46): diff.md и diff_<кадр>.png. Только для сведения:
-            # ошибка сравнения не мешает публикации кадров.
-            if [ -n "$PR_NUMBER" ]; then
-              python3 "$GITHUB_WORKSPACE/.github/scripts/screenshot_diff.py" main "$GITHUB_WORKSPACE/shots" "$DEST" \
-                --pr="$PR_NUMBER" > /tmp/diff.log 2>&1 || { echo "::warning::Сравнение с main не удалось"; cat /tmp/diff.log; }
-              [ -f "$DEST/diff.md" ] && cp "$DEST/diff.md" /tmp/diff.md
-            fi
+            # Сводка и картинки-разницы посчитаны заранее (см. выше) — здесь только копируем.
+            cp /tmp/diff/* "$DEST"/ 2>/dev/null || true
             git add -A
             git commit -q -m "Скриншоты ${DEST} (${HEAD_SHA::7})" || return 0
             git push -q origin screenshots
           }
-          summary() {
-            # Сводку сравнения показываем и на странице запуска (Summary).
-            [ -f /tmp/diff.md ] && cat /tmp/diff.md >> "$GITHUB_STEP_SUMMARY"
-            return 0
-          }
-          for i in 1 2 3 4 5; do publish && summary && exit 0; sleep $((i * 3)); done
+          for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
           echo "Не удалось опубликовать скриншоты" && exit 1
