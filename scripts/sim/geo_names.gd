@@ -11,6 +11,7 @@ const Language = preload("res://scripts/sim/names/language.gd")
 const Families = preload("res://scripts/sim/names/families.gd")
 const NameGenerator = preload("res://scripts/sim/names/name_generator.gd")
 const Seas = preload("res://scripts/sim/seas.gd")
+const RegionCenter = preload("res://scripts/sim/region_center.gd")
 
 ## Год древних названий: 0 — до начала истории (летосчисление мира начинается с 1 года).
 const ANCIENT_YEAR := 0
@@ -318,17 +319,7 @@ static func _components(w: int, h: int, pred: Callable, dirs: Array) -> Array:
 	return out
 
 
-## Клетка области, ближайшая к её центру тяжести (чтобы подпись не попала мимо, например, у кольца).
+## Точка подписи области: клетка дальше всего от края области (#69). У вытянутых и изогнутых массивов
+## клетка у центра тяжести лежит на краю или вовсе снаружи, а эта — всегда в глубине (как у континентов, #64).
 static func _central_cell(map, comp: PackedInt32Array) -> Vector2:
-	var sum := Vector2.ZERO
-	for c in comp:
-		sum += Vector2(c % map.width, c / map.width)
-	var mid := sum / float(comp.size())
-	var best := comp[0]
-	var best_d := INF
-	for c in comp:
-		var d := Vector2(c % map.width, c / map.width).distance_squared_to(mid)
-		if d < best_d:
-			best_d = d
-			best = c
-	return Vector2(best % map.width, best / map.width) + Vector2(0.5, 0.5)
+	return RegionCenter.deepest_cell(comp, map.width)

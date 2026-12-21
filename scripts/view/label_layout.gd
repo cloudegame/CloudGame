@@ -6,6 +6,8 @@ extends RefCounted
 ##    при приближении появляются остальные.
 ## 2. Подписи ставятся по важности (вид объекта, затем размер). Подпись, которая пересекает уже
 ##    поставленную или вылезает за край экрана, скрывается (place).
+## 3. Подпись моря не ложится на сушу (острова, берег): такое место отвергает проверка blocked,
+##    и подпись ищет место рядом — выше, ниже, левее, правее (#71).
 
 ## Порядок важности видов: меньше — важнее.
 ## Хребты ставятся раньше континентов: подпись хребта должна лежать на хребте, а название континента
@@ -39,6 +41,10 @@ const FIT_RATIO := {
 ## сдвиги по вертикали в высотах строки, по очереди. Реки и хребты не сдвигаются — подпись лежит на линии.
 const ALT_SHIFTS := [-1.6, 1.6, -3.2, 3.2]
 const NO_SHIFT := ["river", "range", "peak"]
+## Подписи, которые ещё и сдвигаются вбок (в ширинах подписи), если их место отвергла проверка blocked
+## и ни одно место по вертикали не подошло: подпись моря уходит с острова в сторону открытой воды.
+const SIDE_SHIFTS := [-0.5, 0.5]
+const SIDE_SHIFT_KINDS := ["sea"]
 const PEAK_MIN_CELL_PX := 9.0  # вершины подписываются, когда клетка карты не меньше стольких пикселей экрана
 
 
@@ -58,7 +64,11 @@ static func wanted(kind: String, extent_cells: float, cell_px: float, text_w: fl
 ## screen — прямоугольник экрана, reserved — занятые места на экране (Rect2, например панель подсказки),
 ## gap — зазор между подписями в пикселях. Возвращает номера показанных подписей; у показанной подписи
 ## в словаре появляется "placed" — середина, куда она встала (может быть сдвинута, см. ALT_SHIFTS).
-static func place(labels: Array, screen: Rect2, reserved: Array = [], gap := 6.0) -> Array:
+## blocked(подпись, середина) -> bool — необязательная проверка места (например, «подпись моря на суше»):
+## true — место не годится, пробуется следующее.
+static func place(
+	labels: Array, screen: Rect2, reserved: Array = [], gap := 6.0, blocked: Callable = Callable()
+) -> Array:
 	var order := range(labels.size())
 	order.sort_custom(
 		func(a, b):
@@ -81,8 +91,14 @@ static func place(labels: Array, screen: Rect2, reserved: Array = [], gap := 6.0
 		if not NO_SHIFT.has(l["kind"]):
 			for shift in ALT_SHIFTS:
 				centers.append(l["center"] + Vector2(0, shift * size.y))
+		if SIDE_SHIFT_KINDS.has(l["kind"]) and blocked.is_valid() and blocked.call(l, l["center"]):
+			for side in SIDE_SHIFTS:
+				for shift in [0.0] + ALT_SHIFTS:
+					centers.append(l["center"] + Vector2(side * size.x, shift * size.y))
 		for c in centers:
 			if not _inside(_corners(c, l["angle"], size), screen):
+				continue
+			if blocked.is_valid() and blocked.call(l, c):
 				continue
 			var padded := _corners(c, l["angle"], size + Vector2(gap, gap))
 			var free := true

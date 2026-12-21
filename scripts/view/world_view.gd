@@ -50,6 +50,10 @@ const LABEL_OUTLINE := 4
 const COLOR_LABEL_OUTLINE := Color(0, 0, 0, 0.75)
 const LABEL_GAP_PX := 8.0  # наименьший зазор между подписями на экране
 const LABEL_SCREEN_MARGIN := 4.0  # подпись не ближе стольких пикселей к краю экрана
+## Подпись моря не ложится на сушу (#71): под буквами (средняя часть строки по высоте) суши не больше этой доли.
+const SEA_LABEL_LAND_MAX := 0.02
+const SEA_LABEL_CORE := 0.6  # какая часть высоты строки — сами буквы (выше и ниже — пустое место строки)
+const SEA_LABEL_SAMPLE_PX := 4.0  # шаг проверки суши под подписью, пиксели экрана
 const PEAK_MARK_PX := 3.0  # значок вершины на экране
 
 var world
@@ -420,9 +424,29 @@ func _layout_labels(view: Transform2D, screen: Vector2) -> Array:
 	if _label_hud.has_area():
 		reserved.append(_label_hud)
 	var out: Array = []
-	for i in LabelLayout.place(cand, screen_rect, reserved, LABEL_GAP_PX):
+	var on_land := func(l: Dictionary, c: Vector2) -> bool: return _label_on_land(view, l, c)
+	for i in LabelLayout.place(cand, screen_rect, reserved, LABEL_GAP_PX, on_land):
 		out.append([index[i], cand[i]["placed"]])
 	return out
+
+
+## Подпись моря с серединой c (экран) легла бы на сушу: острова, берег. Другим подписям — всегда false.
+func _label_on_land(view: Transform2D, l: Dictionary, c: Vector2) -> bool:
+	if l["kind"] != "sea":
+		return false
+	var m = world.map
+	var inv := view.affine_inverse()
+	var size: Vector2 = l["size"] * Vector2(1.0, SEA_LABEL_CORE)
+	var nx := maxi(2, int(ceilf(size.x / SEA_LABEL_SAMPLE_PX)) + 1)
+	var ny := maxi(2, int(ceilf(size.y / SEA_LABEL_SAMPLE_PX)) + 1)
+	var land := 0
+	for j in ny:
+		for i in nx:
+			var p := c - size * 0.5 + size * Vector2(float(i) / (nx - 1), float(j) / (ny - 1))
+			var cell := Vector2i((inv * p / CELL_PX).floor())
+			if m.in_bounds(cell.x, cell.y) and (m.water[m.index(cell.x, cell.y)] & m.WATER_SEA) == 0:
+				land += 1
+	return land > SEA_LABEL_LAND_MAX * nx * ny
 
 
 ## Середина подписи на экране: у вершины — над значком.

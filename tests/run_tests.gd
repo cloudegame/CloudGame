@@ -1159,7 +1159,84 @@ func test_geo_labels_inside() -> void:
 					bad_lake.append("seed %d/%d «%s» (%d,%d)" % [cfg[0], cfg[1], f["name"], x, y])
 	_check(bad_cont.is_empty(), "подпись каждого из %d континентов — на его суше (мимо: %s)" % [conts, bad_cont])
 	_check(bad_lake.is_empty(), "подпись каждого из %d озёр — на озере (мимо: %s)" % [lakes, bad_lake])
+	# Леса, пустыни, острова (#69): подпись на своём массиве и в его глубине, а не на краю.
+	var massifs := 0
+	var bad_massif := []
+	for cfg in [[1, 1], [2, 1], [3, 1], [7, 1]]:
+		var key := "%d/%d/false" % cfg
+		var m = (
+			_gen_cache[key].map if _gen_cache.has(key) else GameWorld.new({"seed": cfg[0], "continents": cfg[1]}).map
+		)
+		for f in m.features:
+			var pred: Callable
+			var dirs8 := false
+			match f["kind"]:
+				"forest", "desert":
+					var b: int = f["biome"]
+					pred = func(i): return m.biome[i] == b
+				"island":
+					pred = func(i): return m.continent[i] == WorldMap.ISLAND
+					dirs8 = true
+				_:
+					continue
+			massifs += 1
+			var lp: Vector2 = f["label"]
+			var d := _label_depth(m, Vector2i(lp), pred, dirs8)
+			if d.x < 0 or (d.y >= 3 and d.x * 2 < d.y):
+				bad_massif.append(
+					"seed %d %s «%s» (%d,%d) глубина %d из %d" % [cfg[0], f["kind"], f["name"], lp.x, lp.y, d.x, d.y]
+				)
+	_check(
+		bad_massif.is_empty(),
+		"подпись каждого из %d лесов, пустынь и островов — в глубине массива (на краю: %s)" % [massifs, bad_massif]
+	)
 	_done()
+
+
+## Глубина клетки p в её области (связной по pred, 4 или 8 соседей): x — шагов до края у p (-1 — p не в области),
+## y — наибольшая глубина в области. Край — клетка, у которой хоть один из 8 соседей не в области.
+func _label_depth(m, p: Vector2i, pred: Callable, dirs8: bool) -> Vector2i:
+	var w: int = m.width
+	var h: int = m.height
+	if p.x < 0 or p.y < 0 or p.x >= w or p.y >= h or not pred.call(p.y * w + p.x):
+		return Vector2i(-1, 0)
+	var dirs: Array = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	var dirs_all: Array = dirs + [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+	var inside := {p.y * w + p.x: true}
+	var stack: Array = [p.y * w + p.x]
+	while not stack.is_empty():
+		var c: int = stack.pop_back()
+		for d in dirs_all if dirs8 else dirs:
+			var nx: int = c % w + d.x
+			var ny: int = c / w + d.y
+			if nx < 0 or ny < 0 or nx >= w or ny >= h:
+				continue
+			var ni := ny * w + nx
+			if not inside.has(ni) and pred.call(ni):
+				inside[ni] = true
+				stack.append(ni)
+	var depth := {}
+	var queue: Array = []
+	for c in inside:
+		for d in dirs_all:
+			var nx: int = c % w + d.x
+			var ny: int = c / w + d.y
+			if nx < 0 or ny < 0 or nx >= w or ny >= h or not inside.has(ny * w + nx):
+				depth[c] = 0
+				queue.append(c)
+				break
+	var head := 0
+	var deepest := 0
+	while head < queue.size():
+		var c: int = queue[head]
+		head += 1
+		for d in dirs_all:
+			var ni: int = (c / w + d.y) * w + c % w + d.x
+			if inside.has(ni) and not depth.has(ni):
+				depth[ni] = depth[c] + 1
+				deepest = maxi(deepest, depth[ni])
+				queue.append(ni)
+	return Vector2i(depth[p.y * w + p.x], deepest)
 
 
 ## Быстрая проверка качества мира на 5 seed (медленный прогон на 50 мирах — tests/worldgen_report.gd):
