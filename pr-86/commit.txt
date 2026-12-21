@@ -1,0 +1,2 @@
+2762c16fa2b1001864eec0650c2a716d7a77e689
+сняты локально агентом programmer (Xvfb + Mesa, 1280x720): квота артефактов Actions исчерпана, workflow «Screenshots» снял кадры, но не опубликовал
