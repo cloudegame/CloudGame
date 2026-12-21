@@ -38,6 +38,11 @@ const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
 # Миры поменьше стандартного для проверок на многих seed (генерация в 4 раза быстрее).
 const GEN_SEEDS := [1, 2, 3, 4, 5, 6]
 const GEN_MEDIUM := {"width": 256, "height": 128}
+# Форма материков (#56), мир 256×128.
+const SHAPE_MAX_SOLIDITY := 0.84  # средняя выпуклость (1.0 — пятно без заливов; до #56 — 0.91)
+const SHAPE_MIN_MEAN_COAST := 1.5  # средняя изрезанность берега (1.0 — круг; до #56 — 1.2)
+const SHAPE_MIN_COAST := 1.3  # изрезанность каждого континента
+const SHAPE_MIN_SIZE_RATIO := 0.08  # меньший континент к большему — не крошка
 const SEA_KINDS := ["ocean", "sea", "bay"]  # виды морских областей (#40)
 const DIRS8 := [
 	Vector2i(1, 0),
@@ -106,6 +111,7 @@ func _initialize() -> void:
 		"test_geo_feature_kinds",
 		"test_geo_labels_inside",
 		"test_worldgen_quality_5_seeds",
+		"test_worldgen_continent_shapes",
 		"test_world_map_view",
 		"test_terrain_chunks",
 		"test_animals",
@@ -865,8 +871,10 @@ func test_worldgen_climate() -> void:
 
 
 ## Мир от полюса до полюса (#54): джунгли у экватора, жаркие пустыни в сухих поясах, тундра у полюсов;
-## пустыни — заметная часть суши, но не больше трети.
+## пустыни — заметная часть суши, но не больше трети. Доля пустынь у отдельного мира зависит от формы
+## материков (#56), поэтому «заметная часть» — в среднем по трём мирам, у каждого — хотя бы 5%.
 func test_worldgen_climate_belts() -> void:
+	var desert_sum := 0.0
 	for s in [1, 2, 3]:
 		var m = _gen_world(s).map
 		var lat_sum := {}
@@ -896,7 +904,9 @@ func test_worldgen_climate_belts() -> void:
 		_check(taiga > 45.0, "seed %d: тайга в высоких широтах (%.0f°)" % [s, taiga])
 		var deserts: int = cnt.get(WorldMap.BIOME_DESERT, 0) + cnt.get(WorldMap.BIOME_HOT_DESERT, 0)
 		var share := float(deserts) / maxf(1.0, float(land))
-		_check(share > 0.08 and share < 0.34, "seed %d: пустыни — %.0f%% суши" % [s, share * 100.0])
+		_check(share > 0.05 and share < 0.34, "seed %d: пустыни — %.0f%% суши" % [s, share * 100.0])
+		desert_sum += share
+	_check(desert_sum / 3.0 > 0.08, "пустыни в среднем — %.0f%% суши" % (desert_sum / 3.0 * 100.0))
 	_done()
 
 
@@ -1301,6 +1311,36 @@ func test_worldgen_quality_5_seeds() -> void:
 	_check(WorldgenChecks.check_drainage(bad)["uphill"] > 0, "проверка стока замечает воду, текущую вверх")
 	bad.flow_to[land_cell] = WorldMap.NO_CELL
 	_check(WorldgenChecks.check_drainage(bad)["dead_end"] > 0, "проверка стока замечает клетку без стока")
+	_done()
+
+
+## Разнообразные материки (#56): заливы и полуострова (берег изрезан, суша не выпуклое пятно),
+## континенты разного размера, но без крошечных. До #56 на этих мирах: выпуклость в среднем 0,91,
+## изрезанность берега 1,2, у 4 континентов меньший к большему 0,41–0,63.
+func test_worldgen_continent_shapes() -> void:
+	var solid_sum := 0.0
+	var coast_sum := 0.0
+	var count := 0
+	for cfg in [[12, 2], [13, 4], [15, 2], [16, 4]]:
+		var cs: Dictionary = WorldgenChecks.continent_shapes(_gen_world(cfg[0], cfg[1]).map)
+		var tag := "seed %d, континентов %d" % [cfg[0], cfg[1]]
+		for k in cs["coast_index"].size():
+			coast_sum += cs["coast_index"][k]
+			solid_sum += cs["solidity"][k]
+			count += 1
+			_check(cs["coast_index"][k] > SHAPE_MIN_COAST, "%s: берег изрезан (%.2f)" % [tag, cs["coast_index"][k]])
+		_check(
+			cs["size_ratio"] > SHAPE_MIN_SIZE_RATIO, "%s: нет крошечных континентов (%.2f)" % [tag, cs["size_ratio"]]
+		)
+		if cfg[1] == 4:
+			_check(
+				cs["size_ratio"] < 0.5,
+				"%s: крупный континент хотя бы вдвое больше мелкого (%.2f)" % [tag, cs["size_ratio"]]
+			)
+	var solid := solid_sum / maxf(1.0, count)
+	var coast := coast_sum / maxf(1.0, count)
+	_check(solid < SHAPE_MAX_SOLIDITY, "в среднем заливы и полуострова: выпуклость %.2f" % solid)
+	_check(coast > SHAPE_MIN_MEAN_COAST, "в среднем берег изрезан: %.2f" % coast)
 	_done()
 
 
