@@ -30,6 +30,7 @@ const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 const AnimalsTests = preload("res://tests/test_animals.gd")
+const HistoryRun = preload("res://tests/history_run.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -104,6 +105,7 @@ func _initialize() -> void:
 		"test_world_map_view",
 		"test_terrain_chunks",
 		"test_animals",
+		"test_history_alarms",
 	]
 	for t in tests:
 		_current = t
@@ -1123,4 +1125,27 @@ func test_worldgen_quality_5_seeds() -> void:
 	_check(WorldgenChecks.check_drainage(bad)["uphill"] > 0, "проверка стока замечает воду, текущую вверх")
 	bad.flow_to[land_cell] = WorldMap.NO_CELL
 	_check(WorldgenChecks.check_drainage(bad)["dead_end"] > 0, "проверка стока замечает клетку без стока")
+	_done()
+
+
+## Ночной прогон истории (#47): правила тревог и метрики короткого прогона.
+func test_history_alarms() -> void:
+	var pop := {"id": "deer", "title": "олени", "min": 0.0, "max": 1000.0, "population": true}
+	var share := {"id": "forest", "title": "лес", "min": 0.0, "max": 1.0}
+	_check(HistoryRun.check(pop, 100.0, 120.0, 5).is_empty(), "обычная численность — без тревоги")
+	_check(HistoryRun.check(pop, 0.0, 120.0, 5).contains("вымерли"), "вид вымер — тревога")
+	_check(HistoryRun.check(pop, 990.0, 90.0, 5).contains("рост"), "рост в 10 раз — тревога")
+	_check(HistoryRun.check(pop, 2000.0, 1500.0, 5).contains("вне пределов"), "выше предела — тревога")
+	_check(HistoryRun.check(share, -0.1, 0.5, 5).contains("вне пределов"), "доля меньше 0 — тревога")
+	_check(HistoryRun.check(share, NAN, 0.5, 5).contains("не число"), "не число — тревога")
+	_check(HistoryRun.check(share, 0.0, 0.0, 5).is_empty(), "ноль у доли — не «вымерли»")
+	var hr = HistoryRun.new()
+	var res: Dictionary = hr.run_world(1, 1, 2)
+	_check(res["alarms"].is_empty(), "короткий прогон seed 1 без тревог: %s" % str(res["alarms"]))
+	var lines: PackedStringArray = String(res["csv"]).strip_edges().split("\n")
+	_check(lines.size() == 4, "CSV: заголовок и строка на каждый год (0…2): %d" % lines.size())
+	_check(lines[0].begins_with("year,temperature") and lines[0].contains("deer"), "в CSV есть климат и звери")
+	var broken: Dictionary = hr.run_world(1, 1, 1, "wolf")
+	_check(broken["alarms"].size() == 1, "сломанная метрика даёт одну тревогу: %s" % str(broken["alarms"]))
+	hr.free()
 	_done()

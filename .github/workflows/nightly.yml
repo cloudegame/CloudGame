@@ -1,0 +1,129 @@
+# Ночной прогон истории мира (#47): миры живут 200 лет, раз в год пишутся метрики (tests/history_run.gd).
+# Отчёт кладётся в ветку «screenshots», папка nightly/<дата по МСК>/:
+#   history_report.md — итоги, минимумы и максимумы, тревоги; history_*.csv — метрики по годам;
+#   alarms.txt — тревоги; run.log — вывод Godot.
+# При тревогах (или ошибках скриптов) заводится задача с метками bug, role:tester, status:todo;
+# если такая задача ещё открыта — в неё добавляется комментарий.
+# Посмотреть отчёт: git fetch --depth 1 origin screenshots && git show FETCH_HEAD:nightly/<дата>/history_report.md
+name: Nightly history
+
+on:
+  schedule:
+    - cron: "7 0 * * *" # 03:07 по Москве
+  workflow_dispatch:
+    inputs:
+      years:
+        description: "Сколько лет прожить"
+        default: "200"
+      break_metric:
+        description: "Нарочно сломать метрику (проверка тревог), например deer"
+        default: ""
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
+          sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
+          rm Godot_v4.4.1-stable_linux.x86_64.zip
+
+      - name: Import project
+        run: godot --headless --import || true
+
+      - name: Run history
+        env:
+          YEARS: ${{ github.event.inputs.years || '200' }}
+          BREAK: ${{ github.event.inputs.break_metric || '' }}
+        shell: bash
+        run: |
+          mkdir -p history
+          args="--years=$YEARS --out=$PWD/history"
+          if [ -n "$BREAK" ]; then args="$args --break=$BREAK"; fi
+          code=0
+          timeout 900 godot --headless -s res://tests/history_run.gd -- $args > history/run.log 2>&1 || code=$?
+          cat history/run.log
+          touch history/alarms.txt
+          if [ "$code" -ne 0 ]; then
+            echo "Прогон завершился с кодом $code (упал или не уложился в 15 минут)" >> history/alarms.txt
+          fi
+          if grep -qE "SCRIPT ERROR|Parse Error" history/run.log; then
+            echo "Ошибки скриптов в прогоне: $(grep -m 1 -E 'SCRIPT ERROR|Parse Error' history/run.log)" >> history/alarms.txt
+          fi
+          if [ ! -s history/history_report.md ]; then
+            echo "Отчёт не создан" >> history/alarms.txt
+          fi
+          {
+            echo "## Ночной прогон истории"
+            cat history/history_report.md 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Копия отчёта в ветку «screenshots»: nightly/<дата по МСК>/.
+      - name: Publish report
+        id: publish
+        env:
+          TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          DATE=$(TZ=Europe/Moscow date +%F)
+          echo "dest=nightly/$DATE" >> "$GITHUB_OUTPUT"
+          mkdir /tmp/pub && cd /tmp/pub
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          publish() {
+            if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
+              git checkout -q -B screenshots FETCH_HEAD
+            else
+              git checkout -q --orphan screenshots
+              git rm -rq --cached . 2>/dev/null || true
+            fi
+            rm -rf "nightly/$DATE" && mkdir -p "nightly/$DATE"
+            cp "$GITHUB_WORKSPACE"/history/* "nightly/$DATE"/
+            echo "${GITHUB_SHA}" > "nightly/$DATE/commit.txt"
+            git add -A
+            git commit -q -m "Ночной прогон ${DATE} (${GITHUB_SHA::7})" || return 0
+            git push -q origin screenshots
+          }
+          for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
+          echo "::warning::Не удалось опубликовать отчёт"
+
+      - name: Alarm issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEST: ${{ steps.publish.outputs.dest }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          if [ ! -s history/alarms.txt ]; then echo "Тревог нет"; exit 0; fi
+          echo "::warning::Тревоги ночного прогона:"; cat history/alarms.txt
+          TITLE="Ночной прогон: тревоги в истории мира"
+          {
+            echo "Ночной прогон истории мира (${DEST}) нашёл тревоги:"
+            echo
+            sed 's/^/- /' history/alarms.txt
+            echo
+            echo "Отчёт: \`git fetch --depth 1 origin screenshots && git show FETCH_HEAD:${DEST}/history_report.md\`"
+            echo "Запуск: ${RUN_URL}"
+            echo
+            echo "**Тестировщику:** разобрать тревоги (баг симуляции или слишком строгое правило в \`tests/history_run.gd\`), завести задачи программисту и закрыть эту."
+          } > body.md
+          num=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&labels=bug&per_page=100" \
+            --jq "[.[] | select(.title == \"${TITLE}\")][0].number // empty")
+          if [ -n "$num" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/$num/comments" -F body=@body.md > /dev/null
+            echo "Добавлен комментарий в задачу #$num"
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$TITLE" -F body=@body.md \
+              -f "labels[]=bug" -f "labels[]=role:tester" -f "labels[]=status:todo" --jq '"Заведена задача #\(.number)"'
+          fi
