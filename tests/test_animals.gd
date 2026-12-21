@@ -190,6 +190,12 @@ func test_view_helpers() -> void:
 	runner._check(AnimalLayer.short_number(950) == "950", "950")
 	runner._check(AnimalLayer.short_number(1234) == "1,2 тыс.", "1,2 тыс. (а не %s)" % AnimalLayer.short_number(1234))
 	runner._check(AnimalLayer.short_number(25600) == "25 тыс.", "25 тыс.")
+	# #84: без «10,0 тыс.» у 9 950–9 999 и без «,0» в конце.
+	for c in [[9950, "10 тыс."], [9999, "10 тыс."], [10000, "10 тыс."], [1000, "1 тыс."], [1049, "1 тыс."]]:
+		var got: String = AnimalLayer.short_number(c[0])
+		runner._check(got == c[1], "%d → %s (а не %s)" % [c[0], c[1], got])
+	runner._check(AnimalLayer.short_number(9949) == "9,9 тыс.", "9949 → 9,9 тыс.")
+	runner._check(AnimalLayer.short_number(999) == "999", "999")
 	runner._check(AnimalLayer.icons_alpha(0.3, 0.0) == 0.0, "на карте целиком значков нет")
 	runner._check(AnimalLayer.icons_alpha(1.0, 0.0) == 1.0, "на среднем масштабе значки видны")
 	runner._check(AnimalLayer.icons_alpha(4.0, 1.0) == 0.0, "на местности значков нет")
