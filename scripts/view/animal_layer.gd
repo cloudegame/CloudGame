@@ -182,13 +182,17 @@ static func icons_alpha(z: float, blend: float) -> float:
 	return smoothstep(ICONS_FROM, ICONS_FULL, z) * (1.0 - blend)
 
 
-## Число под значком: 950, 1,2 тыс., 12 тыс.
+## Число под значком: 950, 1,2 тыс., 2 тыс., 12 тыс.
+## До 10 тыс. — с десятыми (округление до сотен; «,0» не пишем), дальше — целые тысячи.
 static func short_number(n: int) -> String:
 	if n < 1000:
 		return str(n)
-	if n < 10000:
-		return ("%.1f" % (n / 1000.0)).replace(".", ",") + " тыс."
-	return "%d тыс." % (n / 1000)
+	var tenths := roundi(n / 100.0)  # тысячи с десятыми, ×10
+	if tenths < 100:
+		if tenths % 10 == 0:
+			return "%d тыс." % (tenths / 10)
+		return "%d,%d тыс." % [tenths / 10, tenths % 10]
+	return "%d тыс." % maxi(n / 1000, 10)
 
 
 ## --------------------------------------------------------------- звери вблизи

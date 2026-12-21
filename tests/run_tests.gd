@@ -59,6 +59,7 @@ var _gen_cache := {}  # миры для тестов генерации
 
 func _initialize() -> void:
 	var tests := [
+		"test_scripts_have_uid",
 		"test_clock_day_length",
 		"test_villagers_sleep_at_night",
 		"test_possess_only_sleeping",
@@ -144,6 +145,23 @@ func _run_until(world, day: int, hour: int) -> void:
 	while not (world.clock.day() == day and world.clock.hour() == hour) and guard < 100000:
 		world.tick()
 		guard += 1
+
+
+## У каждого скрипта .gd в репозитории лежит .gd.uid (#70): иначе импорт создаёт его со случайным uid
+## и рабочая копия после `godot --headless --import` «грязная».
+func test_scripts_have_uid() -> void:
+	var missing: PackedStringArray = []
+	var stack: Array = ["res://scripts", "res://tests"]
+	while not stack.is_empty():
+		var dir: String = stack.pop_back()
+		for sub in DirAccess.get_directories_at(dir):
+			stack.append(dir.path_join(sub))
+		var files := DirAccess.get_files_at(dir)
+		for f in files:
+			if f.ends_with(".gd") and not files.has(f + ".uid"):
+				missing.append(dir.path_join(f))
+	_check(missing.is_empty(), "у всех скриптов есть .gd.uid, нет у: %s" % ", ".join(missing))
+	_done()
 
 
 func test_clock_day_length() -> void:
