@@ -8,6 +8,7 @@ extends RefCounted
 ## Случайность только из rng мира. Без узлов Godot.
 
 const Language = preload("res://scripts/sim/names/language.gd")
+const Families = preload("res://scripts/sim/names/families.gd")
 const NameGenerator = preload("res://scripts/sim/names/name_generator.gd")
 const Seas = preload("res://scripts/sim/seas.gd")
 
@@ -264,9 +265,10 @@ static func _readable_angle(dir: Vector2) -> float:
 
 
 ## Древний язык мира и названия всех объектов на нём (уникальные, через один реестр).
+## Семья древнего языка выбирается по seed (решение владельца 21.12): каждый мир звучит по-своему.
 static func _give_names(g) -> void:
 	var map = g.map
-	var lang = Language.generate_slavic(g.rng)
+	var lang = Language.generate(ancient_family(g.rng), g.rng)
 	map.languages[map.LANGUAGE_ANCIENT] = lang
 	var names = NameGenerator.new(lang, g.rng)
 	for kind in NAME_KINDS:
@@ -279,6 +281,11 @@ static func _give_names(g) -> void:
 			f["title"] = Language.title(name_kind, name)
 			f["language"] = map.LANGUAGE_ANCIENT
 			f["year"] = ANCIENT_YEAR
+
+
+## Языковая семья древнего языка мира — одна из Families.IDS, по rng мира.
+static func ancient_family(rng: RandomNumberGenerator) -> String:
+	return Families.IDS[rng.randi_range(0, Families.IDS.size() - 1)]
 
 
 # ---------------------------------------------------------------- помощники
