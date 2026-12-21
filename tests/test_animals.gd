@@ -39,6 +39,7 @@ func run_all() -> void:
 	test_view_helpers()
 	test_view_close_animals()
 	test_view_count_change_keeps_animals()
+	test_icons_on_land()
 
 
 func _world(seed_value: int, size: Dictionary = MEDIUM):
@@ -352,3 +353,38 @@ func _done_layer(layer, terrain) -> void:
 	layer.free()
 	runner.root.remove_child(terrain)
 	terrain.free()
+
+
+## Значок стада/стаи на карте стоит на суше своего участка, а не в море (#96): seed 1, 2, 3, мир по умолчанию.
+func test_icons_on_land() -> void:
+	for seed_value in [1, 2, 3]:
+		var w = GameWorld.new({"seed": seed_value})
+		var layer := AnimalLayer.new()
+		layer.world = w
+		var a = w.animals
+		var m = w.map
+		var with_animals := 0
+		var wet := 0
+		var outside := 0
+		for cy in m.chunks_y:
+			for cx in m.chunks_x:
+				var total := 0
+				for s in a.species_count():
+					total += a.count(s, cx, cy)
+				if total <= 0:
+					continue
+				with_animals += 1
+				var key := Vector2i(cx, cy)
+				var p := layer.icon_cell(key)
+				var c := Vector2i(floori(p.x), floori(p.y))
+				if not m.chunk_rect(cx, cy).has_point(c):
+					outside += 1
+					continue
+				if (m.water[m.index(c.x, c.y)] & (m.WATER_SEA | m.WATER_LAKE)) != 0:
+					wet += 1
+		runner._check(with_animals > 0, "seed %d: есть участки со зверями" % seed_value)
+		runner._check(outside == 0, "seed %d: значок внутри своего участка (вне: %d)" % [seed_value, outside])
+		runner._check(
+			wet == 0, "seed %d: значки зверей на суше (в море или озере %d из %d)" % [seed_value, wet, with_animals]
+		)
+		layer.free()
