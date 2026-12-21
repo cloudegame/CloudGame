@@ -1,2 +1,2 @@
-0feb23e7511b62fe72bc13acaa1afe31ea9df425
-сняты локально (Xvfb, программная отрисовка): квота артефактов Actions
+c056637ca54dff6b7b917af3f6bacc2b9830bc54
+merge 7ba555ff794a0e8e733d1b31a93086c8f8884ae6
