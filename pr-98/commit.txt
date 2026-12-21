@@ -1,2 +1,2 @@
-9cfef010e5190bc981e0a0dc75dbc03145b325ac
-local: кадры сняты программистом локально (Xvfb), CI-выгрузка упала на квоте (#82)
+2b0628a090a5bfe600464bfb728e29ef7a1fb778
+merge c4bc7948a2da1b6f99bc9df0a5df8d9dd30db7d4
