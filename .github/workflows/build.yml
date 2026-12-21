@@ -78,6 +78,35 @@ jobs:
           echo "::warning::.exe собран, но не выложен в Actions (скорее всего, кончилась квота артефактов)."
           echo "### ⚠️ .exe собран, но не выложен: выгрузка артефакта не удалась (квота?)" >> "$GITHUB_STEP_SUMMARY"
 
+      # Тестовая сборка «nightly» в Releases (разрешено владельцем 21.12): файлы релизов не тратят квоту артефактов.
+      # На каждый push в main старый релиз и тег nightly удаляются и создаются заново на текущем коммите.
+      - name: Remove previous nightly
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            try {
+              const rel = await github.rest.repos.getReleaseByTag({ owner, repo, tag: 'nightly' });
+              await github.rest.repos.deleteRelease({ owner, repo, release_id: rel.data.id });
+            } catch (e) { core.info('Релиза nightly ещё нет'); }
+            try { await github.rest.git.deleteRef({ owner, repo, ref: 'tags/nightly' }); }
+            catch (e) { core.info('Тега nightly ещё нет'); }
+
+      - name: Publish nightly
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          target_commitish: ${{ github.sha }}
+          name: "Тестовая сборка (nightly)"
+          prerelease: true
+          make_latest: false
+          body: |
+            Автоматическая тестовая сборка из основной ветки — коммит ${{ github.sha }}.
+            Скачайте ObserverGame.exe ниже и запустите. Перезаписывается при каждом изменении main.
+          files: build/windows/${{ env.EXPORT_NAME }}.exe
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
