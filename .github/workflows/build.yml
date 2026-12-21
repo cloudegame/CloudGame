@@ -58,12 +58,25 @@ jobs:
           godot --headless --export-release "Windows Desktop" build/windows/${EXPORT_NAME}.exe
           ls -la build/windows
 
+      # .exe выкладываем только для main, тегов и ручного запуска: в pull request'е экспорт лишь
+      # проверяется, а файл никому не нужен и зря тратит квоту хранилища артефактов (#82).
+      # Сбой выгрузки (например, кончилась квота) не валит сборку: тесты и экспорт — главное,
+      # а о сбое говорит предупреждение на странице запуска.
       - name: Upload build (Actions)
+        id: upload
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           retention-days: 7
           name: ${{ env.EXPORT_NAME }}-windows
           path: build/windows/
+
+      - name: Warn if upload failed
+        if: steps.upload.outcome == 'failure'
+        run: |
+          echo "::warning::.exe собран, но не выложен в Actions (скорее всего, кончилась квота артефактов)."
+          echo "### ⚠️ .exe собран, но не выложен: выгрузка артефакта не удалась (квота?)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')

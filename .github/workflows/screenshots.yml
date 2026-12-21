@@ -1,7 +1,7 @@
 # Автоматические скриншоты игры без видеокарты (программная отрисовка через Xvfb + Mesa).
 # Нужны художнику и директору, чтобы видеть результат работы.
-# Результат: артефакт «screenshots» в запуске (PNG-файлы). Скачать: вкладка Actions → запуск → Artifacts,
-# или из командной строки: gh run download <id> -n screenshots
+# Результат: PNG-файлы в ветке «screenshots» (pr-<номер>/ или main/). Если съёмка упала — ещё и артефакт
+# «screenshots» в запуске; логи игры — всегда артефакт «screenshot-logs» (gh run download <id> -n screenshot-logs).
 name: Screenshots
 
 on:
@@ -159,9 +159,13 @@ jobs:
             exit 1
           fi
 
-      # Артефакт выкладываем и при ошибке: по кадрам и логам видно, что сломалось.
+      # Главная копия кадров — ветка «screenshots» (шаг ниже). Артефакт с кадрами нужен, только когда
+      # съёмка упала и в ветку ничего не попадёт; логи игры — всегда (они маленькие).
+      # Сбой выгрузки (например, кончилась квота артефактов) не валит проверку и не мешает публикации (#82).
       - name: Upload screenshots
-        if: always()
+        id: upload_shots
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           retention-days: 3
@@ -170,13 +174,21 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload game logs
+        id: upload_logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           retention-days: 3
           name: screenshot-logs
           path: logs/
           if-no-files-found: ignore
+
+      - name: Warn if upload failed
+        if: always() && (steps.upload_shots.outcome == 'failure' || steps.upload_logs.outcome == 'failure')
+        run: |
+          echo "::warning::Кадры или логи не выложены в Actions (скорее всего, кончилась квота артефактов)."
+          echo "### ⚠️ Артефакт не выложен: выгрузка не удалась (квота?). Кадры — в ветке screenshots." >> "$GITHUB_STEP_SUMMARY"
 
       # Копия в ветку «screenshots»: pr-<номер>/ для pull request'ов, main/ для основной ветки.
       # Агенты достают картинку так: git fetch --depth 1 origin screenshots && git show FETCH_HEAD:pr-6/day.png > day.png
