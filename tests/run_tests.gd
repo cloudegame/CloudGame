@@ -29,6 +29,7 @@ const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
+const AnimalsTests = preload("res://tests/test_animals.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -102,6 +103,7 @@ func _initialize() -> void:
 		"test_worldgen_quality_5_seeds",
 		"test_world_map_view",
 		"test_terrain_chunks",
+		"test_animals",
 	]
 	for t in tests:
 		_current = t
@@ -904,6 +906,14 @@ func test_world_map_view() -> void:
 ## Детальная местность вблизи (#34): tests/test_terrain_chunks.gd.
 func test_terrain_chunks() -> void:
 	TerrainChunksTests.new(self).run_all()
+	_done()
+
+
+# ---------------------------------------------------------------- животные (этап F, #35)
+
+
+func test_animals() -> void:
+	AnimalsTests.new(self).run_all()
 	_done()
 
 

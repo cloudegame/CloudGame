@@ -1,0 +1,380 @@
+extends Node2D
+## Животные на карте мира (этап F, #35). Только отображение: численность читается из world.animals.
+##
+## Издалека — значки на карте в центре каждого участка (artist: assets/sprites/animals/map_*.svg):
+## зелёный — стадо травоядных (олени и зайцы), красный — стая хищников (волки и медведи), под значком — число.
+## Значки всегда 24 px на экране и гаснут, когда проступает местность.
+## Вблизи (на местности) — отдельные звери: их число по численности популяции участка (один спрайт
+## на ANIMALS_PER_SPRITE зверей), стада и стаи держатся группами, бродят, щиплют траву, медведь зимой спит.
+## Звери вблизи живут в слое растений местности (TerrainChunks.add_sorted), чтобы прятаться за деревьями.
+
+const Animals = preload("res://scripts/sim/animals.gd")
+
+const ANIMAL_DIR := "res://assets/sprites/animals/"
+const ICON_HERD := preload("res://assets/sprites/animals/map_herd.svg")
+const ICON_PACK := preload("res://assets/sprites/animals/map_pack.svg")
+
+const ICON_PX := 24.0  # значок на экране
+const ICON_GAP_PX := 3.0  # зазор между значками стада и стаи
+const ICON_FONT := 11  # число под значком
+const ICON_TEXT := Color("fff4d6")
+const ICON_OUTLINE := Color(0, 0, 0, 0.8)
+const ICON_OUTLINE_PX := 3
+## Значки проступают при приближении: на карте целиком их нет (сетка значков закрыла бы карту),
+## с ICONS_FROM они появляются, к ICONS_FULL видны полностью (масштаб камеры).
+const ICONS_FROM := 0.5
+const ICONS_FULL := 0.7
+
+## Звери вблизи. Спрайты — как у растений местности: SVG в 3 раза крупнее, привязка — точка под ногами.
+const SPRITE_SCALE := 1.0 / 3.0
+const ANCHORS := [Vector2(39, 72), Vector2(24, 40), Vector2(33, 50), Vector2(42, 63)]  # по номерам видов
+const IDS := ["deer", "hare", "wolf", "bear"]
+const WALK_FRAMES := [3, 2, 3, 3]  # кадров шага (walk_0…)
+const WALK_FPS := [6.0, 5.0, 7.0, 4.5]  # кадров шага в секунду
+const WALK_SPEED := [9.0, 14.0, 12.0, 6.0]  # пикселей местности в секунду
+const IDLE_FRAME := ["eat", "eat", "sleep", "stand"]  # чем зверь занят на месте (кроме «стоит»)
+const IDLE_CHANCE := [0.6, 0.6, 0.3, 0.0]  # как часто зверь на месте занят этим, а не просто стоит
+## Сколько зверей популяции показывает один спрайт и сколько спрайтов вида в участке самое большее.
+const ANIMALS_PER_SPRITE := [25.0, 150.0, 2.0, 1.0]
+const MAX_SPRITES := [10, 8, 6, 3]
+## Размер группы: олени и волки держатся стадом и стаей, зайцы — по двое-трое, медведи — поодиночке.
+const GROUP_SIZE := [5, 3, 6, 1]
+const GROUP_RADIUS := [2.0, 1.5, 1.5, 0.0]  # разброс группы вокруг её центра, клетки
+const WANDER_CELLS := 1.5  # как далеко зверь отходит от центра группы, клетки
+const IDLE_TIME := Vector2(2.0, 6.0)  # сколько секунд зверь стоит или ест
+const HABITAT_MIN := 0.3  # центр группы — в клетке с такой пригодностью биома для вида (медведь — не в степи)
+const PLACE_TRIES := 40  # попыток найти клетку для центра группы
+## Первую треть попыток центр группы ищется на опушках и полянах (лесистость ниже этой):
+## в густом лесу звери скрыты кронами, а пасутся и охотятся звери чаще на открытом месте.
+## Последнюю треть годится любая клетка, где вид вообще живёт (участок, где весь биом подходит плохо).
+const CLEARING_FOREST := 0.6
+const VIEW_MARGIN_CELLS := 8  # участки чуть за краем кадра тоже заселяются (чтобы звери не появлялись на виду)
+
+var world
+var terrain  # TerrainChunks: в его слой растений ставим зверей вблизи
+var cell_px := 8.0  # клетка мира в пикселях мира
+var lab_cell_px := 32.0  # клетка мира в пикселях местности
+var animate := true  # в кадре скриншота звери не двигаются (кадр не зависит от времени)
+var icon_alpha := 1.0  # прозрачность значков (гаснут вблизи)
+var sprite_count := 0  # зверей вблизи сейчас
+
+var _view := Rect2()
+var _zoom := 1.0
+var _close: Node2D  # звери вблизи (в координатах местности, сортировка по y вместе с растениями)
+var _groups := {}  # участок Vector2i → {node, counts, animals: [{sprite, s, home, target, state, timer, frame}]}
+var _textures := {}
+
+
+func setup(w, terrain_chunks, world_cell_px: float, terrain_cell_px: float) -> void:
+	world = w
+	terrain = terrain_chunks
+	cell_px = world_cell_px
+	lab_cell_px = terrain_cell_px
+	_close = Node2D.new()
+	_close.y_sort_enabled = true
+	terrain.add_sorted(_close)
+
+
+## Камера сдвинулась или месяц сменился: какие значки рисовать и каких зверей держать вблизи.
+## blend — сколько видно местности (0 — только карта, 1 — только местность).
+func update_view(view: Rect2, z: float, blend: float) -> void:
+	_view = view
+	_zoom = z
+	icon_alpha = icons_alpha(z, blend)
+	visible = icon_alpha > 0.0
+	queue_redraw()
+	if blend <= 0.0:
+		_clear_close()
+		return
+	var m = world.map
+	var margin := VIEW_MARGIN_CELLS * cell_px
+	var r := view.grow(margin)
+	var step: float = m.chunk_size * cell_px
+	var x0 := maxi(0, int(floor(r.position.x / step)))
+	var y0 := maxi(0, int(floor(r.position.y / step)))
+	var x1 := mini(m.chunks_x - 1, int(floor(r.end.x / step)))
+	var y1 := mini(m.chunks_y - 1, int(floor(r.end.y / step)))
+	var keep := {}
+	for cy in range(y0, y1 + 1):
+		for cx in range(x0, x1 + 1):
+			var key := Vector2i(cx, cy)
+			keep[key] = true
+			_sync_group(key)
+	for key in _groups.keys():
+		if not keep.has(key):
+			_drop_group(key)
+
+
+func _process(delta: float) -> void:
+	if not animate or _groups.is_empty():
+		return
+	var sleeping_bears := Animals.is_sleeping(Animals.BEAR, world.animals.month)
+	for g in _groups.values():
+		for a in g["animals"]:
+			_step_animal(a, delta, sleeping_bears)
+
+
+## --------------------------------------------------------------- значки карты
+
+
+func _draw() -> void:
+	if icon_alpha <= 0.0:
+		return
+	var a = world.animals
+	var m = world.map
+	var step: float = m.chunk_size * cell_px
+	var k := 1.0 / maxf(_zoom, 0.001)  # пиксель экрана в пикселях мира
+	var font := ThemeDB.fallback_font
+	var tint := Color(1, 1, 1, icon_alpha)
+	var text_color := Color(ICON_TEXT, icon_alpha)
+	var outline := Color(ICON_OUTLINE, ICON_OUTLINE.a * icon_alpha)
+	for cy in m.chunks_y:
+		for cx in m.chunks_x:
+			var center := Vector2((cx + 0.5) * step, (cy + 0.5) * step)
+			if not _view.grow(ICON_PX * k * 2.0).has_point(center):
+				continue
+			var herd: int = a.count(Animals.DEER, cx, cy) + a.count(Animals.HARE, cx, cy)
+			var pack: int = a.count(Animals.WOLF, cx, cy) + a.count(Animals.BEAR, cx, cy)
+			var icons := []
+			if herd > 0:
+				icons.append([ICON_HERD, herd])
+			if pack > 0:
+				icons.append([ICON_PACK, pack])
+			# Место под значок — по ширине значка или числа под ним (большие числа шире значка).
+			var texts: PackedStringArray = []
+			var slots := PackedFloat32Array()
+			var w := -ICON_GAP_PX
+			for icon in icons:
+				var text := short_number(icon[1])
+				texts.append(text)
+				slots.append(maxf(ICON_PX, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x))
+				w += slots[slots.size() - 1] + ICON_GAP_PX
+			draw_set_transform(center, 0.0, Vector2(k, k))
+			var x := -w * 0.5
+			for j in icons.size():
+				var slot: float = slots[j]
+				draw_texture_rect(
+					icons[j][0], Rect2(x + (slot - ICON_PX) * 0.5, -ICON_PX * 0.5, ICON_PX, ICON_PX), false, tint
+				)
+				var size := font.get_string_size(texts[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
+				var base := Vector2(x + (slot - size.x) * 0.5, ICON_PX * 0.5 + font.get_ascent(ICON_FONT))
+				draw_string_outline(
+					font, base, texts[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline
+				)
+				draw_string(font, base, texts[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, text_color)
+				x += slot + ICON_GAP_PX
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Прозрачность значков на масштабе z: проступают при приближении, гаснут, когда видна местность (blend).
+static func icons_alpha(z: float, blend: float) -> float:
+	return smoothstep(ICONS_FROM, ICONS_FULL, z) * (1.0 - blend)
+
+
+## Число под значком: 950, 1,2 тыс., 12 тыс.
+static func short_number(n: int) -> String:
+	if n < 1000:
+		return str(n)
+	if n < 10000:
+		return ("%.1f" % (n / 1000.0)).replace(".", ",") + " тыс."
+	return "%d тыс." % (n / 1000)
+
+
+## --------------------------------------------------------------- звери вблизи
+
+
+## Сколько спрайтов вида s показать при численности n.
+static func sprites_for(s: int, n: float) -> int:
+	if n < 0.5:
+		return 0
+	return clampi(int(ceil(n / ANIMALS_PER_SPRITE[s])), 1, MAX_SPRITES[s])
+
+
+## Участок держит столько зверей, сколько сейчас по численности; если число сменилось — расставляем заново
+## (тем же генератором: группы встают на те же места).
+func _sync_group(key: Vector2i) -> void:
+	var a = world.animals
+	var counts := PackedInt32Array()
+	for s in a.species_count():
+		counts.append(sprites_for(s, a.population(s, a.chunk_index(key.x, key.y))))
+	if _groups.has(key) and _groups[key]["counts"] == counts:
+		return
+	_drop_group(key)
+	var node := Node2D.new()
+	node.y_sort_enabled = true
+	_close.add_child(node)
+	var animals: Array = []
+	for s in counts.size():
+		_place_species(key, s, counts[s], node, animals)
+	_groups[key] = {"node": node, "counts": counts, "animals": animals}
+	sprite_count += animals.size()
+
+
+func _drop_group(key: Vector2i) -> void:
+	if not _groups.has(key):
+		return
+	var g: Dictionary = _groups[key]
+	sprite_count -= g["animals"].size()
+	var node: Node2D = g["node"]
+	node.get_parent().remove_child(node)
+	node.free()  # участок ушёл из кадра: освобождаем сразу (как участки местности)
+	_groups.erase(key)
+
+
+func _clear_close() -> void:
+	for key in _groups.keys():
+		_drop_group(key)
+
+
+## Расставить n зверей вида s в участке: группами вокруг подходящих клеток.
+func _place_species(key: Vector2i, s: int, n: int, node: Node2D, out: Array) -> void:
+	if n <= 0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([world.params.seed_value, key.x, key.y, s])  # как в first_group_cell
+	var left := n
+	while left > 0:
+		var center := _find_cell(key, s, rng)
+		if center.x < 0:
+			return  # подходящих клеток нет
+		var size := mini(left, GROUP_SIZE[s])
+		left -= size
+		for i in size:
+			var off: Vector2 = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * GROUP_RADIUS[s]
+			var home: Vector2 = (center + off) * lab_cell_px
+			if not _walkable(home):
+				home = center * lab_cell_px
+			out.append(_make_animal(s, home, rng, node))
+
+
+## Клетка участка, подходящая виду (суша без воды, биом с пригодностью не ниже HABITAT_MIN): середина клетки.
+## Если такой нет — (-1, -1).
+func _find_cell(key: Vector2i, s: int, rng: RandomNumberGenerator) -> Vector2:
+	var m = world.map
+	var r: Rect2i = m.chunk_rect(key.x, key.y)
+	for t in PLACE_TRIES:
+		var x := r.position.x + rng.randi_range(0, r.size.x - 1)
+		var y := r.position.y + rng.randi_range(0, r.size.y - 1)
+		var i: int = m.index(x, y)
+		if m.water[i] != m.WATER_NONE:
+			continue
+		var phase := t * 3 / PLACE_TRIES  # 0 — поляны, 1 — подходящий биом, 2 — любой, где вид живёт
+		if phase == 0 and m.forest[i] >= CLEARING_FOREST:
+			continue
+		var hab: float = Animals.SPECIES[s]["habitat"][m.biome[i]]
+		if hab >= HABITAT_MIN or (phase == 2 and hab > 0.0):
+			return Vector2(x + 0.5, y + 0.5)
+	return Vector2(-1, -1)
+
+
+## Клетка, где встаёт первая группа вида s в участке key (там же, где её поставит _place_species):
+## для кадра --focus=animals. (-1, -1), если вида там нет или места ему нет.
+func first_group_cell(key: Vector2i, s: int) -> Vector2i:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([world.params.seed_value, key.x, key.y, s])
+	var c := _find_cell(key, s, rng)
+	return Vector2i(c) if c.x >= 0 else Vector2i(-1, -1)
+
+
+## Можно ли стоять в точке p (пиксели местности): суша без рек и озёр.
+func _walkable(p: Vector2) -> bool:
+	var m = world.map
+	var x := floori(p.x / lab_cell_px)
+	var y := floori(p.y / lab_cell_px)
+	return m.in_bounds(x, y) and m.water[m.index(x, y)] == m.WATER_NONE
+
+
+func _make_animal(s: int, home: Vector2, rng: RandomNumberGenerator, node: Node2D) -> Dictionary:
+	var sp := Sprite2D.new()
+	sp.centered = false
+	sp.offset = -ANCHORS[s]
+	sp.position = home
+	var flip := -1.0 if rng.randf() < 0.5 else 1.0
+	sp.scale = Vector2(SPRITE_SCALE * flip, SPRITE_SCALE)
+	var a := {
+		"sprite": sp,
+		"s": s,
+		"home": home,
+		"target": home,
+		"state": "idle",
+		"pose": IDLE_FRAME[s] if rng.randf() < IDLE_CHANCE[s] else "stand",
+		"timer": rng.randf_range(0.0, IDLE_TIME.y),
+		"frame": 0,
+		"frame_t": 0.0,
+		"rng": rng.randi(),
+	}
+	sp.texture = _tex(s, _pose(a, Animals.is_sleeping(s, world.animals.month)))
+	node.add_child(sp)
+	return a
+
+
+## Кадр зверя на месте: спящий медведь зимой, иначе его поза.
+func _pose(a: Dictionary, sleeping: bool) -> String:
+	if sleeping:
+		return "sleep"
+	return a["pose"]
+
+
+## Один шаг жизни зверя вблизи: стоит или ест, потом идёт к новой точке около центра группы.
+func _step_animal(a: Dictionary, delta: float, sleeping_bears: bool) -> void:
+	var s: int = a["s"]
+	var sp: Sprite2D = a["sprite"]
+	if s == Animals.BEAR and sleeping_bears:
+		if a["state"] != "sleep":
+			a["state"] = "sleep"
+			sp.texture = _tex(s, "sleep")
+		return
+	if a["state"] == "sleep":
+		a["state"] = "idle"
+		a["timer"] = 0.0
+	if a["state"] == "idle":
+		a["timer"] -= delta
+		if a["timer"] <= 0.0:
+			_pick_target(a)
+		return
+	# Идёт к цели, перебирая кадры шага.
+	var to: Vector2 = a["target"] - sp.position
+	var dist: float = WALK_SPEED[s] * delta
+	if to.length() <= dist:
+		sp.position = a["target"]
+		a["state"] = "idle"
+		var r := _rng_of(a)
+		a["pose"] = IDLE_FRAME[s] if r.randf() < IDLE_CHANCE[s] else "stand"
+		a["timer"] = r.randf_range(IDLE_TIME.x, IDLE_TIME.y)
+		sp.texture = _tex(s, a["pose"])
+		return
+	sp.position += to.normalized() * dist
+	a["frame_t"] += delta
+	var period: float = 1.0 / WALK_FPS[s]
+	if a["frame_t"] >= period:
+		a["frame_t"] = fmod(a["frame_t"], period)
+		a["frame"] = (a["frame"] + 1) % WALK_FRAMES[s]
+		sp.texture = _tex(s, "walk_%d" % a["frame"])
+
+
+func _pick_target(a: Dictionary) -> void:
+	var r := _rng_of(a)
+	var sp: Sprite2D = a["sprite"]
+	var t: Vector2 = a["home"] + Vector2(r.randf_range(-1, 1), r.randf_range(-1, 1)) * WANDER_CELLS * lab_cell_px
+	if not _walkable(t):
+		t = a["home"]
+	a["target"] = t
+	a["state"] = "walk"
+	var dir := signf(t.x - sp.position.x)
+	if dir != 0.0:
+		sp.scale.x = absf(sp.scale.x) * dir
+
+
+## Генератор зверя: своё зерно, сдвигается при каждом вызове (поведение не зависит от других зверей).
+func _rng_of(a: Dictionary) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = a["rng"]
+	a["rng"] = r.randi()
+	return r
+
+
+func _tex(s: int, frame: String) -> Texture2D:
+	var key: String = IDS[s] + "_" + frame
+	if not _textures.has(key):
+		_textures[key] = load(ANIMAL_DIR + key + ".svg")
+	return _textures[key]

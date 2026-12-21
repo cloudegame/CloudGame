@@ -1,0 +1,247 @@
+extends RefCounted
+## Тесты животных (этап F, #35): scripts/sim/animals.gd.
+## Детерминированность, устойчивость популяций за 100 лет на 5 seed, хищники только там, где есть добыча,
+## сезонная миграция, спячка медведя. Подключены в run_tests.gd (test_animals). Без окна.
+
+const GameWorld = preload("res://scripts/sim/game_world.gd")
+const Animals = preload("res://scripts/sim/animals.gd")
+const Calendar = preload("res://scripts/sim/calendar.gd")
+const MapData = preload("res://scripts/view/map_data.gd")
+const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
+const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
+
+const CELL_PX := 8.0  # клетка мира в пикселях мира, как в world_view.gd
+
+const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
+const MEDIUM := {"width": 256, "height": 128}  # 8 × 4 участков по 32 клетки
+const SEEDS := [1, 2, 3, 4, 5]
+const YEARS := 100
+## Вид не вымер и не обеднел: в конце не меньше этой доли начальной численности.
+const MIN_KEEP := 0.1
+## Вид не разросся: не больше ёмкости всех участков × это.
+const MAX_OVER := 1.3
+
+var runner
+
+
+func _init(p_runner) -> void:
+	runner = p_runner
+
+
+func run_all() -> void:
+	test_species_and_start()
+	test_deterministic()
+	test_monthly_step_by_scheduler()
+	test_long_run_stable()
+	test_no_prey_no_predators()
+	test_seasonal_migration()
+	test_bear_sleeps_in_winter()
+	test_view_helpers()
+	test_view_close_animals()
+
+
+func _world(seed_value: int, size: Dictionary = MEDIUM):
+	var d := {"seed": seed_value}
+	d.merge(size)
+	return GameWorld.new(d)
+
+
+## Четыре вида: два травоядных и два хищника; в начале все живут в мире; в море зверей нет.
+func test_species_and_start() -> void:
+	var w = _world(1)
+	var a = w.animals
+	runner._check(a.species_count() == 4, "видов 4, а не %d" % a.species_count())
+	var predators := 0
+	for s in a.species_count():
+		if a.is_predator(s):
+			predators += 1
+		runner._check(a.total(s) > 0.0, "%s есть в начале" % a.species_name(s))
+	runner._check(predators == 2, "хищников 2, а не %d" % predators)
+	for c in a.chunk_count:
+		if a.land_cells(c) == 0:
+			for s in a.species_count():
+				runner._check(a.population(s, c) == 0.0, "в участке без суши %d нет зверей (%s)" % [c, a.species_id(s)])
+
+
+## Один seed — одни и те же популяции после 5 лет; другой seed — другие.
+func test_deterministic() -> void:
+	var a = _world(7, SMALL)
+	var b = _world(7, SMALL)
+	var c = _world(8, SMALL)
+	for w in [a, b, c]:
+		w.step_days(Calendar.DAYS_PER_YEAR * 5)
+	runner._check(a.animals.pop == b.animals.pop, "одинаковый seed — одинаковые популяции")
+	runner._check(a.animals.pop != c.animals.pop, "другой seed — другие популяции")
+
+
+## Звери живут по месяцам: шаг идёт от планировщика мира, месяц в модели совпадает с календарём.
+func test_monthly_step_by_scheduler() -> void:
+	var w = _world(3, SMALL)
+	var before: PackedFloat32Array = w.animals.pop.duplicate()
+	w.step_days(Calendar.DAYS_PER_MONTH - 1)
+	runner._check(w.animals.pop == before, "до начала месяца популяции не меняются")
+	w.step_days(1)
+	runner._check(w.animals.pop != before, "с началом месяца популяции меняются")
+	runner._check(w.animals.month == w.calendar.month(), "месяц модели = месяц календаря")
+
+
+## За 100 лет на 5 seed ни один вид не вымирает и не разрастается сверх ёмкости;
+## хищники не живут там, где нет добычи (проверка — в конце каждого года).
+func test_long_run_stable() -> void:
+	for seed_value in SEEDS:
+		var w = _world(seed_value)
+		var a = w.animals
+		var start := []
+		for s in a.species_count():
+			start.append(a.total(s))
+		var orphan_years := 0
+		for y in YEARS:
+			w.step_days(Calendar.DAYS_PER_YEAR)
+			for c in a.chunk_count:
+				for p in [Animals.WOLF, Animals.BEAR]:
+					if a.population(p, c) > 0.0 and a.prey_food(p, c) <= 0.0:
+						orphan_years += 1
+		runner._check(orphan_years == 0, "seed %d: хищники без добычи %d раз" % [seed_value, orphan_years])
+		for s in a.species_count():
+			var t: float = a.total(s)
+			var cap := 0.0
+			for c in a.chunk_count:
+				cap += a.summer_capacity(s, c) if not a.is_predator(s) else a.capacity(s, c)
+			runner._check(
+				t >= start[s] * MIN_KEEP,
+				"seed %d: %s не вымерли (%d из %d)" % [seed_value, a.species_name(s), int(t), int(start[s])]
+			)
+			runner._check(
+				t <= cap * MAX_OVER + 1.0,
+				"seed %d: %s не больше ёмкости (%d при ёмкости %d)" % [seed_value, a.species_name(s), int(t), int(cap)]
+			)
+
+
+## Без добычи хищники вымирают: убрали всех травоядных — через 3 года нет ни волков, ни медведей.
+func test_no_prey_no_predators() -> void:
+	var w = _world(2, SMALL)
+	var a = w.animals
+	for s in [Animals.DEER, Animals.HARE]:
+		for c in a.chunk_count:
+			a.pop[s * a.chunk_count + c] = 0.0
+	w.step_days(Calendar.DAYS_PER_YEAR * 3)
+	runner._check(a.total(Animals.WOLF) == 0.0, "волков без добычи нет (%.1f)" % a.total(Animals.WOLF))
+	runner._check(a.total(Animals.BEAR) == 0.0, "медведей без добычи нет (%.1f)" % a.total(Animals.BEAR))
+
+
+## Сезонная миграция: зимой олени уходят из участков, где зимой мало корма (тундра, горы),
+## весной возвращаются. Доля оленей в таких участках в феврале меньше, чем в августе.
+func test_seasonal_migration() -> void:
+	var w = _world(1)
+	var a = w.animals
+	var harsh := []  # участки, где зимой корма вдвое меньше
+	for c in a.chunk_count:
+		var ks: float = a.summer_capacity(Animals.DEER, c)
+		if ks > 0.0 and a.winter_capacity(Animals.DEER, c) < ks * 0.5:
+			harsh.append(c)
+	runner._check(harsh.size() > 0, "есть участки с суровой зимой")
+	w.step_days(Calendar.DAYS_PER_YEAR * 3)  # устоялось
+	w.step_days(Calendar.DAYS_PER_MONTH * 1)  # 1 февраля 4-го года
+	var feb := _share(a, Animals.DEER, harsh)
+	w.step_days(Calendar.DAYS_PER_MONTH * 6)  # 1 августа
+	var aug := _share(a, Animals.DEER, harsh)
+	runner._check(a.month == 8, "август (месяц %d)" % a.month)
+	runner._check(feb < aug * 0.8, "зимой оленей в суровых участках меньше: %.3f против %.3f летом" % [feb, aug])
+
+
+func _share(a, s: int, chunks: Array) -> float:
+	var part := 0.0
+	for c in chunks:
+		part += a.population(s, c)
+	return part / maxf(a.total(s), 1.0)
+
+
+## Медведь зимой спит: с декабря по март не уходит из своих участков и не охотится
+## (численность только немного падает), весной снова живёт.
+func test_bear_sleeps_in_winter() -> void:
+	var w = _world(4, SMALL)
+	var a = w.animals
+	runner._check(Animals.is_sleeping(Animals.BEAR, 1), "в январе медведь спит")
+	runner._check(not Animals.is_sleeping(Animals.BEAR, 6), "в июне не спит")
+	runner._check(not Animals.is_sleeping(Animals.WOLF, 1), "волк не спит")
+	w.step_days(Calendar.DAYS_PER_MONTH * 11)  # 1 декабря 1-го года (медведи уже спят с ноября)
+	runner._check(a.month == 12, "декабрь (месяц %d)" % a.month)
+	var before := []
+	for c in a.chunk_count:
+		before.append(a.population(Animals.BEAR, c))
+	w.step_days(Calendar.DAYS_PER_MONTH * 3)  # 1 марта
+	var moved := 0
+	for c in a.chunk_count:
+		var now: float = a.population(Animals.BEAR, c)
+		if now > before[c]:
+			moved += 1
+	runner._check(moved == 0, "спящие медведи не уходят и не плодятся (изменились %d участков)" % moved)
+	runner._check(a.total(Animals.BEAR) > 0.0, "медведи пережили зиму")
+
+
+## Отображение: сколько спрайтов на численность, числа под значками, значки гаснут вблизи и на карте целиком.
+func test_view_helpers() -> void:
+	runner._check(AnimalLayer.sprites_for(Animals.DEER, 0.0) == 0, "нет оленей — нет спрайтов")
+	runner._check(AnimalLayer.sprites_for(Animals.DEER, 1.0) == 1, "один олень — один спрайт")
+	runner._check(
+		AnimalLayer.sprites_for(Animals.DEER, 1e6) == AnimalLayer.MAX_SPRITES[Animals.DEER],
+		"спрайтов не больше предела"
+	)
+	runner._check(AnimalLayer.short_number(950) == "950", "950")
+	runner._check(AnimalLayer.short_number(1234) == "1,2 тыс.", "1,2 тыс. (а не %s)" % AnimalLayer.short_number(1234))
+	runner._check(AnimalLayer.short_number(25600) == "25 тыс.", "25 тыс.")
+	runner._check(AnimalLayer.icons_alpha(0.3, 0.0) == 0.0, "на карте целиком значков нет")
+	runner._check(AnimalLayer.icons_alpha(1.0, 0.0) == 1.0, "на среднем масштабе значки видны")
+	runner._check(AnimalLayer.icons_alpha(4.0, 1.0) == 0.0, "на местности значков нет")
+
+
+## Звери вблизи: появляются на местности в участках с численностью, стоят на суше,
+## их число по численности участка; при отдалении убираются.
+func test_view_close_animals() -> void:
+	var w = _world(1, SMALL)
+	var data := MapData.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	data.build(w, rng)
+	var terrain := TerrainChunks.new()
+	terrain.setup(w, data, CELL_PX)
+	runner.root.add_child(terrain)
+	var layer := AnimalLayer.new()
+	layer.setup(w, terrain, CELL_PX, TerrainChunks.LAB_CELL_PX)
+	layer.animate = false
+	runner.root.add_child(layer)
+	var a = w.animals
+	var m = w.map
+	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
+	layer.update_view(whole, 4.0, 1.0)
+	var expected := 0
+	for cy in m.chunks_y:
+		for cx in m.chunks_x:
+			for s in a.species_count():
+				var n := AnimalLayer.sprites_for(s, a.population(s, a.chunk_index(cx, cy)))
+				var key := Vector2i(cx, cy)
+				if n > 0 and layer.first_group_cell(key, s).x >= 0:
+					expected += n
+	runner._check(layer.sprite_count > 0, "вблизи видны звери")
+	runner._check(
+		layer.sprite_count <= expected,
+		"зверей не больше, чем по численности (%d из %d)" % [layer.sprite_count, expected]
+	)
+	runner._check(
+		layer.sprite_count >= expected * 0.8, "почти все звери нашли место (%d из %d)" % [layer.sprite_count, expected]
+	)
+	var wet := 0
+	for g in layer._groups.values():
+		for an in g["animals"]:
+			var p: Vector2 = an["sprite"].position / TerrainChunks.LAB_CELL_PX
+			if m.water[m.index(int(p.x), int(p.y))] != m.WATER_NONE:
+				wet += 1
+	runner._check(wet == 0, "звери не стоят в воде (%d)" % wet)
+	runner._check(layer.icons_alpha(4.0, 1.0) == 0.0 and not layer.visible, "значков на местности нет")
+	layer.update_view(whole, 1.0, 0.0)
+	runner._check(layer.sprite_count == 0, "на карте зверей вблизи нет")
+	runner._check(layer.visible, "на карте видны значки")
+	runner.root.remove_child(layer)
+	layer.free()
+	runner.root.remove_child(terrain)
+	terrain.free()
