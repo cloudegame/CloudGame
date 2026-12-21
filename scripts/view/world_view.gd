@@ -10,6 +10,7 @@ const TimeControl = preload("res://scripts/sim/time_control.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const LabelLayout = preload("res://scripts/view/label_layout.gd")
+const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
@@ -27,8 +28,6 @@ const MEASURE_FRAMES := 30  # кадров для замера скорости 
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
-const COLOR_HUD_BACK := Color(0.05, 0.06, 0.08, 0.6)  # полупрозрачная подложка под подсказкой (#26)
-const HUD_PADDING := Vector2(8, 4)  # отступ текста подсказки от края подложки
 const RIVER_SEED_SALT := 7919  # генератор сдвига точек рек: seed мира × это (рисунок рек не меняется)
 
 # Подписи географических объектов: размер шрифта на экране и цвет.
@@ -61,13 +60,13 @@ var terrain: TerrainChunks  # детальная местность вблизи
 var animal_layer: AnimalLayer  # животные: значки на карте, звери вблизи
 var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
-var hud: Label
+var hud: WorldHud  # панель времени, режим карты, сведения о клетке (стиль наблюдателя, #62)
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
-var _label_hud := Rect2()  # место строки подсказки, для которого посчитаны _shown (число строк меняется)
+var _label_hud: Array = []  # места панелей интерфейса, для которых посчитаны _shown (размер меняется)
 var _shot_mode := false  # снимаем кадр: подсказка не зависит от мыши, местность строится целиком без бюджета кадра
 
 
@@ -135,20 +134,7 @@ func _ready() -> void:
 
 	var hud_layer := CanvasLayer.new()
 	add_child(hud_layer)
-	hud = Label.new()
-	hud.position = Vector2(4, 4)
-	# Подложка под подсказкой: текст поверх карты не сливается с берегом и морем (#26).
-	var hud_style := StyleBoxFlat.new()
-	hud_style.bg_color = COLOR_HUD_BACK
-	hud_style.set_corner_radius_all(4)
-	hud_style.content_margin_left = HUD_PADDING.x
-	hud_style.content_margin_right = HUD_PADDING.x
-	hud_style.content_margin_top = HUD_PADDING.y
-	hud_style.content_margin_bottom = HUD_PADDING.y
-	hud.add_theme_stylebox_override("normal", hud_style)
-	hud.add_theme_color_override("font_color", Color.WHITE)
-	hud.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud.add_theme_constant_override("outline_size", 4)
+	hud = WorldHud.new(time)
 	hud_layer.add_child(hud)
 
 	if shot_path != "":
@@ -270,10 +256,9 @@ func _cell_at(world_pos: Vector2) -> Vector2i:
 
 
 func _update_hud(cell: Vector2i) -> void:
+	hud.set_date(world.calendar.date_string())
+	hud.refresh_time()
 	var lines: PackedStringArray = []
-	lines.append(
-		"%s   Скорость x%d%s" % [world.calendar.date_string(), time.speed(), "   [ПАУЗА]" if time.paused else ""]
-	)
 	var m = world.map
 	lines.append(
 		(
@@ -309,8 +294,8 @@ func _update_hud(cell: Vector2i) -> void:
 				% [terrain.loaded.size(), terrain.sprite_count, terrain.build_ms_total]
 			)
 		)
-	lines.append("1/2/3 — скорость, Пробел — пауза.  Колесо — масштаб, правая кнопка или стрелки — двигать")
-	hud.text = "\n".join(lines)
+	hud.set_info(lines)
+	hud.layout()
 
 
 ## «олени 120, зайцы 900, волки 6, медведи 2»: число каждого вида от функции count_of(вид).
@@ -373,7 +358,7 @@ func _draw_labels() -> void:
 	var font := ThemeDB.fallback_font
 	var view := get_viewport().get_canvas_transform()
 	var screen := get_viewport_rect().size
-	var hud_rect := Rect2(hud.position, hud.get_minimum_size()) if hud != null else Rect2()
+	var hud_rect: Array = hud.reserved_rects() if hud != null else []
 	if view != _label_view or screen != _label_screen or hud_rect != _label_hud:
 		_label_view = view
 		_label_screen = screen
@@ -416,9 +401,7 @@ func _layout_labels(view: Transform2D, screen: Vector2) -> Array:
 		cand.append(
 			{"center": _label_center(l, p), "angle": l["angle"], "size": size, "kind": l["kind"], "weight": l["extent"]}
 		)
-	var reserved: Array = []
-	if _label_hud.has_area():
-		reserved.append(_label_hud)
+	var reserved: Array = _label_hud.duplicate()
 	var out: Array = []
 	for i in LabelLayout.place(cand, screen_rect, reserved, LABEL_GAP_PX):
 		out.append([index[i], cand[i]["placed"]])
