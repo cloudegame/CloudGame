@@ -36,6 +36,7 @@ const HistoryRun = preload("res://tests/history_run.gd")
 const PeopleTests = preload("res://tests/test_people.gd")
 const LakesTests = preload("res://tests/test_lakes.gd")
 const FoodTests = preload("res://tests/test_food.gd")
+const TechTests = preload("res://tests/test_tech.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -124,6 +125,7 @@ func _initialize() -> void:
 		"test_early",
 		"test_lakes",
 		"test_food",
+		"test_tech",
 	]
 	for t in tests:
 		_current = t
@@ -1031,6 +1033,12 @@ func test_lakes() -> void:
 
 func test_food() -> void:
 	FoodTests.new(self).run_all()
+	_done()
+
+
+## Технологии, эпохи и оседание (этап G3, #102): tests/test_tech.gd.
+func test_tech() -> void:
+	TechTests.new(self).run_all()
 	_done()
 
 

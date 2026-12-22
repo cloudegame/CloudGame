@@ -1,0 +1,77 @@
+{
+	"_about": "Технологии первых эпох (этап G3, #102). Читает scripts/sim/people/tech.gd. Порядок важен: технологии проверяются по списку. Поля: id; title — название по-русски; start — есть у всех общин с начала; requires — нужные технологии; near — что должно быть рядом со стоянкой (water, fresh_water, sea, clay, ore, grassland, forest); min_fertility — среднее плодородие вокруг не ниже; need — потребности, любая подталкивает (none, hunger, crowding, cold, surplus); chance — шанс открыть за год при полной потребности; effects — что даёт (gather, hunt, need — множители; store — доля урожая на зиму; farm, herd, settle — земледелие, скот, оседание; field_wear — множитель истощения полей; farm_yield — множитель урожая).",
+	"techs": [
+		{"id": "fire", "title": "огонь", "start": true},
+		{"id": "gathering", "title": "собирательство", "start": true},
+		{"id": "hunting", "title": "охота", "start": true},
+		{
+			"id": "fishing",
+			"title": "рыболовство",
+			"requires": ["gathering"],
+			"near": ["water"],
+			"need": ["none"],
+			"chance": 0.06,
+			"effects": {"gather": 1.1}
+		},
+		{
+			"id": "shelters",
+			"title": "шалаши",
+			"requires": ["fire"],
+			"need": ["cold", "hunger"],
+			"chance": 0.08,
+			"effects": {"need": 0.96}
+		},
+		{
+			"id": "hides",
+			"title": "обработка шкур",
+			"requires": ["hunting"],
+			"near": ["forest"],
+			"need": ["cold"],
+			"chance": 0.06,
+			"effects": {"need": 0.95, "hunt": 1.1}
+		},
+		{
+			"id": "pottery",
+			"title": "гончарство",
+			"requires": ["fire", "gathering"],
+			"near": ["clay"],
+			"need": ["surplus", "hunger"],
+			"chance": 0.04,
+			"effects": {"store": 0.5}
+		},
+		{
+			"id": "farming",
+			"title": "земледелие",
+			"requires": ["gathering"],
+			"near": ["fresh_water"],
+			"min_fertility": 0.45,
+			"need": ["hunger", "crowding"],
+			"chance": 0.05,
+			"effects": {"farm": true, "settle": true}
+		},
+		{
+			"id": "herding",
+			"title": "скотоводство",
+			"requires": ["hunting"],
+			"near": ["grassland"],
+			"need": ["hunger", "crowding"],
+			"chance": 0.04,
+			"effects": {"herd": true}
+		},
+		{
+			"id": "copper",
+			"title": "обработка меди",
+			"requires": ["pottery", "farming"],
+			"near": ["ore"],
+			"need": ["none"],
+			"chance": 0.03,
+			"effects": {"farm_yield": 1.15, "hunt": 1.1}
+		}
+	],
+	"eras": [
+		{"id": "clan", "title": "родовая община"},
+		{"id": "tribe", "title": "племя", "min_techs": 6},
+		{"id": "farmers", "title": "первые земледельцы", "requires": ["farming"]},
+		{"id": "copper", "title": "медный век", "requires": ["copper"]}
+	]
+}

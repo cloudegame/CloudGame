@@ -202,19 +202,22 @@ func regrow() -> void:
 		_worn.erase(b)
 
 
-## Еда общины c за месяц m: собрать, поохотиться, истощить угодья.
+## Еда общины c за месяц m: собрать, поохотиться, истощить угодья. produced — еда с полей и от скота
+## (этап G3): её едят первой, собирать и охотиться приходится только на остаток нужды.
+## Технологии общины (G3): нужда × need_mult, запас угодий × gather_mult, добыча охотника × hunt_mult.
 ## Возвращает {need, gathered, hunted} (человеко-месяцы).
-func feed(c, m: int) -> Dictionary:
+func feed(c, m: int, produced: float = 0.0) -> Dictionary:
 	var chunk := chunk_of(c.cell)
-	var need := need_of(c)
+	var need: float = need_of(c) * c.need_mult
 	if disasters != null:
 		need *= disasters.need_factor(chunk, m)
-	var full := range_food(c.cell, m, true)
-	var cap := gather_cap(range_food(c.cell, m), workers_of(c))
+	var rest := maxf(need - produced, 0.0)
+	var full: float = range_food(c.cell, m, true) * c.gather_mult
+	var cap := gather_cap(range_food(c.cell, m) * c.gather_mult, workers_of(c))
 	# Сначала растения и рыба (без доли мяса), потом охота на недостающее, потом добор растений.
-	var gathered := minf(cap, need * (1.0 - MEAT_SHARE))
-	var hunted := _hunt(c, chunk, need - gathered)
-	gathered += clampf(need - gathered - hunted, 0.0, cap - gathered)
+	var gathered := minf(cap, rest * (1.0 - MEAT_SHARE))
+	var hunted := _hunt(c, chunk, rest - gathered)
+	gathered += clampf(rest - gathered - hunted, 0.0, cap - gathered)
 	if full > 0.0 and gathered > 0.0:
 		var wear := WEAR * gathered / full
 		for b in range_blocks(c.cell):
@@ -226,7 +229,7 @@ func feed(c, m: int) -> Dictionary:
 ## Сколько еды община могла бы добыть в угодьях клетки cell в месяц m (оценка места для кочевья):
 ## собирательство при нынешнем истощении + охота на доступных зверей.
 func food_estimate(c, cell: Vector2i, m: int) -> float:
-	var food := gather_cap(range_food(cell, m), workers_of(c))
+	var food := gather_cap(range_food(cell, m) * c.gather_mult, workers_of(c))
 	if animals != null:
 		var chunk := chunk_of(cell)
 		var land: int = animals.land_cells(chunk)
@@ -234,7 +237,7 @@ func food_estimate(c, cell: Vector2i, m: int) -> float:
 			var acc := minf(1.0, float(range_land(cell)) / land)
 			for s in KILLS_PER_HUNTER:
 				var avail: float = maxf(animals.population(s, chunk) - Animals.HUNT_KEEP, 0.0) * acc
-				var kills := minf(avail * KILL_SHARE, c.adults * HUNTER_SHARE * KILLS_PER_HUNTER[s])
+				var kills := minf(avail * KILL_SHARE, c.adults * HUNTER_SHARE * KILLS_PER_HUNTER[s] * c.hunt_mult)
 				food += kills * Animals.SPECIES[s]["food"] * MEAT_PER_FOOD
 	return food
 
@@ -250,7 +253,7 @@ func _hunt(c, chunk: int, want: float) -> float:
 	if land <= 0:
 		return 0.0
 	var acc := minf(1.0, float(range_land(c.cell)) / land)
-	var hunters: float = c.adults * HUNTER_SHARE
+	var hunters: float = c.adults * HUNTER_SHARE * c.hunt_mult
 	var got := 0.0
 	for s in [Animals.DEER, Animals.HARE]:
 		var meat: float = Animals.SPECIES[s]["food"] * MEAT_PER_FOOD

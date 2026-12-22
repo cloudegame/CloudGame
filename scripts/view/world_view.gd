@@ -148,7 +148,7 @@ func _ready() -> void:
 	hud_layer.add_child(hud)
 
 	if shot_path != "":
-		if focus in ["people", "nomads", "disaster"]:
+		if focus in ["people", "nomads", "disaster", "settlement"]:
 			# Люди кочуют, катаклизмы бросаются по годам: место для кадра — после прокрутки дней.
 			world.step_days(shot_days)
 			shot_days = 0
@@ -308,9 +308,10 @@ func _update_hud(cell: Vector2i) -> void:
 		lines
 		. append(
 			(
-				"Люди: общин %d, человек %d, сытость %d%%"
+				"Люди: общин %d, поселений %d, человек %d, сытость %d%%"
 				% [
 					world.people.alive_communities().size(),
+					world.people.alive_settlements().size(),
 					int(round(world.people.total())),
 					int(round(world.people.mean_satiety() * 100.0)),
 				]
@@ -568,9 +569,20 @@ func _coast_near_center() -> Vector2i:
 	return best
 
 
+## Община самого большого поселения (G3) или null.
+func _largest_settled():
+	var best = null
+	for s in world.people.alive_settlements():
+		var c = world.people.community_by_id(s.community_id)
+		if best == null or c.size() > best.size():
+			best = c
+	return best
+
+
 ## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
 ## animals — стая волков в участке, где больше всего хищников (звери вблизи);
 ## people — самая большая родовая община, её карточка открыта;
+## settlement — самое большое поселение (осевшая община, G3), карточка его общины открыта;
 ## nomads — община, перекочевавшая последней (пунктир кочевья), её карточка открыта;
 ## disaster — самый большой катаклизм этого года (засуха или холодная зима);
 ## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
@@ -593,8 +605,8 @@ func _focus_cell(kind: String) -> Vector2i:
 					best = e
 			if not best.is_empty():
 				return Vector2i(best["x"], best["y"])
-		"people":
-			var c = people_layer.largest()
+		"people", "settlement":
+			var c = people_layer.largest() if kind == "people" else _largest_settled()
 			if c != null:
 				people_layer.select(c)
 				return c.cell

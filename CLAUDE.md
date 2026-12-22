@@ -65,6 +65,7 @@ godot --path . -- --screenshot=res://shots/animals.png --seed=1 --days=150 --zoo
 godot --path . -- --screenshot=res://shots/people.png --seed=1 --days=3600 --zoom=1.2 --focus=people  # родовые общины, карточка самой большой
 godot --path . -- --screenshot=res://shots/jungle.png --seed=1 --zoom=4 --focus=jungle   # тропики вблизи (savanna, hot_desert — саванна, жаркая пустыня)
 godot --path . -- --screenshot=res://shots/salt.png --seed=2 --zoom=1.5 --focus=salt_lake  # самое большое солёное озеро и солончак
+godot --path . -- --screenshot=res://shots/settlement.png --seed=1 --days=18000 --zoom=1.5 --focus=settlement  # самое большое поселение земледельцев и карточка общины
 godot --path . -- --screenshot=res://shots/nomads.png --seed=1 --days=3960 --zoom=2 --focus=nomads  # последнее кочевье: пунктир от старой стоянки
 godot --path . -- --screenshot=res://shots/disaster.png --seed=1 --days=3600 --zoom=0.9 --focus=disaster  # засуха / холодная зима этого года
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
