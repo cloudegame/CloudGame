@@ -96,12 +96,14 @@ var sprite_count := 0  # спрайтов стоянок сейчас (жили�
 var _close: Node2D  # спрайты стоянок (в слое растений местности)
 var _decals: Node2D  # площадки (в слое следов на земле)
 var _glow_layer: CanvasLayer  # свет костров: поверх ночного затемнения
+var _glow_root: Node2D  # все огни костров; прозрачность — сколько видно местности (гаснут вместе с ней)
 ## id общины → {cell, counts: Vector2i(жилищ, людей), night, node, patch, glows, fires, walkers, people}
 var _camps := {}
 ## клетка старой стоянки → {node, patch}
 var _ruins := {}
 var _textures := {}
 var _clearings: Array = []  # последний список полян, отданный местности
+var _clearings_stamp := Vector3i(-1, -1, -1)  # (день, год, общин), для которых поляны посчитаны
 var _time := 0.0
 var _anim_rng := RandomNumberGenerator.new()  # разброс мерцания огня (только отображение)
 
@@ -120,6 +122,8 @@ func setup(w, terrain_chunks, world_cell_px: float, terrain_cell_px: float) -> v
 	_glow_layer.follow_viewport_enabled = true
 	_glow_layer.visible = false
 	add_child(_glow_layer)
+	_glow_root = Node2D.new()
+	_glow_layer.add_child(_glow_root)
 
 
 ## Сколько жилищ стоит у общины из n человек (хотя бы одно, не больше MAX_DWELLINGS).
@@ -141,18 +145,21 @@ func set_night(on: bool) -> void:
 ## Камера сдвинулась или прошёл день: какие стоянки держать вблизи.
 ## blend — сколько видно местности (0 — только карта, 1 — только местность).
 func update_view(view: Rect2, _z: float, blend: float) -> void:
-	_sync_clearings()
+	# Свет костров (свой CanvasLayer, поверх затемнения) гаснет вместе с местностью.
+	_glow_root.modulate.a = clampf(blend, 0.0, 1.0)
 	if blend <= 0.0:
 		_clear_all()
 		return
+	_sync_clearings()
 	var area := view.grow(VIEW_MARGIN_CELLS * cell_px)
 	var keep := {}
 	var ruins := {}
+	var lived := _lived_cells()
 	for c in world.people.alive_communities():
 		if area.has_point((Vector2(c.cell) + Vector2(0.5, 0.5)) * cell_px):
 			keep[c.id] = true
 			_sync_camp(c)
-		if _has_ruin(c) and area.has_point((Vector2(c.prev_cell) + Vector2(0.5, 0.5)) * cell_px):
+		if _has_ruin(c, lived) and area.has_point((Vector2(c.prev_cell) + Vector2(0.5, 0.5)) * cell_px):
 			ruins[c.prev_cell] = true
 	for id in _camps.keys():
 		if not keep.has(id):
@@ -165,9 +172,20 @@ func update_view(view: Rect2, _z: float, blend: float) -> void:
 			_drop_ruin(cell)
 
 
-## Остаётся ли на старом месте общины кострище: перекочевала недавно (пока виден пунктир кочевья).
-func _has_ruin(c) -> bool:
-	return c.prev_cell.x >= 0 and c.prev_cell != c.cell and world.people.year - c.moved_year <= PeopleLayer.TRAIL_YEARS
+## Остаётся ли на старом месте общины кострище: перекочевала недавно (пока виден пунктир кочевья)
+## и на этом месте сейчас не стоит живая община (lived — клетки живых стоянок, _lived_cells).
+func _has_ruin(c, lived: Dictionary) -> bool:
+	if c.prev_cell.x < 0 or c.prev_cell == c.cell or lived.has(c.prev_cell):
+		return false
+	return world.people.year - c.moved_year <= PeopleLayer.TRAIL_YEARS
+
+
+## Клетки, где сейчас стоят живые общины.
+func _lived_cells() -> Dictionary:
+	var lived := {}
+	for c in world.people.alive_communities():
+		lived[c.cell] = true
+	return lived
 
 
 ## Стоянка общины c (id) сейчас: {cell, counts, …} или пусто.
@@ -201,13 +219,20 @@ func _process(delta: float) -> void:
 ## --------------------------------------------------------------- поляны в лесу
 
 
-## Отдать местности поляны всех стоянок и свежих кострищ (меняются только при кочевании и угасании общин).
+## Отдать местности поляны всех стоянок и свежих кострищ (меняются только при кочевании и угасании общин,
+## то есть с ходом дней: в один и тот же день список не пересчитывается).
 func _sync_clearings() -> void:
+	var alive: Array = world.people.alive_communities()
+	var stamp := Vector3i(world.calendar.total_days, world.people.year, alive.size())
+	if stamp == _clearings_stamp:
+		return
+	_clearings_stamp = stamp
+	var lived := _lived_cells()
 	var list: Array = []
-	for c in world.people.alive_communities():
+	for c in alive:
 		var p := _cell_center(c.cell)
 		list.append(Vector3(p.x, p.y, CLEAR_CAMP))
-		if _has_ruin(c):
+		if _has_ruin(c, lived):
 			var q := _cell_center(c.prev_cell)
 			list.append(Vector3(q.x, q.y, CLEAR_RUIN))
 	if list != _clearings:
@@ -461,7 +486,7 @@ func _glow(pos: Vector2) -> Sprite2D:
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	g.material = m
-	_glow_layer.add_child(g)
+	_glow_root.add_child(g)
 	return g
 
 
