@@ -13,13 +13,13 @@
 |---|---|---|---|
 | `world_disaster` | 56,23 % | 43,2 | `diff_world_disaster.png` |
 | `world_people_card` | 53,00 % | 17,6 | `diff_world_people_card.png` |
-| `world_camp_closer` | 41,94 % | 10,2 | `diff_world_camp_closer.png` |
+| `world_camp_closer` | 42,04 % | 10,3 | `diff_world_camp_closer.png` |
+| `world_camp_close` | 38,82 % | 8,3 | `diff_world_camp_close.png` |
 | `world_settlement` | 38,80 % | 21,4 | `diff_world_settlement.png` |
-| `world_camp_close` | 38,71 % | 8,2 | `diff_world_camp_close.png` |
-| `world_settlement_close` | 29,55 % | 28,2 | `diff_world_settlement_close.png` |
+| `world_settlement_close` | 29,60 % | 28,2 | `diff_world_settlement_close.png` |
 | `world_camp_dusk` | 18,46 % | 8,2 | `diff_world_camp_dusk.png` |
-| `world_camp_night` | 17,56 % | 10,0 | `diff_world_camp_night.png` |
-| `world_settlement_close_night` | 15,99 % | 24,6 | `diff_world_settlement_close_night.png` |
+| `world_camp_night` | 17,56 % | 9,9 | `diff_world_camp_night.png` |
+| `world_settlement_close_night` | 15,98 % | 24,6 | `diff_world_settlement_close_night.png` |
 | `world_nomads` | 15,76 % | 29,5 | `diff_world_nomads.png` |
 
 ## Новые кадры (в main их нет)
