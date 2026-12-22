@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="36" viewBox="0 0 80 36">
+  <!-- Низкий плетень первых земледельцев (горизонтальная секция). Экранный размер 27x12. Точка привязки — основание левого кола (4, 31); правый кол в (76, 31): шаг 72 px SVG = 24 px экрана. Сгенерировано tools/gen_early.py. -->
+  <ellipse cx="42" cy="31" rx="36" ry="2.6" fill="#1d2840" opacity="0.25"/>
+  <path d="M4 31 L3.2 8.5" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M4 31 L3.2 8.5" stroke="#8a5a3b" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="3.2" cy="8.5" r="0.8" fill="#c9a07a"/>
+  <path d="M40 31.5 L40.4 8.5" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M40 31.5 L40.4 8.5" stroke="#8a5a3b" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="40.4" cy="8.5" r="0.8" fill="#c9a07a"/>
+  <path d="M76 31 L76.9 10.5" stroke="#3f2a1b" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M76 31 L76.9 10.5" stroke="#8a5a3b" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="76.9" cy="10.5" r="0.8" fill="#c9a07a"/>
+  <path d="M2 14 Q22 15.6 40 14 Q58 12.4 76 14" fill="none" stroke="#4e3a24" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2 14 Q22 15.6 40 14 Q58 12.4 76 14" fill="none" stroke="#9a7a50" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2 18.2 Q22 16.6 40 18.2 Q58 19.8 76 18.2" fill="none" stroke="#4e3a24" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2 18.2 Q22 16.6 40 18.2 Q58 19.8 76 18.2" fill="none" stroke="#8a6a44" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2 22.4 Q22 24 40 22.4 Q58 20.8 76 22.4" fill="none" stroke="#4e3a24" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2 22.4 Q22 24 40 22.4 Q58 20.8 76 22.4" fill="none" stroke="#a8885a" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2 26.6 Q22 25 40 26.6 Q58 28.2 76 26.6" fill="none" stroke="#4e3a24" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M2 26.6 Q22 25 40 26.6 Q58 28.2 76 26.6" fill="none" stroke="#7e6040" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6 13 Q40 11 74 13" fill="none" stroke="#c4a676" stroke-width="0.8" stroke-linejoin="round" stroke-linecap="round" opacity="0.7"/>
+</svg>
