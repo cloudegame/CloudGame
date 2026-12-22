@@ -104,11 +104,21 @@ static func chance(t: Dictionary, have: Array, env: Dictionary, needs: Dictionar
 
 ## Может ли технология t открыться при этих технологиях и том, что рядом (без учёта потребности).
 static func possible(t: Dictionary, have: Array, env: Dictionary) -> bool:
+	return reachable(t, have) and near_ok(t, env)
+
+
+## Технология t ещё не открыта, и все нужные для неё технологии есть.
+static func reachable(t: Dictionary, have: Array) -> bool:
 	if t["start"] or have.has(t["id"]):
 		return false
 	for r in t["requires"]:
 		if not have.has(r):
 			return false
+	return true
+
+
+## Рядом со стоянкой есть всё, что нужно технологии t, и земля достаточно плодородна.
+static func near_ok(t: Dictionary, env: Dictionary) -> bool:
 	for n in t["near"]:
 		if not env.get(n, false):
 			return false
@@ -123,11 +133,11 @@ static func push(t: Dictionary, needs: Dictionary) -> float:
 	return clampf(v, 0.0, 1.0)
 
 
-## Технологии, которые могут открыться (possible), в порядке файла.
-static func candidates(have: Array, env: Dictionary) -> Array:
+## Технологии, до которых община доросла (reachable), в порядке файла.
+static func reachable_list(have: Array) -> Array:
 	var out: Array = []
 	for t in techs():
-		if possible(t, have, env):
+		if reachable(t, have):
 			out.append(t)
 	return out
 

@@ -94,6 +94,7 @@ const NEIGHBOR_PENALTY := 0.5  # место рядом с чужими угод�
 # --- Технологии и оседание (этап G3) ---
 const ENV_RADIUS := 4  # что рядом со стоянкой: вода, глина, лес, степь — в стольких клетках
 const ORE_RADIUS := 10  # руда: горы не дальше стольких клеток
+const ORE_BLOCK := 8  # квадраты для поиска гор (_mountains_near)
 const BIOME_MIN := 6  # лес или степь «рядом», если их клеток вокруг не меньше
 const CLAY_FERTILITY := 0.3  # глина: пресная вода рядом и наносная земля (среднее плодородие не ниже)
 ## Сила потребностей 0…1. Голод: нехватка еды прошлого года / HUNGER_FULL. Теснота: от CROWD_FROM
@@ -124,6 +125,7 @@ const NO_FIELDS := [
 ## Скот: пасут HERD_WORKERS взрослых, пастух даёт HERD_YIELD еды в месяц круглый год.
 ## Виды биомов для environment() (биты).
 const KIND_FOREST := 1
+const _NO_CANDIDATES := [-1, []]
 const KIND_GRASS := 2
 const KIND_NO_FIELDS := 4
 const HERD_WORKERS := 0.2
@@ -156,7 +158,8 @@ var year := 1  # текущий год модели (обновляется ка
 var _next_id := 1
 var _next_settlement_id := 1
 var _family_order: Array = []  # языковые семьи в порядке раздачи народам
-var _tech_candidates := {}  # id общины → [клетка, число технологий, Tech.candidates]
+var _tech_candidates := {}  # id общины → [число технологий, Tech.reachable_list]
+var _ore_blocks := PackedByteArray()  # квадрат ORE_BLOCK → 0 не смотрели, 1 без гор, 2 с горами
 var _env_cache := {}  # клетка → environment() (карта не меняется)
 var _biome_kind := PackedByteArray()  # биом → биты KIND_*
 var _camp_cache := {}  # квадрат угодий → лучшая клетка для стоянки в нём (-1 — нет)
@@ -759,16 +762,22 @@ func _develop(c) -> void:
 	var s = c.settlement
 	if s != null and c.farms:
 		s.soil = maxf(SOIL_MIN, s.soil - FIELD_WEAR * c.field_wear)
-	var env := environment(c.cell)
-	# Какие технологии вообще могут открыться, зависит только от места и набора технологий —
-	# список пересчитывается, когда меняется одно из них (порядок и броски rng те же, что по всему списку).
-	var cand: Array = _tech_candidates.get(c.id, [])
-	if cand.is_empty() or cand[0] != c.cell or cand[1] != c.techs.size():
-		cand = [c.cell, c.techs.size(), Tech.candidates(c.techs, env)]
+	# До каких технологий община доросла, зависит только от набора технологий — список пересчитывается,
+	# когда он меняется. Каждый год по нему проверяются место и потребность (порядок и броски rng те же,
+	# что при проверке всего списка технологий).
+	var cand: Array = _tech_candidates.get(c.id, _NO_CANDIDATES)
+	if cand[0] != c.techs.size():
+		cand = [c.techs.size(), Tech.reachable_list(c.techs)]
 		_tech_candidates[c.id] = cand
-	var needs := needs_of(c) if not cand[2].is_empty() else {}
+	var env := {}
+	var needs := {}
+	if not cand[1].is_empty():
+		env = environment(c.cell)
+		needs = needs_of(c)
 	var opened := false
-	for t in cand[2]:
+	for t in cand[1]:
+		if not Tech.near_ok(t, env):
+			continue
 		var p: float = t["chance"] * Tech.push(t, needs)
 		if p > 0.0 and rng.randf() < p:
 			c.techs.append(t["id"])
@@ -777,7 +786,7 @@ func _develop(c) -> void:
 			opened = true
 			break  # не больше одной технологии за год
 	if c.settlement == null and Tech.has_flag(c.techs, "settle"):
-		_settle(c, env)
+		_settle(c, environment(c.cell))
 	# Ёмкость меняется с полями (работники, истощение) и новой технологией; угодья кочевников — только
 	# при переходе (там она и пересчитывается).
 	if opened or c.farms:
@@ -825,13 +834,39 @@ func _farm_season(c, m: int) -> float:
 	return 1.0 - w * cold * (1.0 - minf(1.0, FARM_WINTER + c.store))
 
 
-## Горы (руда) не дальше ORE_RADIUS клеток.
+## Горы (руда) не дальше ORE_RADIUS клеток. Карта разбита на квадраты ORE_BLOCK: квадрат без гор
+## пропускается целиком (что в квадрате, узнаётся один раз — _ore_blocks).
 func _mountains_near(cell: Vector2i) -> bool:
+	var bw: int = ceili(float(map.width) / ORE_BLOCK)
+	if _ore_blocks.is_empty():
+		_ore_blocks.resize(bw * ceili(float(map.height) / ORE_BLOCK))
+	var x0: int = maxi(cell.x - ORE_RADIUS, 0)
+	var x1: int = mini(cell.x + ORE_RADIUS, map.width - 1)
+	var y0: int = maxi(cell.y - ORE_RADIUS, 0)
+	var y1: int = mini(cell.y + ORE_RADIUS, map.height - 1)
+	for by in range(y0 / ORE_BLOCK, y1 / ORE_BLOCK + 1):
+		for bx in range(x0 / ORE_BLOCK, x1 / ORE_BLOCK + 1):
+			var k: int = by * bw + bx
+			if _ore_blocks[k] == 0:
+				_ore_blocks[k] = 2 if _has_mountain(bx * ORE_BLOCK, by * ORE_BLOCK, ORE_BLOCK - 1, ORE_BLOCK - 1) else 1
+			if _ore_blocks[k] == 1:
+				continue
+			var cx0: int = maxi(x0, bx * ORE_BLOCK)
+			var cy0: int = maxi(y0, by * ORE_BLOCK)
+			var w: int = mini(x1, bx * ORE_BLOCK + ORE_BLOCK - 1) - cx0
+			var h: int = mini(y1, by * ORE_BLOCK + ORE_BLOCK - 1) - cy0
+			if _has_mountain(cx0, cy0, w, h):
+				return true
+	return false
+
+
+## Есть ли горы в прямоугольнике от (x0, y0) шириной w + 1 и высотой h + 1 клеток (обрезается краем карты).
+func _has_mountain(x0: int, y0: int, w: int, h: int) -> bool:
 	var biome: PackedByteArray = map.biome
-	var mountain: int = map.BIOME_MOUNTAIN
-	for y in range(maxi(cell.y - ORE_RADIUS, 0), mini(cell.y + ORE_RADIUS + 1, map.height)):
+	var mountain: int = WorldMap.BIOME_MOUNTAIN
+	for y in range(y0, mini(y0 + h + 1, map.height)):
 		var row: int = y * map.width
-		for x in range(maxi(cell.x - ORE_RADIUS, 0), mini(cell.x + ORE_RADIUS + 1, map.width)):
+		for x in range(x0, mini(x0 + w + 1, map.width)):
 			if biome[row + x] == mountain:
 				return true
 	return false

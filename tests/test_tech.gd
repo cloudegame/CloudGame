@@ -26,6 +26,7 @@ func run_all() -> void:
 	test_need_pushes_farming()
 	test_settle_and_fields()
 	test_capacity_matches_fields()
+	test_ore_search_by_blocks()
 	test_communities_differ()
 	test_view_and_history()
 
@@ -202,6 +203,25 @@ func test_capacity_matches_fields() -> void:
 	runner._check(is_equal_approx(p.capacity_of(c), cap), "пашня без работников ёмкость не растит")
 	c.adults *= 1.5
 	runner._check(p.capacity_of(c) > cap, "больше работников — поля кормят больше")
+
+
+## Поиск гор по квадратам (_mountains_near) отвечает так же, как полный перебор клеток в ORE_RADIUS.
+func test_ore_search_by_blocks() -> void:
+	var w = _world(2)
+	var p = w.people
+	var m = w.map
+	var r: int = People.ORE_RADIUS
+	var wrong := 0
+	for y in range(0, m.height, 5):
+		for x in range(0, m.width, 5):
+			var near := false
+			for ny in range(y - r, y + r + 1):
+				for nx in range(x - r, x + r + 1):
+					if m.in_bounds(nx, ny) and m.biome[m.index(nx, ny)] == m.BIOME_MOUNTAIN:
+						near = true
+			if near != p._mountains_near(Vector2i(x, y)):
+				wrong += 1
+	runner._check(wrong == 0, "горы рядом по квадратам = полный перебор (расхождений %d)" % wrong)
 
 
 ## Каждая община развивается сама: за 80 лет у общин разные наборы технологий; тот же seed — та же история.
