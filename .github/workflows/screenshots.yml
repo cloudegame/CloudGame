@@ -2,6 +2,7 @@
 # Нужны художнику и директору, чтобы видеть результат работы.
 # Результат: PNG-файлы в ветке «screenshots» (pr-<номер>/ или main/). Если съёмка упала — ещё и артефакт
 # «screenshots» в запуске; логи игры — всегда артефакт «screenshot-logs» (gh run download <id> -n screenshot-logs).
+# Для PR там же сводка сравнения с main: pr-<номер>/diff.md и картинки-разницы diff_<кадр>.png (#46).
 name: Screenshots
 
 on:
@@ -23,7 +24,7 @@ jobs:
       - name: Install Godot and software rendering
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils > /dev/null
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils python3-pil python3-numpy > /dev/null
           wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
           unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
           sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
@@ -214,6 +215,7 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           DEST: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+          PR_NUMBER: ${{ github.event.number }}
           TOKEN: ${{ github.token }}
           # Для PR GITHUB_SHA — служебный merge-коммит, которого нет в ветке (#24).
           # Первой строкой commit.txt пишем коммит ветки PR, второй — merge-коммит, по которому сняты кадры.
@@ -225,6 +227,22 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          # Сравнение кадров PR с main/ (#46): diff.md и diff_<кадр>.png. Считаем ОДИН раз до публикации,
+          # чтобы повтор отклонённого push не пересчитывал всё заново. Только для сведения:
+          # ошибка сравнения не мешает публикации кадров.
+          mkdir -p /tmp/diff
+          if [ -n "$PR_NUMBER" ]; then
+            mkdir -p /tmp/main_shots
+            if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
+              git archive FETCH_HEAD main 2>/dev/null | tar -x -C /tmp/main_shots 2>/dev/null || true
+            fi
+            python3 "$GITHUB_WORKSPACE/.github/scripts/screenshot_diff.py" /tmp/main_shots/main \
+              "$GITHUB_WORKSPACE/shots" /tmp/diff --pr="$PR_NUMBER" > /tmp/diff.log 2>&1 \
+              || { echo "::warning::Сравнение с main не удалось"; cat /tmp/diff.log; }
+            # Сводку сравнения показываем и на странице запуска (Summary).
+            [ -f /tmp/diff/diff.md ] && cat /tmp/diff/diff.md >> "$GITHUB_STEP_SUMMARY"
+            echo "Картинок-разниц: $(ls /tmp/diff/diff_*.png 2>/dev/null | wc -l)"
+          fi
           publish() {
             if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
               git checkout -q -B screenshots FETCH_HEAD
@@ -238,6 +256,8 @@ jobs:
             if [ "${HEAD_SHA}" != "${GITHUB_SHA}" ]; then
               echo "merge ${GITHUB_SHA}" >> "$DEST/commit.txt"
             fi
+            # Сводка и картинки-разницы посчитаны заранее (см. выше) — здесь только копируем.
+            cp /tmp/diff/* "$DEST"/ 2>/dev/null || true
             git add -A
             git commit -q -m "Скриншоты ${DEST} (${HEAD_SHA::7})" || return 0
             git push -q origin screenshots
