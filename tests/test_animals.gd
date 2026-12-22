@@ -6,6 +6,7 @@ extends RefCounted
 const GameWorld = preload("res://scripts/sim/game_world.gd")
 const Animals = preload("res://scripts/sim/animals.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
+const Climate = preload("res://scripts/sim/climate.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
@@ -37,6 +38,7 @@ func run_all() -> void:
 	test_no_prey_no_predators()
 	test_seasonal_migration()
 	test_bear_sleeps_in_winter()
+	test_seasons_by_hemisphere()
 	test_view_helpers()
 	test_view_close_animals()
 	test_view_count_change_keeps_animals()
@@ -133,32 +135,41 @@ func test_no_prey_no_predators() -> void:
 
 
 ## Сезонная миграция: зимой олени уходят из участков, где зимой мало корма (тундра, горы),
-## весной возвращаются. Доля оленей в таких участках в феврале меньше, чем в августе.
+## весной возвращаются. Доля оленей в таких участках в их зиму меньше, чем в их лето: на севере
+## зима в феврале, на юге — в августе (#113).
 ## Берём первый мир из MIGRATION_SEEDS, где материк заходит в холодные широты: форма материков
 ## у каждого seed своя (#56), и в одном мире суровых участков может не оказаться.
 func test_seasonal_migration() -> void:
 	var w = null
 	var a = null
-	var harsh := []  # участки, где зимой корма вдвое меньше
+	var harsh := [[], []]  # участки, где зимой корма вдвое меньше: [север, юг]
 	for seed_value in MIGRATION_SEEDS:
 		w = _world(seed_value)
 		a = w.animals
 		for c in a.chunk_count:
 			var ks: float = a.summer_capacity(Animals.DEER, c)
 			if ks > 0.0 and a.winter_capacity(Animals.DEER, c) < ks * 0.5:
-				harsh.append(c)
-		if not harsh.is_empty():
+				harsh[1 if a.is_south(c) else 0].append(c)
+		if not harsh[0].is_empty() or not harsh[1].is_empty():
 			break
-	runner._check(harsh.size() > 0, "есть участки с суровой зимой (seed %s)" % str(MIGRATION_SEEDS))
-	if harsh.is_empty():
+	var found: bool = not harsh[0].is_empty() or not harsh[1].is_empty()
+	runner._check(found, "есть участки с суровой зимой (seed %s)" % str(MIGRATION_SEEDS))
+	if not found:
 		return
 	w.step_days(Calendar.DAYS_PER_YEAR * 3)  # устоялось
 	w.step_days(Calendar.DAYS_PER_MONTH * 1)  # 1 февраля 4-го года
-	var feb := _share(a, Animals.DEER, harsh)
+	var feb := [_share(a, Animals.DEER, harsh[0]), _share(a, Animals.DEER, harsh[1])]
 	w.step_days(Calendar.DAYS_PER_MONTH * 6)  # 1 августа
-	var aug := _share(a, Animals.DEER, harsh)
+	var aug := [_share(a, Animals.DEER, harsh[0]), _share(a, Animals.DEER, harsh[1])]
 	runner._check(a.month == 8, "август (месяц %d)" % a.month)
-	runner._check(feb < aug * 0.8, "зимой оленей в суровых участках меньше: %.3f против %.3f летом" % [feb, aug])
+	if not harsh[0].is_empty():
+		runner._check(
+			feb[0] < aug[0] * 0.8, "север: зимой (февраль) оленей меньше: %.3f против %.3f летом" % [feb[0], aug[0]]
+		)
+	if not harsh[1].is_empty():
+		runner._check(
+			aug[1] < feb[1] * 0.8, "юг: зимой (август) оленей меньше: %.3f против %.3f летом" % [aug[1], feb[1]]
+		)
 
 
 func _share(a, s: int, chunks: Array) -> float:
@@ -168,14 +179,19 @@ func _share(a, s: int, chunks: Array) -> float:
 	return part / maxf(a.total(s), 1.0)
 
 
-## Медведь зимой спит: с декабря по март не уходит из своих участков и не охотится
+## Медведь зимой спит: на холодном севере с декабря по март не уходит из своих участков и не охотится
 ## (численность только немного падает), весной снова живёт.
 func test_bear_sleeps_in_winter() -> void:
 	var w = _world(4, SMALL)
 	var a = w.animals
-	runner._check(Animals.is_sleeping(Animals.BEAR, 1), "в январе медведь спит")
-	runner._check(not Animals.is_sleeping(Animals.BEAR, 6), "в июне не спит")
-	runner._check(not Animals.is_sleeping(Animals.WOLF, 1), "волк не спит")
+	var north := []  # участки севера с зимой
+	for c in a.chunk_count:
+		if not a.is_south(c) and a.is_sleeping(Animals.BEAR, c, 1):
+			north.append(c)
+	runner._check(north.size() > 0, "на севере есть участки, где медведь спит")
+	for c in north:
+		runner._check(not a.is_sleeping(Animals.BEAR, c, 6), "в июне медведь участка %d не спит" % c)
+		runner._check(not a.is_sleeping(Animals.WOLF, c, 1), "волк не спит")
 	w.step_days(Calendar.DAYS_PER_MONTH * 11)  # 1 декабря 1-го года (медведи уже спят с ноября)
 	runner._check(a.month == 12, "декабрь (месяц %d)" % a.month)
 	var before := []
@@ -183,7 +199,7 @@ func test_bear_sleeps_in_winter() -> void:
 		before.append(a.population(Animals.BEAR, c))
 	w.step_days(Calendar.DAYS_PER_MONTH * 3)  # 1 марта
 	var moved := 0
-	for c in a.chunk_count:
+	for c in north:
 		var now: float = a.population(Animals.BEAR, c)
 		if now > before[c]:
 			moved += 1
@@ -192,6 +208,79 @@ func test_bear_sleeps_in_winter() -> void:
 
 
 ## Отображение: сколько спрайтов на численность, числа под значками, значки гаснут вблизи и на карте целиком.
+## Зима по полушариям (#113): на юге сезоны на полгода позже, у экватора медведь не спит.
+func test_seasons_by_hemisphere() -> void:
+	runner._check(Climate.season_month(1, -45.0) == 1, "на севере январь — январь")
+	runner._check(Climate.season_month(1, 45.0) == 7, "на юге январь — как июль севера")
+	runner._check(Climate.season_month(7, 45.0) == 1, "на юге июль — как январь севера")
+	runner._check(Climate.season_month(12, 45.0) == 6, "на юге декабрь — как июнь севера")
+	var w = _world(1)
+	var a = w.animals
+	var south_winter := 0  # южные участки с зимой
+	var north_winter := 0
+	var bad := 0
+	for c in a.chunk_count:
+		var ks: float = a.summer_capacity(Animals.DEER, c)
+		if ks <= 0.0 or a.winter_capacity(Animals.DEER, c) >= ks * 0.9:
+			continue
+		var jan: float = a.capacity(Animals.DEER, c, 1)
+		var jul: float = a.capacity(Animals.DEER, c, 7)
+		var cold := _cold_chunk(a, c)
+		if a.is_south(c):
+			south_winter += 1
+			if not jul < jan or a.is_sleeping(Animals.BEAR, c, 1) or a.is_sleeping(Animals.BEAR, c, 7) != cold:
+				bad += 1
+		else:
+			north_winter += 1
+			if not jan < jul or a.is_sleeping(Animals.BEAR, c, 7) or a.is_sleeping(Animals.BEAR, c, 1) != cold:
+				bad += 1
+	runner._check(south_winter > 0 and north_winter > 0, "участки с зимой есть на севере и юге")
+	runner._check(bad == 0, "зима в своём полушарии: оленей зимой меньше, медведь спит зимой (ошибок %d)" % bad)
+	# Участок в тропиках (суша в среднем теплее 20 °C, есть джунгли): медведь не спит ни в один месяц.
+	var tropic := _tropic_chunk(w)
+	for seed_value in [2, 3]:
+		if tropic >= 0:
+			break
+		w = _world(seed_value)
+		a = w.animals
+		tropic = _tropic_chunk(w)
+	runner._check(tropic >= 0, "есть участок в тропиках с джунглями")
+	if tropic >= 0:
+		for month in range(1, 13):
+			runner._check(
+				not a.is_sleeping(Animals.BEAR, tropic, month), "в джунглях медведь не спит (месяц %d)" % month
+			)
+
+
+## Участок с джунглями, где суша в среднем теплее 20 °C (−1 — нет такого).
+func _tropic_chunk(w) -> int:
+	var m = w.map
+	for c in w.animals.chunk_count:
+		var r: Rect2i = m.chunk_rect(c % m.chunks_x, c / m.chunks_x)
+		var land := 0
+		var jungle := 0
+		var t := 0.0
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				var i: int = m.index(x, y)
+				if m.biome[i] == m.BIOME_NONE:
+					continue
+				land += 1
+				jungle += 1 if m.biome[i] == m.BIOME_JUNGLE else 0
+				t += m.temperature[i]
+		if jungle > 0 and t / land >= 20.0:
+			return c
+	return -1
+
+
+## Медведь в участке спит хоть в какой-то месяц (там есть зима).
+func _cold_chunk(a, c: int) -> bool:
+	for month in range(1, 13):
+		if a.is_sleeping(Animals.BEAR, c, month):
+			return true
+	return false
+
+
 func test_view_helpers() -> void:
 	runner._check(AnimalLayer.sprites_for(Animals.DEER, 0.0) == 0, "нет оленей — нет спрайтов")
 	runner._check(AnimalLayer.sprites_for(Animals.DEER, 1.0) == 1, "один олень — один спрайт")

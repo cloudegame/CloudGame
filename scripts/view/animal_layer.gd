@@ -118,8 +118,8 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 func _process(delta: float) -> void:
 	if not animate or _groups.is_empty():
 		return
-	var sleeping_bears := Animals.is_sleeping(Animals.BEAR, world.animals.month)
 	for g in _groups.values():
+		var sleeping_bears: bool = world.animals.is_sleeping(Animals.BEAR, g["chunk"])
 		var gone: Array = []
 		for a in g["animals"]:
 			if _step_animal(a, delta, sleeping_bears):
@@ -259,7 +259,13 @@ func _sync_group(key: Vector2i) -> void:
 		var species: Array = []
 		for s in counts.size():
 			species.append([])
-		_groups[key] = {"node": node, "counts": PackedInt32Array(), "species": species, "animals": []}
+		_groups[key] = {
+			"node": node,
+			"counts": PackedInt32Array(),
+			"species": species,
+			"animals": [],
+			"chunk": a.chunk_index(key.x, key.y),
+		}
 	var g: Dictionary = _groups[key]
 	for s in counts.size():
 		var have: Array = g["species"][s]
@@ -271,7 +277,7 @@ func _sync_group(key: Vector2i) -> void:
 		elif n > have.size():
 			var specs := _place_species(key, s, n)
 			for i in range(have.size(), specs.size()):
-				var an := _make_animal(s, specs[i], g["node"], fresh or not animate)
+				var an := _make_animal(s, specs[i], g["node"], fresh or not animate, a.is_sleeping(s, g["chunk"]))
 				have.append(an)
 				g["animals"].append(an)
 				sprite_count += 1
@@ -396,8 +402,8 @@ func _walkable(p: Vector2) -> bool:
 
 
 ## Зверь по месту spec из _place_species. at_home — сразу на месте (участок только что появился у кадра
-## или кадр скриншота), иначе приходит к нему издалека.
-func _make_animal(s: int, spec: Dictionary, node: Node2D, at_home: bool) -> Dictionary:
+## или кадр скриншота), иначе приходит к нему издалека. sleeping — медведь участка сейчас спит.
+func _make_animal(s: int, spec: Dictionary, node: Node2D, at_home: bool, sleeping: bool) -> Dictionary:
 	var home: Vector2 = spec["home"]
 	var sp := Sprite2D.new()
 	sp.centered = false
@@ -424,7 +430,7 @@ func _make_animal(s: int, spec: Dictionary, node: Node2D, at_home: bool) -> Dict
 			sp.position = from
 			a["state"] = "walk"
 			_face(sp, home)
-	var pose := "walk_0" if a["state"] == "walk" else _pose(a, Animals.is_sleeping(s, world.animals.month))
+	var pose := "walk_0" if a["state"] == "walk" else _pose(a, sleeping)
 	sp.texture = _tex(s, pose)
 	node.add_child(sp)
 	return a

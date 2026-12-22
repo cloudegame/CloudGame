@@ -57,6 +57,15 @@ static func latitude(y: int, h: int) -> float:
 	return (float(y) + 0.5) / float(maxi(h, 1)) * 180.0 - 90.0
 
 
+## Месяц сезона для широты lat (градусы, как у latitude): на юге (lat > 0) времена года на полгода
+## позже севера — январь юга по погоде как июль севера. m и ответ — 1…12. Таблицы по месяцам
+## (зима, рождения) записаны для севера и читаются по этому месяцу.
+static func season_month(m: int, lat: float) -> int:
+	if lat <= 0.0:
+		return m
+	return (m + 5) % 12 + 1
+
+
 ## Температура на уровне моря по широте, °C.
 static func sea_level_temperature(lat: float) -> float:
 	return lerpf(TEMP_POLE, TEMP_EQUATOR, cos(deg_to_rad(lat)))

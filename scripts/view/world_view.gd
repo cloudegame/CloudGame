@@ -293,7 +293,8 @@ func _update_hud(cell: Vector2i) -> void:
 			lines.append(sea["title"])
 		if not m.is_water(cell.x, cell.y) or m.is_river(cell.x, cell.y):
 			lines.append("Лесистость %.2f, плодородие %.2f" % [m.forest[i], m.fertility[i]])
-			lines.append("Звери участка: " + _animals_text(func(s): return world.animals.count(s, ch.x, ch.y)))
+			var chunk: int = world.animals.chunk_index(ch.x, ch.y)
+			lines.append("Звери участка: " + _animals_text(func(s): return world.animals.count(s, ch.x, ch.y), chunk))
 	lines.append("Звери мира: " + _animals_text(func(s): return int(world.animals.total(s))))
 	lines.append(
 		"Люди: общин %d, человек %d" % [world.people.alive_communities().size(), int(round(world.people.total()))]
@@ -310,13 +311,14 @@ func _update_hud(cell: Vector2i) -> void:
 
 
 ## «олени 120, зайцы 900, волки 6, медведи 2»: число каждого вида от функции count_of(вид).
-func _animals_text(count_of: Callable) -> String:
+## chunk — участок, для которого подписать «медведи спят» (−1 — весь мир, без подписи: зима по полушариям).
+func _animals_text(count_of: Callable, chunk := -1) -> String:
 	var a = world.animals
 	var parts: PackedStringArray = []
 	for s in a.species_count():
 		parts.append("%s %d" % [a.species_name(s), count_of.call(s)])
 	var text := ", ".join(parts)
-	if a.is_sleeping(a.BEAR, a.month):
+	if chunk >= 0 and a.is_sleeping(a.BEAR, chunk):
 		text += " (медведи спят)"
 	return text
 
