@@ -66,7 +66,7 @@ const MIN_ALIVE := 2.0  # меньше стольких людей — род у
 var map
 var rng: RandomNumberGenerator
 var communities: Array = []  # Community (угасшие остаются в списке с alive = false — для истории)
-## Народы: {id, family, language_id, continent, names (NameGenerator)}.
+## Народы: {id, family, language_id, continent, names (NameGenerator), name}.
 var peoples: Array = []
 var year := 1  # текущий год модели (обновляется каждый шаг)
 var _next_id := 1
@@ -107,6 +107,11 @@ func community_by_id(id: int):
 ## Язык народа общины (Language).
 func language_of(c):
 	return map.languages.get(c.language_id)
+
+
+## Имя народа общины (на его языке).
+func people_name(c) -> String:
+	return peoples[c.people_id]["name"]
 
 
 ## Название языковой семьи народа общины по-русски.
@@ -300,6 +305,8 @@ func _people_for(continent: int, cell: Vector2i) -> Dictionary:
 		"continent": continent,
 		"names": NameGenerator.new(lang, rng),
 	}
+	# Имя народа — на его собственном языке (как название страны).
+	p["name"] = p["names"].generate(Language.STATE)
 	peoples.append(p)
 	return p
 

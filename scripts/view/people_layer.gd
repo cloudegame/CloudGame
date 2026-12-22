@@ -61,7 +61,9 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	_view = view
 	_zoom = z
 	_alpha = lerpf(1.0, TERRAIN_ALPHA, blend)
-	if selected != null:
+	if selected != null and not selected.alive:
+		select(null)  # община угасла: карточку закрываем
+	elif selected != null:
 		_fill_card()  # численность меняется по годам
 	queue_redraw()
 
@@ -180,7 +182,7 @@ func _fill_card() -> void:
 	var c = selected
 	var p = world.people
 	_card_title.text = "Род " + c.name.trim_prefix("род ")
-	_card_sub.text = "родовая община, народ %d" % (c.people_id + 1)
+	_card_sub.text = "родовая община, народ " + p.people_name(c)
 	var facts := [
 		["Численность", people_text(c.headcount())],
 		["Дети", str(int(round(c.children)))],

@@ -188,6 +188,15 @@ func test_view_helpers() -> void:
 	layer._fill_card()
 	runner._check(layer.selected == c and layer._card.visible, "карточка открыта")
 	runner._check(layer._card_title.text.begins_with("Род "), "заголовок карточки — имя рода")
+	var pname: String = w.people.people_name(c)
+	runner._check(pname.length() >= 2, "у народа есть имя")
+	runner._check(layer._card_sub.text.ends_with(pname), "в карточке имя народа, а не номер")
 	layer.select(null)
 	runner._check(not layer._card.visible, "карточка закрыта")
+	# Выбранная община угасла — выбор снимается, карточка закрывается.
+	layer.select(c)
+	c.alive = false
+	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
+	runner._check(layer.selected == null, "угасшая община — выбор снят")
+	runner._check(not layer._card.visible, "угасшая община — карточка закрыта")
 	layer.free()
