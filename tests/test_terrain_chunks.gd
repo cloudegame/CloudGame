@@ -208,7 +208,8 @@ func test_no_seam_between_chunks() -> void:
 	_free(t)
 
 
-## Местность по данным генератора: лес генератора — лес, пустыня — песок, море — ниже уровня моря, снега — снег.
+## Местность по данным генератора: лес — лес, пустыня — песок (жаркая на плато — щебень), море — ниже уровня моря,
+## снега — снег.
 func test_field_follows_biomes() -> void:
 	var m = _world.map
 	var sea: float = _world.params.sea_level
@@ -229,8 +230,14 @@ func test_field_follows_biomes() -> void:
 				if m.forest[i] < 0.6:
 					continue
 				ok = d.forest > 0.4
-			m.BIOME_DESERT, m.BIOME_HOT_DESERT:
+			m.BIOME_DESERT:
 				ok = d.sand > 0.5 and d.forest < 0.05
+			m.BIOME_HOT_DESERT:
+				# Жаркая пустыня: в низинах — пески, на плато — каменистая (хамада), как на карте (#77, #111).
+				if MapData.is_rocky_desert(m.heights[i], sea):
+					ok = d.hamada > 0.5 and d.sand < 0.5 and d.forest < 0.05
+				else:
+					ok = d.sand > 0.5 and d.forest < 0.05
 			m.BIOME_STEPPE:
 				ok = d.forest < 0.2
 			m.BIOME_SNOW:
