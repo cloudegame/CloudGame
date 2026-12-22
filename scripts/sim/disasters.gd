@@ -19,6 +19,8 @@ extends RefCounted
 const DROUGHT := "drought"
 const COLD_WINTER := "cold_winter"
 
+const Climate = preload("res://scripts/sim/climate.gd")
+
 ## Названия по-русски (для карты и летописи).
 const TITLES := {DROUGHT: "Засуха", COLD_WINTER: "Холодная зима"}
 
@@ -42,7 +44,8 @@ const COLD_GATHER := 0.6
 const COLD_NEED := 0.3
 const COLD_GAME := 0.25
 
-## Зимние месяцы (номера 1…12): холодная зима действует в них.
+## Зимние месяцы северного полушария (номера 1…12): холодная зима действует в них. В южном полушарии
+## (по середине участка) месяц сдвинут на полгода (Climate.season_month): там она бьёт в мае–сентябре.
 const WINTER_MONTHS := [1, 2, 3, 11, 12]
 
 var map
@@ -56,8 +59,10 @@ var drought := PackedFloat32Array()
 var cold := PackedFloat32Array()
 ## Все события: {kind, year, x, y (центр, клетка), radius (клетки), severity}. Текущие — current().
 var events: Array = []
+var _current: Array = []  # события этого года (current() — каждый кадр, без обхода всей истории)
 var _land_chunks := PackedInt32Array()  # участки с сушей (центры событий)
 var _chunk_t := PackedFloat32Array()  # средняя температура участка
+var _south := PackedByteArray()  # участок в южном полушарии (1)
 
 
 func _init(world_map, world_rng: RandomNumberGenerator, world_animals = null) -> void:
@@ -80,6 +85,7 @@ func step_month(cal) -> void:
 ## События года y: сбросить прошлые, бросить новые, передать зверям.
 func roll_year(y: int) -> void:
 	year = y
+	_current = []
 	drought.fill(0.0)
 	cold.fill(0.0)
 	if _land_chunks.is_empty():
@@ -99,11 +105,23 @@ func roll_year(y: int) -> void:
 
 ## События этого года.
 func current() -> Array:
+	return _current
+
+
+## События года y (летопись, метрики прошедшего года).
+func events_of(y: int) -> Array:
+	if y == year:
+		return _current
 	var list: Array = []
 	for e in events:
-		if e["year"] == year:
+		if e["year"] == y:
 			list.append(e)
 	return list
+
+
+## Месяц m календаря «по сезону» для участка: на юге — со сдвигом на полгода.
+func season_month(chunk: int, m: int) -> int:
+	return Climate.season_month(m, 1.0) if _south[chunk] else m
 
 
 ## Сила засухи в участке (0…1) в этом году.
@@ -111,11 +129,11 @@ func drought_at(chunk: int) -> float:
 	return drought[chunk]
 
 
-## Сила холодной зимы в участке в месяц m (0 вне зимних месяцев).
+## Сила холодной зимы в участке в месяц m календаря (0 вне зимних месяцев полушария участка).
 func cold_at(chunk: int, m: int = -1) -> float:
 	if m < 0:
 		m = month
-	return cold[chunk] if m in WINTER_MONTHS else 0.0
+	return cold[chunk] if season_month(chunk, m) in WINTER_MONTHS else 0.0
 
 
 ## Какая доля обычного собирательства остаётся в участке в месяц m.
@@ -134,10 +152,12 @@ func need_factor(chunk: int, m: int = -1) -> float:
 ## Участки суши и их средние температуры.
 func _measure_chunks() -> void:
 	_chunk_t.resize(chunk_count)
+	_south.resize(chunk_count)
 	var cs: int = map.chunk_size
 	for c in chunk_count:
 		var cx: int = (c % map.chunks_x) * cs
 		var cy: int = (c / map.chunks_x) * cs
+		_south[c] = 1 if Climate.latitude(cy + cs / 2, map.height) > 0.0 else 0
 		var sum := 0.0
 		var n := 0
 		for y in range(cy, mini(cy + cs, map.height), TEMP_STEP):
@@ -178,16 +198,13 @@ func _add_event(kind: String, field: PackedFloat32Array) -> void:
 	if not hit:
 		return
 	var half: int = map.chunk_size / 2
-	(
-		events
-		. append(
-			{
-				"kind": kind,
-				"year": year,
-				"x": ccx * map.chunk_size + half,
-				"y": ccy * map.chunk_size + half,
-				"radius": (r + 0.5) * map.chunk_size,
-				"severity": sev,
-			}
-		)
-	)
+	var e := {
+		"kind": kind,
+		"year": year,
+		"x": ccx * map.chunk_size + half,
+		"y": ccy * map.chunk_size + half,
+		"radius": (r + 0.5) * map.chunk_size,
+		"severity": sev,
+	}
+	events.append(e)
+	_current.append(e)

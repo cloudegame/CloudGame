@@ -16,7 +16,7 @@ extends RefCounted
 ## - кочевание: когда еды вокруг мало (голод или истощённые угодья), община уходит на соседнее
 ##   место (MOVE_STEP квадратов угодий в одну из 8 сторон), если там заметно больше еды, лучше у воды;
 ## - засуха и холодная зима (disasters.gd) уменьшают еду.
-## Рост сдерживает еда: рождения × сытость года² × силы и теснота относительно ёмкости угодий.
+## Рост сдерживает еда: рождения × сытость года² × силы (средние за год) и теснота относительно ёмкости угодий.
 ##
 ## Только RefCounted и массивы: без узлов Godot. Отображение читает communities и peoples.
 
@@ -57,14 +57,18 @@ const SEA_ONLY := 0.8  # только море рядом (нет пресной
 const NO_WATER := 0.3
 
 # --- Голод (по решению владельца: сначала силы и рост, потом смертность) ---
-## Силы падают на (доля нехватки еды × WEAKEN) за месяц, в сытый месяц восстанавливаются на RECOVER.
+## Силы тянутся к уровню по сытости: 1 − нехватка × STRENGTH_K (лёгкая нехватка — силы чуть ниже,
+## половина нужды и меньше — сил нет). Выше уровня — падают на (нехватка × WEAKEN) за месяц,
+## ниже — восстанавливаются на RECOVER за месяц, если сытость не ниже RECOVER_SATIETY.
+const STRENGTH_K := 2.0
 const WEAKEN := 1.0
 const RECOVER := 0.25
+const RECOVER_SATIETY := 0.9
 ## Смертей от голода за месяц: численность × доля нехватки × (1 − силы)² × HUNGER_DEATH.
 ## Пока силы есть, умирают немногие (квадрат); полный голод (силы 0) — вся община за месяц.
 const HUNGER_DEATH := 1.0
 const VULNERABLE := 1.3  # дети и старики умирают от голода чаще взрослых во столько раз
-const FED_POWER := 2.0  # рождения × (средняя сытость года)^FED_POWER × силы
+const FED_POWER := 2.0  # рождения × (средняя сытость года)^FED_POWER × средние силы года
 
 # --- Кочевание ---
 const MOVE_COOLDOWN := 3  # месяцев после перехода община не уходит снова
@@ -165,6 +169,11 @@ func step_year(cal) -> void:
 func step_month(cal) -> void:
 	month = cal.month()
 	months += 1
+	if month == 1:
+		# Год закончился: запомнить его сытость и силы до еды января (по ним — рождения и метрики).
+		for c in communities:
+			if c.alive:
+				c.close_year()
 	foraging.regrow()
 	for c in communities:
 		if c.alive:
@@ -182,13 +191,24 @@ func starved_total() -> float:
 	return sum
 
 
-## Средняя сытость живых общин (взвешенная по численности), 0…1.
+## Средняя сытость живых общин в прошлом месяце (взвешенная по численности), 0…1.
 func mean_satiety() -> float:
 	var sum := 0.0
 	var n := 0.0
 	for c in communities:
 		if c.alive:
 			sum += c.satiety * c.size()
+			n += c.size()
+	return sum / n if n > 0.0 else 1.0
+
+
+## Средняя сытость живых общин за прошлый год (взвешенная по численности), 0…1.
+func mean_last_year_satiety() -> float:
+	var sum := 0.0
+	var n := 0.0
+	for c in communities:
+		if c.alive:
+			sum += c.last_year_satiety * c.size()
 			n += c.size()
 	return sum / n if n > 0.0 else 1.0
 
@@ -373,10 +393,8 @@ func _people_for(continent: int, cell: Vector2i) -> Dictionary:
 func _live_year(c) -> void:
 	var luck := 1.0 + rng.randf_range(-YEAR_SPREAD, YEAR_SPREAD)
 	var crowd := clampf(1.0 - c.size() / maxf(c.capacity, 1.0), 0.0, 1.0)
-	# Голодный год — меньше рождений (сытость года² × силы).
-	var sat: float = c.year_satiety()
-	var fed: float = pow(sat, FED_POWER) * c.strength
-	c.reset_year()
+	# Голодный год — меньше рождений (сытость прошлого года² × его средние силы; close_year — в январе).
+	var fed: float = pow(c.last_year_satiety, FED_POWER) * c.last_year_strength
 	var births: float = c.adults * BIRTHS_PER_ADULT * (CROWD_BIRTHS + (1.0 - CROWD_BIRTHS) * crowd) * luck * fed
 	var grown: float = c.children / CHILD_YEARS
 	var aged: float = c.adults / ADULT_YEARS
@@ -402,30 +420,38 @@ func _eat(c) -> void:
 	c.food_gathered = f["gathered"]
 	c.food_hunted = f["hunted"]
 	c.satiety = clampf(food / need, 0.0, 1.0) if need > 0.0 else 1.0
-	c.add_month_satiety(c.satiety)
 	var hunger: float = 1.0 - c.satiety
+	c.strength = strength_after(c.strength, c.satiety)
+	c.add_month(c.satiety, c.strength)
 	if hunger <= 0.0:
-		c.strength = minf(1.0, c.strength + RECOVER)
 		return
-	c.strength = maxf(0.0, c.strength - hunger * WEAKEN)
 	var weak: float = 1.0 - c.strength
 	var deaths: float = c.size() * hunger * weak * weak * HUNGER_DEATH
 	if deaths <= 0.0:
 		return
-	# Смерти по возрастам: дети и старики уязвимее (VULNERABLE), но не больше, чем людей.
-	var weight: float = (c.children + c.elders) * VULNERABLE + c.adults
-	var k := minf(deaths / weight, 1.0 / VULNERABLE)
+	# Смерти по возрастам: дети и старики уязвимее (VULNERABLE). Если их уже нет совсем,
+	# остаток смертей приходится на взрослых — умирает ровно насчитанное (не больше, чем людей).
 	var before: float = c.size()
-	c.children = maxf(0.0, c.children - c.children * k * VULNERABLE)
-	c.elders = maxf(0.0, c.elders - c.elders * k * VULNERABLE)
-	c.adults = maxf(0.0, c.adults - c.adults * k)
-	if deaths >= before:
-		c.children = 0.0
-		c.elders = 0.0
-		c.adults = 0.0
+	var weight: float = (c.children + c.elders) * VULNERABLE + c.adults
+	var kv := minf(deaths / weight * VULNERABLE, 1.0)
+	var weak_deaths: float = (c.children + c.elders) * kv
+	c.children -= c.children * kv
+	c.elders -= c.elders * kv
+	c.adults = maxf(0.0, c.adults - minf(c.adults, deaths - weak_deaths))
 	c.starved += before - c.size()
 	if c.size() < MIN_ALIVE:
 		c.alive = false
+
+
+## Силы после месяца с сытостью sat: тянутся к уровню 1 − нехватка × STRENGTH_K (см. константы голода).
+static func strength_after(strength: float, sat: float) -> float:
+	var hunger := 1.0 - sat
+	var target := clampf(1.0 - hunger * STRENGTH_K, 0.0, 1.0)
+	if strength > target:
+		return maxf(target, strength - hunger * WEAKEN)
+	if sat >= RECOVER_SATIETY:
+		return minf(target, strength + RECOVER)
+	return strength
 
 
 ## --------------------------------------------------------------- кочевание

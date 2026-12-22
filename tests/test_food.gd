@@ -10,6 +10,7 @@ const Foraging = preload("res://scripts/sim/people/foraging.gd")
 const Disasters = preload("res://scripts/sim/disasters.gd")
 const Animals = preload("res://scripts/sim/animals.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
+const Community = preload("res://scripts/sim/people/community.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 
@@ -26,6 +27,9 @@ func _init(p_runner) -> void:
 func run_all() -> void:
 	test_food_sources()
 	test_hunger_weakens_then_kills()
+	test_mild_hunger_keeps_strength()
+	test_food_seasons_by_hemisphere()
+	test_cold_winter_by_hemisphere()
 	test_full_hunger_kills()
 	test_hunger_reduces_population()
 	test_hunting_reduces_animals_not_to_zero()
@@ -58,8 +62,10 @@ func test_food_sources() -> void:
 	var f = p.foraging
 	var hunted_any := false
 	for c in p.communities:
-		var summer: float = f.range_food(c.cell, 7, true)
-		var winter: float = f.range_food(c.cell, 1, true)
+		# Лето и зима — по полушарию общины (на юге январь летний).
+		var south: bool = f.season_month(c.cell, 1) != 1
+		var summer: float = f.range_food(c.cell, 1 if south else 7, true)
+		var winter: float = f.range_food(c.cell, 7 if south else 1, true)
 		runner._check(summer > 0.0, "%s: в угодьях летом есть еда" % c.name)
 		runner._check(winter <= summer + 0.001, "%s: зимой еды не больше, чем летом" % c.name)
 		runner._check(c.capacity > 0.0, "%s: ёмкость угодий посчитана (%.0f)" % [c.name, c.capacity])
@@ -71,10 +77,10 @@ func test_food_sources() -> void:
 		if food["hunted"] > 0.0:
 			hunted_any = true
 	runner._check(hunted_any, "хотя бы одна община охотится")
-	# Холодное место: зимой растений заметно меньше, чем летом.
+	# Холодное место на севере: зимой (в январе) растений заметно меньше, чем летом.
 	var m = w.map
 	var cold := Vector2i(-1, -1)
-	for y in range(0, m.height, 4):
+	for y in range(0, m.height / 2, 4):
 		for x in range(0, m.width, 4):
 			var i: int = m.index(x, y)
 			if m.biome[i] != m.BIOME_NONE and m.temperature[i] < 0.0 and m.water[i] == m.WATER_NONE:
@@ -124,6 +130,124 @@ func test_hunger_weakens_then_kills() -> void:
 		p.foraging.depletion[b] = 0.0
 	p._eat(c)
 	runner._check(c.satiety >= 1.0 and c.strength > 0.2, "сыты — силы восстанавливаются")
+
+
+## Лёгкая постоянная нехватка еды (сытость 0,97): силы держатся высоко, рождения есть
+## (решение владельца: силы и рост падают по мере голода, а не до нуля от любой нехватки).
+func test_mild_hunger_keeps_strength() -> void:
+	var st := 1.0
+	for k in 36:
+		st = People.strength_after(st, 0.97)
+	runner._check(st >= 0.9, "при сытости 0,97 силы держатся высоко: %.2f" % st)
+	runner._check(st < 1.0, "но чуть ниже полных: %.2f" % st)
+	# Тяжёлый голод: силы падают быстро и кончаются; сытость выше порога — восстанавливаются.
+	runner._check(People.strength_after(1.0, 0.4) < 0.5, "при сытости 0,4 силы падают сразу")
+	runner._check(People.strength_after(People.strength_after(1.0, 0.4), 0.4) == 0.0, "голод тянется — сил нет")
+	runner._check(People.strength_after(0.3, 1.0) > 0.3, "сыты — силы растут")
+	runner._check(People.strength_after(0.1, 0.6) == 0.1, "впроголодь силы не восстанавливаются")
+	# Год при сытости 0,97: средние силы года высокие, рождений почти как в сытый год.
+	var w = _world(2)
+	var p = w.people
+	var c = p.communities[0]
+	c.strength = 1.0
+	c.close_year()
+	for k in 12:
+		c.strength = People.strength_after(c.strength, 0.97)
+		c.add_month(0.97, c.strength)
+	c.close_year()
+	runner._check(c.last_year_strength > 0.9, "средние силы года: %.2f" % c.last_year_strength)
+	var kids0: float = c.children
+	# Та же община, но прошлый год голодный и без сил — для сравнения.
+	var h = _hungry_copy(c, kids0)
+	var state: int = p.rng.state
+	p._live_year(c)
+	var kids_fed: float = c.children - kids0
+	p.rng.state = state
+	p._live_year(h)
+	var kids_hungry: float = h.children - kids0
+	runner._check(
+		kids_fed > kids_hungry + 0.1, "при сытости 0,97 рождения есть: +%.2f против +%.2f" % [kids_fed, kids_hungry]
+	)
+
+
+## Копия общины c до шага года (те же люди), но прошлый год — голодный и без сил.
+func _hungry_copy(c, kids0: float):
+	var h = Community.new()
+	h.children = kids0
+	h.adults = c.adults
+	h.elders = c.elders
+	h.capacity = c.capacity
+	h.last_year_satiety = 0.5
+	h.last_year_strength = 0.0
+	return h
+
+
+## Зима по полушариям (#113): на юге собирательство меньше в июле, чем в январе; на севере — наоборот.
+func test_food_seasons_by_hemisphere() -> void:
+	var w = _world(1)
+	var m = w.map
+	var f = Foraging.new(m)
+	var found := {true: false, false: false}
+	for y in range(2, m.height - 2, 4):
+		for x in range(0, m.width, 4):
+			var i: int = m.index(x, y)
+			if m.biome[i] == m.BIOME_NONE or m.temperature[i] > 5.0:
+				continue
+			var cell := Vector2i(x, y)
+			var south: bool = f.season_month(cell, 1) != 1
+			if found[south]:
+				continue
+			var jan: float = f.range_food(cell, 1, true)
+			var jul: float = f.range_food(cell, 7, true)
+			if absf(jan - jul) < 0.01:
+				continue
+			found[south] = true
+			if south:
+				runner._check(jul < jan, "юг (%d, %d): в июле еды меньше, чем в январе: %.1f < %.1f" % [x, y, jul, jan])
+			else:
+				runner._check(
+					jan < jul, "север (%d, %d): в январе еды меньше, чем в июле: %.1f < %.1f" % [x, y, jan, jul]
+				)
+	runner._check(found[true] and found[false], "нашлись холодные места на юге и на севере")
+	# Южная община: её еда зимой (в июле) меньше, чем летом (в январе).
+	for c in w.people.communities:
+		if w.people.foraging.season_month(c.cell, 1) != 1:
+			var fr = w.people.foraging
+			runner._check(
+				fr.range_food(c.cell, 7, true) <= fr.range_food(c.cell, 1, true) + 0.001,
+				"%s на юге: в июле еды не больше, чем в январе" % c.name
+			)
+	# Годовой запас — по весам зимы из таблицы WINTER_WEIGHT (8 летних и 4 зимних «месяца»).
+	var cell0: Vector2i = w.people.communities[0].cell
+	var sum := 0.0
+	for mo in range(1, 13):
+		sum += f.range_food(cell0, mo, true)
+	runner._check(
+		is_equal_approx(snappedf(f.range_food_year(cell0), 0.001), snappedf(sum / 12.0, 0.001)),
+		"годовой запас = среднее по месяцам: %.3f и %.3f" % [f.range_food_year(cell0), sum / 12.0]
+	)
+
+
+## Холодная зима по полушариям (#113): на севере бьёт в январе, на юге — в июне–августе.
+func test_cold_winter_by_hemisphere() -> void:
+	var w = _world(1)
+	var d = w.disasters
+	var north := -1
+	var south := -1
+	for ch in d.chunk_count:
+		if d.season_month(ch, 1) == 1:
+			north = ch if north < 0 else north
+		else:
+			south = ch
+	runner._check(north >= 0 and south >= 0, "есть участки на севере и на юге")
+	d.cold.fill(0.0)
+	d.cold[north] = 0.6
+	d.cold[south] = 0.6
+	runner._check(d.cold_at(north, 1) > 0.0 and d.cold_at(north, 7) == 0.0, "север: холодная зима в январе")
+	for mo in [6, 7, 8]:
+		runner._check(d.cold_at(south, mo) > 0.0, "юг: холодная зима в месяце %d" % mo)
+	runner._check(d.cold_at(south, 1) == 0.0 and d.cold_at(south, 12) == 0.0, "юг: в декабре–январе зимы нет")
+	runner._check(d.need_factor(south, 7) > d.need_factor(south, 1), "юг: в июле нужно больше еды")
 
 
 ## Полный голод: еды нет совсем — община гибнет за один месячный шаг (≈ 3 дня без еды — смерть).
@@ -293,9 +417,12 @@ func test_disaster_effects() -> void:
 					runner._check(an.capacity(Animals.DEER, ch, 7) < q[ch], "засуха снижает ёмкость для дичи")
 			if d.cold[ch] > 0.0:
 				found_cold = true
-				runner._check(d.cold_at(ch, 1) > 0.0 and d.cold_at(ch, 7) == 0.0, "холодная зима — только зимой")
-				runner._check(d.need_factor(ch, 1) > 1.0, "в холодную зиму нужно больше еды")
-				runner._check(d.gather_factor(ch, 1) < d.gather_factor(ch, 7) + 0.001, "зимой собирают меньше")
+				# Зима и лето — по полушарию участка (на юге зима в июле).
+				var wm := 7 if d.season_month(ch, 1) != 1 else 1
+				var sm := 8 - wm
+				runner._check(d.cold_at(ch, wm) > 0.0 and d.cold_at(ch, sm) == 0.0, "холодная зима — только зимой")
+				runner._check(d.need_factor(ch, wm) > 1.0, "в холодную зиму нужно больше еды")
+				runner._check(d.gather_factor(ch, wm) < d.gather_factor(ch, sm) + 0.001, "зимой собирают меньше")
 				runner._check(d._chunk_t[ch] < Disasters.COLD_MAX_T, "холодная зима не в тропиках")
 		if found_drought and found_cold:
 			break

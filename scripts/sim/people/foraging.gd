@@ -15,6 +15,7 @@ extends RefCounted
 ## Только RefCounted и массивы: без узлов Godot. Случайности здесь нет.
 
 const Animals = preload("res://scripts/sim/animals.gd")
+const Climate = preload("res://scripts/sim/climate.gd")
 
 const BLOCK := 4  # сторона квадрата угодий, клетки
 const RANGE_BLOCKS := 1  # угодья: столько квадратов в каждую сторону от квадрата стоянки
@@ -36,7 +37,8 @@ const FERT_BASE := 0.4  # доля сбора на бесплодной земл
 const WINTER_COLD_T := -5.0
 const WINTER_WARM_T := 20.0
 const WINTER_MIN := 0.1
-## Вес зимы по месяцам (1 — полная зима, 0 — лето). Январь — первый. Как у зверей.
+## Вес зимы по месяцам северного полушария (1 — полная зима, 0 — лето). Январь — первый. Как у зверей.
+## В южном полушарии месяц сдвинут на полгода (Climate.season_month, по середине участка).
 const WINTER_WEIGHT := [1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0]
 ## Рыба в клетке воды за месяц: река и озеро, море у берега. Зимой — × FISH_WINTER.
 const FISH_FRESH := 1.0
@@ -75,6 +77,7 @@ var _pot_summer := PackedFloat32Array()
 var _pot_winter := PackedFloat32Array()
 var _land := PackedInt32Array()  # клеток суши в квадрате
 var _worn := {}  # квадраты с истощением > 0 (отрастают каждый месяц)
+var _winter_months := 0.0  # сумма WINTER_WEIGHT: столько «полных зим» в году
 
 
 func _init(world_map, world_animals = null, world_disasters = null) -> void:
@@ -89,6 +92,8 @@ func _init(world_map, world_animals = null, world_disasters = null) -> void:
 	_pot_winter.resize(n)
 	_land.resize(n)
 	depletion.resize(n)
+	for w in WINTER_WEIGHT:
+		_winter_months += w
 
 
 ## Квадрат клетки.
@@ -99,6 +104,14 @@ func block_of(cell: Vector2i) -> int:
 ## Участок карты клетки (cy * chunks_x + cx).
 func chunk_of(cell: Vector2i) -> int:
 	return (cell.y / map.chunk_size) * map.chunks_x + cell.x / map.chunk_size
+
+
+## Месяц m календаря «по сезону» для клетки: на юге — со сдвигом на полгода (как у зверей — по середине
+## участка), чтобы январь юга был летним.
+func season_month(cell: Vector2i, m: int) -> int:
+	var cs: int = map.chunk_size
+	var mid_y: int = (cell.y / cs) * cs + cs / 2
+	return Climate.season_month(m, Climate.latitude(mid_y, map.height))
 
 
 ## Сколько еды нужно общине в месяц (без катаклизмов).
@@ -122,10 +135,10 @@ func range_blocks(cell: Vector2i) -> PackedInt32Array:
 	return out
 
 
-## Запас еды угодий клетки в месяц m (1…12): full — без истощения, иначе — что осталось.
-## Засуха и холодная зима участка учтены.
+## Запас еды угодий клетки в месяц m календаря (1…12): full — без истощения, иначе — что осталось.
+## Зима — по полушарию клетки. Засуха и холодная зима участка учтены.
 func range_food(cell: Vector2i, m: int, full: bool = false) -> float:
-	var w: float = WINTER_WEIGHT[m - 1]
+	var w: float = WINTER_WEIGHT[season_month(cell, m) - 1]
 	var sum := 0.0
 	for b in range_blocks(cell):
 		_ensure(b)
@@ -138,13 +151,13 @@ func range_food(cell: Vector2i, m: int, full: bool = false) -> float:
 	return sum
 
 
-## Средний за год запас угодий без истощения и катаклизмов.
+## Средний за год запас угодий без истощения и катаклизмов (по весам зимы WINTER_WEIGHT).
 func range_food_year(cell: Vector2i) -> float:
 	var sum := 0.0
 	for b in range_blocks(cell):
 		_ensure(b)
-		sum += _pot_summer[b] * 7.0 + _pot_winter[b] * 5.0
-	return sum / 12.0
+		sum += _pot_summer[b] * (WINTER_WEIGHT.size() - _winter_months) + _pot_winter[b] * _winter_months
+	return sum / WINTER_WEIGHT.size()
 
 
 ## Сколько людей угодья кормят устойчиво (без охоты) — ёмкость для карточки и рождений.

@@ -36,7 +36,11 @@ var moves := 0
 var prev_cell := Vector2i(-1, -1)
 var moved_month := -1000
 var moved_year := 0
+## Средние сытость и силы за прошлый год (считаются в январе, до еды нового года): рождения и метрики.
+var last_year_satiety := 1.0
+var last_year_strength := 1.0
 var _sat_sum := 0.0  # сумма сытости за месяцы этого года
+var _str_sum := 0.0  # сумма сил за месяцы этого года
 var _sat_n := 0
 
 
@@ -49,9 +53,10 @@ func headcount() -> int:
 	return int(round(size()))
 
 
-## Учесть сытость месяца в среднем за год.
-func add_month_satiety(s: float) -> void:
-	_sat_sum += s
+## Учесть сытость и силы месяца в средних за год.
+func add_month(sat: float, str_now: float) -> void:
+	_sat_sum += sat
+	_str_sum += str_now
 	_sat_n += 1
 
 
@@ -60,9 +65,17 @@ func year_satiety() -> float:
 	return _sat_sum / _sat_n if _sat_n > 0 else 1.0
 
 
-## Начать новый год: сбросить сумму сытости.
-func reset_year() -> void:
+## Средние силы за месяцы этого года (нынешние, если месяцев ещё не было).
+func year_strength() -> float:
+	return _str_sum / _sat_n if _sat_n > 0 else strength
+
+
+## Закрыть год: запомнить средние сытость и силы прошлого года и начать новые суммы.
+func close_year() -> void:
+	last_year_satiety = year_satiety()
+	last_year_strength = year_strength()
 	_sat_sum = 0.0
+	_str_sum = 0.0
 	_sat_n = 0
 
 

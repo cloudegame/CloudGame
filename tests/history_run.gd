@@ -192,7 +192,8 @@ static func measure(w) -> Dictionary:
 	return v
 
 
-## Метрики людей (этап G2). Умершие от голода и кочевья — за прошедший год (по снимкам истории).
+## Метрики людей (этап G2) — за прошедший год: замер идёт 1 января, после январских шагов, поэтому
+## сытость — средняя за прошлый год (Community.close_year), катаклизмы — прошлого года, а не нового.
 static func _measure_people(w) -> Dictionary:
 	var p = w.people
 	var moves := 0
@@ -204,10 +205,10 @@ static func _measure_people(w) -> Dictionary:
 	return {
 		"people": p.total(),
 		"communities": float(p.alive_communities().size()),
-		"satiety": p.mean_satiety(),
+		"satiety": p.mean_last_year_satiety(),
 		"starved": starved - prev["starved"],
 		"moves": float(moves - prev["moves"]),
-		"disasters": float(w.disasters.current().size()),
+		"disasters": float(w.disasters.events_of(w.calendar.year() - 1).size()),
 	}
 
 
