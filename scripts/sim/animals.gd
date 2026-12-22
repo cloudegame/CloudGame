@@ -16,6 +16,7 @@ extends RefCounted
 ## Только RefCounted и массивы: без узлов Godot. Отображение читает численность через count()/population().
 
 const Calendar = preload("res://scripts/sim/calendar.gd")
+const Climate = preload("res://scripts/sim/climate.gd")
 
 const HERBIVORE := 0
 const PREDATOR := 1
@@ -87,12 +88,17 @@ const DT := 1.0 / MONTHS_PER_YEAR  # шаг — месяц, доля года
 const VEG_BASE := 0.2
 ## Доля ёмкости соседнего травоядного, которая давит на вид (олени и зайцы делят траву не полностью).
 const COMPETITION := 0.3
-## Зима: вес зимы по месяцам (1 — полная зима, 0 — лето). Январь — первый.
+## Зима: вес зимы по месяцам (1 — полная зима, 0 — лето). Январь — первый. Таблица для севера:
+## в южном полушарии месяц сдвигается на полгода (Climate.season_month).
 const WINTER_WEIGHT := [1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0]
 ## Рождения травоядных по месяцам (в среднем 1): весной и в начале лета.
 const BIRTH_SEASON := [0.0, 0.0, 0.5, 2.5, 3.5, 3.0, 1.5, 0.5, 0.5, 0.0, 0.0, 0.0]
-## Медведь спит с ноября по март включительно (номера месяцев 1…12).
+## Медведь спит с ноября по март включительно (номера месяцев 1…12, для севера; на юге — со сдвигом
+## на полгода).
 const BEAR_SLEEP_MONTHS := [11, 12, 1, 2, 3]
+## Медведь спит только там, где есть зима: средняя температура суши участка ниже этой, °C
+## (как COLD_MAX_T у катаклизмов; в тропиках и субтропиках зимы нет).
+const BEAR_SLEEP_MAX_T := 16.0
 const SLEEP_DEATH := 0.05  # доля спящих медведей, погибших за зиму (за год сна)
 ## Голод хищника, когда добычи в участке нет совсем: такая доля погибает за год.
 const STARVE_DEATH := 1.5
@@ -127,6 +133,10 @@ var pop := PackedFloat32Array()
 ## Ёмкость травоядного летом и зимой (без урожайности года) — индекс как у pop.
 var _k_summer := PackedFloat32Array()
 var _k_winter := PackedFloat32Array()
+## Участок в южном полушарии (1) — сезоны там на полгода позже.
+var _south := PackedByteArray()
+## В участке есть зима, при которой медведь спит (1).
+var _cold := PackedByteArray()
 ## Средняя пригодность участка для хищника (0…1) — индекс как у pop (у травоядных нули).
 var _habitat := PackedFloat32Array()
 var _year_quality := PackedFloat32Array()  # урожайность года по участкам
@@ -196,7 +206,19 @@ func capacity(s: int, chunk: int, m: int = -1) -> float:
 	if is_predator(s):
 		return _predator_capacity(s, chunk)
 	var i: int = s * chunk_count + chunk
-	return lerpf(_k_summer[i], _k_winter[i], WINTER_WEIGHT[m - 1]) * _year_quality[chunk]
+	return lerpf(_k_summer[i], _k_winter[i], WINTER_WEIGHT[season_month(chunk, m) - 1]) * _year_quality[chunk]
+
+
+## Месяц сезона в участке: на юге времена года на полгода позже (Climate.season_month).
+func season_month(chunk: int, m: int = -1) -> int:
+	if m < 0:
+		m = month
+	return Climate.season_month(m, 1.0) if _south[chunk] else m
+
+
+## Участок в южном полушарии.
+func is_south(chunk: int) -> bool:
+	return _south[chunk] == 1
 
 
 ## Летняя и зимняя ёмкость травоядного без урожайности года (для тестов и отображения).
@@ -223,9 +245,12 @@ func prey_food(s: int, chunk: int) -> float:
 	return f
 
 
-## Медведь спит в месяц m (1…12).
-static func is_sleeping(s: int, m: int) -> bool:
-	return s == BEAR and m in BEAR_SLEEP_MONTHS
+## Вид s спит в участке в месяц m (1…12; по умолчанию текущий): только медведь, только где есть зима,
+## и в зимние месяцы своего полушария.
+func is_sleeping(s: int, chunk: int, m: int = -1) -> bool:
+	if s != BEAR or not _cold[chunk]:
+		return false
+	return season_month(chunk, m) in BEAR_SLEEP_MONTHS
 
 
 ## Шаг месяца (подписка на планировщик). cal — календарь мира, его месяц уже новый.
@@ -253,6 +278,8 @@ func _build_capacity() -> void:
 	_k_winter.resize(n)
 	_habitat.resize(n)
 	_land_cells.resize(chunk_count)
+	var t_sum := PackedFloat32Array()
+	t_sum.resize(chunk_count)
 	for y in map.height:
 		var cy: int = y / cs
 		for x in map.width:
@@ -262,6 +289,7 @@ func _build_capacity() -> void:
 				continue  # море и озёра
 			var c: int = cy * cw + x / cs
 			_land_cells[c] += 1
+			t_sum[c] += map.temperature[i]
 			var veg := minf(VEG_BASE + map.fertility[i], 1.0)
 			for s in n_species:
 				var sp: Dictionary = SPECIES[s]
@@ -277,6 +305,13 @@ func _build_capacity() -> void:
 	var cells := float(cs * cs)
 	for i in n:
 		_habitat[i] /= cells
+	# Полушарие — по широте середины участка; зима — по средней температуре его суши.
+	_south.resize(chunk_count)
+	_cold.resize(chunk_count)
+	for c in chunk_count:
+		var mid_y: int = (c / cw) * cs + cs / 2
+		_south[c] = 1 if Climate.latitude(mid_y, map.height) > 0.0 else 0
+		_cold[c] = 1 if _land_cells[c] > 0 and t_sum[c] / _land_cells[c] < BEAR_SLEEP_MAX_T else 0
 
 
 func _build_neighbors() -> void:
@@ -340,7 +375,7 @@ func _step_herbivores_and_predation() -> void:
 		eaten[DEER] = 0.0
 		eaten[HARE] = 0.0
 		for p in [WOLF, BEAR]:
-			if is_sleeping(p, month) or pop[p * cc + c] <= 0.0:
+			if is_sleeping(p, c) or pop[p * cc + c] <= 0.0:
 				continue
 			_hunt(p, c, eaten)
 		for s in [DEER, HARE]:
@@ -380,13 +415,12 @@ func _hunt(p: int, c: int, eaten: Array) -> void:
 func _step_predators() -> void:
 	for p in [WOLF, BEAR]:
 		var r: float = SPECIES[p]["growth"]
-		var sleeping := is_sleeping(p, month)
 		for c in chunk_count:
 			var i: int = p * chunk_count + c
 			var n: float = pop[i]
 			if n <= 0.0:
 				continue
-			if sleeping:
+			if is_sleeping(p, c):
 				n -= n * SLEEP_DEATH / BEAR_SLEEP_MONTHS.size()
 			else:
 				var k := _predator_capacity(p, c)
@@ -400,8 +434,6 @@ func _step_predators() -> void:
 ## Расселение вида s: часть зверей уходит в соседний участок с запасом места.
 ## Считается по копии численности, чтобы порядок обхода участков не влиял на итог.
 func _disperse(s: int) -> void:
-	if is_sleeping(s, month):
-		return
 	var cc := chunk_count
 	var base := s * cc
 	var src := pop.slice(base, base + cc)
@@ -414,8 +446,8 @@ func _disperse(s: int) -> void:
 		room[c] = maxf(cap[c] - src[c], 0.0)
 	for c in cc:
 		var n: float = src[c]
-		if n <= 0.0:
-			continue
+		if n <= 0.0 or is_sleeping(s, c):
+			continue  # спящие медведи не уходят
 		var crowd: float = n / cap[c] if cap[c] > 0.0 else 2.0
 		# Звери уходят группой — в соседний участок, где просторнее всего (больше доля свободного места).
 		var nb: PackedInt32Array = _neighbors[c]
