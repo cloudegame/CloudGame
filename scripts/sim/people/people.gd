@@ -6,8 +6,17 @@ extends RefCounted
 ## Народ — соседние общины одного континента (дальние и заморские общины — другие народы): у каждого
 ## народа свой язык из языковых семей (#37), и имя рода дано на нём.
 ## Раз в год (через планировщик): рождения, взросление, старение и смерти по возрастам (константы ниже).
-## Пока еды в модели нет (этап G2), рост сдерживает только теснота: чем ближе община к ёмкости округи,
-## тем меньше рождений. Год от года то удачный, то тяжёлый (случайность через world.rng).
+## Год от года то удачный, то тяжёлый (случайность через world.rng).
+##
+## Этап G2 — еда и голод, раз в месяц (через планировщик, после зверей и катаклизмов):
+## - община добывает еду собирательством, рыбной ловлей и охотой (foraging.gd), угодья истощаются;
+## - голод (решение владельца): при нехватке еды сначала падают силы (strength) и рождения,
+##   затем растёт смертность. Полный голод (еды нет совсем) убивает за один месячный шаг
+##   (≈ 3 дня без еды — смерть; общине — пропорционально доле нехватки);
+## - кочевание: когда еды вокруг мало (голод или истощённые угодья), община уходит на соседнее
+##   место (MOVE_STEP квадратов угодий в одну из 8 сторон), если там заметно больше еды, лучше у воды;
+## - засуха и холодная зима (disasters.gd) уменьшают еду.
+## Рост сдерживает еда: рождения × сытость года² × силы и теснота относительно ёмкости угодий.
 ##
 ## Только RefCounted и массивы: без узлов Godot. Отображение читает communities и peoples.
 
@@ -15,6 +24,7 @@ const Community = preload("res://scripts/sim/people/community.gd")
 const Language = preload("res://scripts/sim/names/language.gd")
 const NameGenerator = preload("res://scripts/sim/names/name_generator.gd")
 const Families = preload("res://scripts/sim/names/families.gd")
+const Foraging = preload("res://scripts/sim/people/foraging.gd")
 
 # --- Старт мира ---
 const START_COMMUNITIES := Vector2i(5, 15)  # сколько общин в начале (от и до)
@@ -46,10 +56,24 @@ const WATER_RADIUS := 2
 const SEA_ONLY := 0.8  # только море рядом (нет пресной воды)
 const NO_WATER := 0.3
 
-# --- Ёмкость округи (пока без еды: только теснота) ---
-const RANGE_RADIUS := 5  # округа общины, клетки (квадрат вокруг стоянки)
-const CAP_BASE := 40.0  # людей при самой плохой округе
-const CAP_RANGE := 160.0  # ещё столько при самой лучшей
+# --- Голод (по решению владельца: сначала силы и рост, потом смертность) ---
+## Силы падают на (доля нехватки еды × WEAKEN) за месяц, в сытый месяц восстанавливаются на RECOVER.
+const WEAKEN := 1.0
+const RECOVER := 0.25
+## Смертей от голода за месяц: численность × доля нехватки × (1 − силы)² × HUNGER_DEATH.
+## Пока силы есть, умирают немногие (квадрат); полный голод (силы 0) — вся община за месяц.
+const HUNGER_DEATH := 1.0
+const VULNERABLE := 1.3  # дети и старики умирают от голода чаще взрослых во столько раз
+const FED_POWER := 2.0  # рождения × (средняя сытость года)^FED_POWER × силы
+
+# --- Кочевание ---
+const MOVE_COOLDOWN := 3  # месяцев после перехода община не уходит снова
+const MOVE_SATIETY := 0.97  # сытость ниже — пора искать место
+const MOVE_DEPLETION := 0.4  # или угодья истощены сильнее этого
+const MOVE_GAIN := 1.1  # уходят, если на новом месте еды больше во столько раз
+const MOVE_STEP := 3  # переход: столько квадратов угодий (по Foraging.BLOCK клеток) в одну из 8 сторон
+const CAMP_MIN_DIST := 8.0  # стоянки разных общин не ближе стольких клеток
+const NEIGHBOR_PENALTY := 0.5  # место рядом с чужими угодьями (ближе 2 × MOVE_STEP квадратов) — еды × это
 
 # --- Жизнь по годам (доли в год) ---
 const BIRTHS_PER_ADULT := 0.12  # рождений на взрослого в год при просторе
@@ -65,17 +89,27 @@ const MIN_ALIVE := 2.0  # меньше стольких людей — род у
 
 var map
 var rng: RandomNumberGenerator
+var animals  # звери (для охоты) или null
+var disasters  # катаклизмы или null
+var foraging  # еда: угодья, собирательство, охота (Foraging)
+var month := 1  # текущий месяц модели
+var months := 0  # месяцев с начала мира (для паузы между кочевьями)
 var communities: Array = []  # Community (угасшие остаются в списке с alive = false — для истории)
 ## Народы: {id, family, language_id, continent, names (NameGenerator), name}.
 var peoples: Array = []
 var year := 1  # текущий год модели (обновляется каждый шаг)
 var _next_id := 1
 var _family_order: Array = []  # языковые семьи в порядке раздачи народам
+var _camp_cache := {}  # квадрат угодий → лучшая клетка для стоянки в нём (-1 — нет)
 
 
-func _init(world_map, world_rng: RandomNumberGenerator) -> void:
+func _init(world_map, world_rng: RandomNumberGenerator, world_animals = null, world_disasters = null) -> void:
 	map = world_map
 	rng = world_rng
+	animals = world_animals
+	disasters = world_disasters
+	foraging = Foraging.new(map, animals, disasters)
+	_camp_cache = {}
 	_place_communities()
 
 
@@ -127,6 +161,38 @@ func step_year(cal) -> void:
 			_live_year(c)
 
 
+## Шаг месяца (подписка на планировщик, после зверей и катаклизмов): еда, голод, кочевание.
+func step_month(cal) -> void:
+	month = cal.month()
+	months += 1
+	foraging.regrow()
+	for c in communities:
+		if c.alive:
+			_eat(c)
+	for c in communities:
+		if c.alive and _wants_to_move(c):
+			_try_move(c)
+
+
+## Всего людей, умерших от голода с начала мира.
+func starved_total() -> float:
+	var sum := 0.0
+	for c in communities:
+		sum += c.starved
+	return sum
+
+
+## Средняя сытость живых общин (взвешенная по численности), 0…1.
+func mean_satiety() -> float:
+	var sum := 0.0
+	var n := 0.0
+	for c in communities:
+		if c.alive:
+			sum += c.satiety * c.size()
+			n += c.size()
+	return sum / n if n > 0.0 else 1.0
+
+
 ## Пригодность клетки для жизни (0…1): климат, плодородие, рельеф. Вода рядом — отдельно (water_factor).
 func suitability(i: int) -> float:
 	if map.biome[i] == map.BIOME_NONE:
@@ -158,19 +224,9 @@ func water_factor(x: int, y: int) -> float:
 	return SEA_ONLY if sea else NO_WATER
 
 
-## Ёмкость округи клетки (x, y): средняя пригодность клеток в квадрате RANGE_RADIUS (вода — 0).
+## Ёмкость угодий клетки (x, y): сколько людей они кормят устойчиво (Foraging.capacity_at).
 func range_capacity(x: int, y: int) -> float:
-	var sum := 0.0
-	var n := 0
-	for dy in range(-RANGE_RADIUS, RANGE_RADIUS + 1):
-		for dx in range(-RANGE_RADIUS, RANGE_RADIUS + 1):
-			var nx := x + dx
-			var ny := y + dy
-			if not map.in_bounds(nx, ny):
-				continue
-			sum += suitability(map.index(nx, ny))
-			n += 1
-	return CAP_BASE + CAP_RANGE * (sum / maxf(n, 1.0))
+	return foraging.capacity_at(Vector2i(x, y))
 
 
 ## --------------------------------------------------------------- старт мира
@@ -316,8 +372,12 @@ func _people_for(continent: int, cell: Vector2i) -> Dictionary:
 
 func _live_year(c) -> void:
 	var luck := 1.0 + rng.randf_range(-YEAR_SPREAD, YEAR_SPREAD)
-	var crowd := clampf(1.0 - c.size() / c.capacity, 0.0, 1.0)
-	var births: float = c.adults * BIRTHS_PER_ADULT * (CROWD_BIRTHS + (1.0 - CROWD_BIRTHS) * crowd) * luck
+	var crowd := clampf(1.0 - c.size() / maxf(c.capacity, 1.0), 0.0, 1.0)
+	# Голодный год — меньше рождений (сытость года² × силы).
+	var sat: float = c.year_satiety()
+	var fed: float = pow(sat, FED_POWER) * c.strength
+	c.reset_year()
+	var births: float = c.adults * BIRTHS_PER_ADULT * (CROWD_BIRTHS + (1.0 - CROWD_BIRTHS) * crowd) * luck * fed
 	var grown: float = c.children / CHILD_YEARS
 	var aged: float = c.adults / ADULT_YEARS
 	var child_deaths: float = c.children * CHILD_DEATH / luck
@@ -328,3 +388,134 @@ func _live_year(c) -> void:
 	c.elders = maxf(0.0, c.elders + aged - elder_deaths)
 	if c.size() < MIN_ALIVE:
 		c.alive = false
+
+
+## --------------------------------------------------------------- еда и голод
+
+
+## Месяц еды общины: добыть, насытиться или голодать (сначала падают силы, потом люди умирают).
+func _eat(c) -> void:
+	var f: Dictionary = foraging.feed(c, month)
+	var need: float = f["need"]
+	var food: float = f["gathered"] + f["hunted"]
+	c.food_need = need
+	c.food_gathered = f["gathered"]
+	c.food_hunted = f["hunted"]
+	c.satiety = clampf(food / need, 0.0, 1.0) if need > 0.0 else 1.0
+	c.add_month_satiety(c.satiety)
+	var hunger: float = 1.0 - c.satiety
+	if hunger <= 0.0:
+		c.strength = minf(1.0, c.strength + RECOVER)
+		return
+	c.strength = maxf(0.0, c.strength - hunger * WEAKEN)
+	var weak: float = 1.0 - c.strength
+	var deaths: float = c.size() * hunger * weak * weak * HUNGER_DEATH
+	if deaths <= 0.0:
+		return
+	# Смерти по возрастам: дети и старики уязвимее (VULNERABLE), но не больше, чем людей.
+	var weight: float = (c.children + c.elders) * VULNERABLE + c.adults
+	var k := minf(deaths / weight, 1.0 / VULNERABLE)
+	var before: float = c.size()
+	c.children = maxf(0.0, c.children - c.children * k * VULNERABLE)
+	c.elders = maxf(0.0, c.elders - c.elders * k * VULNERABLE)
+	c.adults = maxf(0.0, c.adults - c.adults * k)
+	if deaths >= before:
+		c.children = 0.0
+		c.elders = 0.0
+		c.adults = 0.0
+	c.starved += before - c.size()
+	if c.size() < MIN_ALIVE:
+		c.alive = false
+
+
+## --------------------------------------------------------------- кочевание
+
+
+func _wants_to_move(c) -> bool:
+	if months - c.moved_month < MOVE_COOLDOWN:
+		return false
+	return c.satiety < MOVE_SATIETY or foraging.range_depletion(c.cell) > MOVE_DEPLETION
+
+
+## Перейти на соседнее место, где еды заметно больше (с водой рядом лучше). Остаться, если такого нет.
+func _try_move(c) -> void:
+	var here: float = _place_score(c, c.cell)
+	var best_cell := Vector2i(-1, -1)
+	var best: float = here * MOVE_GAIN
+	var bx: int = c.cell.x / Foraging.BLOCK
+	var by: int = c.cell.y / Foraging.BLOCK
+	var cont: int = map.continent[map.index(c.cell.x, c.cell.y)]
+	for d in [
+		Vector2i(1, 0),
+		Vector2i(-1, 0),
+		Vector2i(0, 1),
+		Vector2i(0, -1),
+		Vector2i(1, 1),
+		Vector2i(1, -1),
+		Vector2i(-1, 1),
+		Vector2i(-1, -1)
+	]:
+		var nbx: int = bx + d.x * MOVE_STEP
+		var nby: int = by + d.y * MOVE_STEP
+		if nbx < 0 or nby < 0 or nbx >= foraging.blocks_x or nby >= foraging.blocks_y:
+			continue
+		var cell := _camp_in_block(nby * foraging.blocks_x + nbx)
+		if cell.x < 0 or map.continent[map.index(cell.x, cell.y)] != cont:
+			continue  # пешком через море не уйти
+		if _too_close(c, cell):
+			continue
+		var s := _place_score(c, cell)
+		if s > best:
+			best = s
+			best_cell = cell
+	if best_cell.x < 0:
+		return
+	c.prev_cell = c.cell
+	c.cell = best_cell
+	c.chunk = foraging.chunk_of(best_cell)
+	c.capacity = range_capacity(best_cell.x, best_cell.y)
+	c.moved_month = months
+	c.moved_year = year
+	c.moves += 1
+
+
+## Оценка места для общины: сколько еды она добудет там за месяц × вода рядом; рядом с чужими — меньше.
+func _place_score(c, cell: Vector2i) -> float:
+	var s: float = foraging.food_estimate(c, cell, month) * water_factor(cell.x, cell.y)
+	var near := float(2 * MOVE_STEP * Foraging.BLOCK)
+	for o in communities:
+		if o != c and o.alive and Vector2(o.cell - cell).length() < near:
+			s *= NEIGHBOR_PENALTY
+	return s
+
+
+## Чужая стоянка ближе CAMP_MIN_DIST клеток.
+func _too_close(c, cell: Vector2i) -> bool:
+	for o in communities:
+		if o != c and o.alive and Vector2(o.cell - cell).length() < CAMP_MIN_DIST:
+			return true
+	return false
+
+
+## Лучшая клетка для стоянки в квадрате угодий b: суша (берег реки можно), пригодность × вода рядом.
+func _camp_in_block(b: int) -> Vector2i:
+	if _camp_cache.has(b):
+		return _camp_cache[b]
+	var x0: int = (b % foraging.blocks_x) * Foraging.BLOCK
+	var y0: int = (b / foraging.blocks_x) * Foraging.BLOCK
+	var best := Vector2i(-1, -1)
+	var best_s := 0.0
+	for y in range(y0, mini(y0 + Foraging.BLOCK, map.height)):
+		for x in range(x0, mini(x0 + Foraging.BLOCK, map.width)):
+			var i: int = map.index(x, y)
+			if map.water[i] != map.WATER_NONE and map.water[i] != map.WATER_RIVER:
+				continue
+			var s := suitability(i)
+			if s <= 0.0:
+				continue
+			s *= water_factor(x, y)
+			if s > best_s:
+				best_s = s
+				best = Vector2i(x, y)
+	_camp_cache[b] = best
+	return best

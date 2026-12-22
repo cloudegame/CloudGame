@@ -1,0 +1,114 @@
+extends Node2D
+## Катаклизмы на карте мира (этап G2, #101). Только отображение: читает world.disasters.
+##
+## Засуха и холодная зима этого года — полупрозрачный круг над областью события с пунктирным краем
+## и подписью («Засуха, год 12»). Подпись всегда одного размера на экране. Пока событий нет — пусто.
+## Под значками общин и зверей, над картой.
+
+const Disasters = preload("res://scripts/sim/disasters.gd")
+
+const DROUGHT_FILL := Color(0.85, 0.55, 0.15, 0.24)
+const DROUGHT_RIM := Color(0.7, 0.4, 0.08, 0.9)
+const COLD_FILL := Color(0.72, 0.88, 1.0, 0.24)
+const COLD_RIM := Color(0.45, 0.7, 0.95, 0.8)
+const RIM_PX := 3.0  # толщина края на экране
+const DASH_PX := 10.0  # длина штриха края на экране
+const LABEL_FONT := 14
+const LABEL_TEXT := Color("fff4d6")
+const LABEL_OUTLINE := Color(0, 0, 0, 0.8)
+const LABEL_OUTLINE_PX := 4
+## Подпись не выше стольких пикселей экрана от верха кадра (там панель времени) и не ближе LABEL_MARGIN_PX к краям.
+const LABEL_TOP_PX := 90.0
+const LABEL_MARGIN_PX := 8.0
+const SEGMENTS := 64  # штрихов на окружности не меньше
+const SEGMENTS_MAX := 720  # и не больше (вблизи круг огромный)
+## На местности (вблизи) круги бледнее, чтобы не закрывать землю.
+const TERRAIN_ALPHA := 0.5
+
+var world
+var cell_px := 8.0
+var _view := Rect2()
+var _zoom := 1.0
+var _alpha := 1.0
+var _shown_year := -1
+
+
+func setup(w, world_cell_px: float) -> void:
+	world = w
+	cell_px = world_cell_px
+
+
+## Камера сдвинулась или прошёл день: перерисовать. blend — сколько видно местности (0…1).
+func update_view(view: Rect2, z: float, blend: float) -> void:
+	_view = view
+	_zoom = z
+	_alpha = lerpf(1.0, TERRAIN_ALPHA, blend)
+	_shown_year = world.disasters.year
+	queue_redraw()
+
+
+## Текст подписи события.
+static func label_text(e: Dictionary) -> String:
+	return "%s, год %d" % [Disasters.TITLES.get(e["kind"], e["kind"]), e["year"]]
+
+
+## Центр и радиус события в пикселях мира.
+func event_circle(e: Dictionary) -> Rect2:
+	var center := (Vector2(e["x"], e["y"]) + Vector2(0.5, 0.5)) * cell_px
+	var r: float = e["radius"] * cell_px
+	return Rect2(center - Vector2(r, r), Vector2(r, r) * 2.0)
+
+
+func _draw() -> void:
+	if world == null:
+		return
+	var k := 1.0 / maxf(_zoom, 0.001)  # пиксель экрана в пикселях мира
+	var font := ThemeDB.fallback_font
+	for e in world.disasters.current():
+		var box := event_circle(e)
+		if not box.intersects(_view):
+			continue
+		var center := box.get_center()
+		var r := box.size.x * 0.5
+		var cold: bool = e["kind"] == Disasters.COLD_WINTER
+		var fill: Color = COLD_FILL if cold else DROUGHT_FILL
+		var rim: Color = COLD_RIM if cold else DROUGHT_RIM
+		draw_circle(center, r, Color(fill, fill.a * _alpha))
+		_draw_dashed_circle(center, r, Color(rim, rim.a * _alpha), RIM_PX * k, DASH_PX * k)
+		# Подпись над верхним краем круга, постоянного размера на экране.
+		var text := label_text(e)
+		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT)
+		draw_set_transform(label_anchor(center, r, size * k), 0.0, Vector2(k, k))
+		var base := Vector2(-size.x * 0.5, -4.0)
+		var outline := Color(LABEL_OUTLINE, LABEL_OUTLINE.a * _alpha)
+		draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT, LABEL_OUTLINE_PX, outline)
+		draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT, Color(LABEL_TEXT, _alpha))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Где подпись события (низ середины строки, пиксели мира): над верхним краем круга; если край выше кадра —
+## у верха кадра под панелью времени, но не ниже нижнего края круга. text_size — размер строки в пикселях мира.
+func label_anchor(center: Vector2, r: float, text_size: Vector2) -> Vector2:
+	var k := 1.0 / maxf(_zoom, 0.001)
+	var top := _view.position.y + LABEL_TOP_PX * k + text_size.y
+	var y := clampf(center.y - r, minf(top, center.y + r), center.y + r)
+	var half := text_size.x * 0.5 + LABEL_MARGIN_PX * k
+	var x := center.x
+	if _view.size.x > text_size.x + LABEL_MARGIN_PX * k * 2.0:
+		x = clampf(x, _view.position.x + half, _view.end.x - half)
+	return Vector2(x, y)
+
+
+## Пунктирная окружность: штрихи длиной dash через такой же промежуток.
+func _draw_dashed_circle(center: Vector2, r: float, color: Color, width: float, dash: float) -> void:
+	var steps := clampi(int(TAU * r / maxf(dash, 0.001)), SEGMENTS, SEGMENTS_MAX)
+	steps += steps % 2
+	var points := PackedVector2Array()
+	for j in steps:
+		if j % 2 == 1:
+			continue
+		var a0 := TAU * j / steps
+		var a1 := TAU * (j + 1) / steps
+		points.append(center + Vector2(cos(a0), sin(a0)) * r)
+		points.append(center + Vector2(cos(a1), sin(a1)) * r)
+	draw_multiline(points, color, width)

@@ -3,7 +3,9 @@ extends Node2D
 ##
 ## Каждая живая родовая община — значок на месте стоянки (шатёр и костёр в круге цвета народа),
 ## под значком — численность. Значок всегда ICON_PX на экране, на любом масштабе.
-## Клик по значку открывает карточку общины (имя рода, народ и язык, численность по возрастам),
+## Община недавно перекочевала (в этом или прошлом году) — пунктир от старой стоянки к новой (#101).
+## Голодная община — значок с красным краем.
+## Клик по значку открывает карточку общины (имя рода, народ и язык, численность по возрастам, еда),
 ## клик мимо значков — закрывает. Пока карточка простая; полные карточки — этап I.
 ## Значок рисуется кодом; когда художник нарисует значок стоянки для карты, его можно подставить в _draw_icon.
 
@@ -24,6 +26,12 @@ const FIRE := Color("e0702a")
 const FIRE_CORE := Color("ffd27a")
 const SHADOW := Color(0.11, 0.16, 0.25, 0.35)
 const SELECT_RING := Color("ffd98a")
+const HUNGRY_RING := Color("d8342a")  # голодная община (сытость ниже HUNGRY_SATIETY)
+const HUNGRY_SATIETY := 0.9
+const TRAIL := Color(1.0, 0.96, 0.84, 0.85)  # пунктир кочевья
+const TRAIL_PX := 2.0  # толщина на экране
+const TRAIL_DASH_PX := 6.0
+const TRAIL_YEARS := 1  # пунктир виден столько лет после перехода (и в год перехода)
 ## Цвет кольца народа (по номеру народа, по кругу).
 const PEOPLE_COLORS := [
 	Color("a8322a"),
@@ -35,7 +43,7 @@ const PEOPLE_COLORS := [
 ]
 ## На местности (вблизи) значки чуть прозрачнее, чтобы не закрывать землю.
 const TERRAIN_ALPHA := 0.85
-const CARD_POS := Vector2(16, 140)  # карточка: левый верхний угол на экране
+const CARD_POS := Vector2(16, 96)  # карточка: левый верхний угол на экране
 const CARD_WIDTH := 300.0
 
 var world
@@ -120,6 +128,9 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var area := _view.grow(ICON_PX * k * 2.0)
 	for c in world.people.alive_communities():
+		if has_trail(c):
+			_draw_trail(c, k)
+	for c in world.people.alive_communities():
 		var center := icon_center(c)
 		if not area.has_point(center):
 			continue
@@ -134,6 +145,35 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Видно ли кочевье общины: переходила недавно (в этом или прошлом году).
+func has_trail(c) -> bool:
+	return c.prev_cell.x >= 0 and world.people.year - c.moved_year <= TRAIL_YEARS
+
+
+## Пунктир от старой стоянки к новой (в пикселях мира; k — пиксель экрана).
+func _draw_trail(c, k: float) -> void:
+	var a := icon_center_cell(c.prev_cell)
+	var b := icon_center(c)
+	var len := a.distance_to(b)
+	if len <= 0.0:
+		return
+	var dash := TRAIL_DASH_PX * k
+	var n := mini(int(len / dash), 400)
+	var points := PackedVector2Array()
+	for j in range(0, n, 2):
+		points.append(a.lerp(b, float(j) / n))
+		points.append(a.lerp(b, float(j + 1) / n))
+	if points.is_empty():
+		return
+	draw_multiline(points, Color(TRAIL, TRAIL.a * _alpha), TRAIL_PX * k)
+	draw_circle(a, 2.5 * k, Color(TRAIL, TRAIL.a * _alpha))  # старая стоянка — точка
+
+
+## Центр клетки в пикселях мира.
+func icon_center_cell(cell: Vector2i) -> Vector2:
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * cell_px
+
+
 ## Значок в координатах экрана вокруг (0, 0): тень, обод, кольцо цвета народа, светлое поле, шатёр, костёр.
 func _draw_icon(c, is_selected: bool) -> void:
 	var r := ICON_PX * 0.5
@@ -141,7 +181,7 @@ func _draw_icon(c, is_selected: bool) -> void:
 	if is_selected:
 		draw_circle(Vector2.ZERO, r + 3.0, Color(SELECT_RING, a))
 	draw_circle(Vector2(0.6, 0.8), r, Color(SHADOW, SHADOW.a * a))
-	draw_circle(Vector2.ZERO, r, Color(RIM, a))
+	draw_circle(Vector2.ZERO, r, Color(HUNGRY_RING if c.satiety < HUNGRY_SATIETY else RIM, a))
 	draw_circle(Vector2.ZERO, r - 1.0, Color(PEOPLE_COLORS[c.people_id % PEOPLE_COLORS.size()], a))
 	draw_circle(Vector2.ZERO, r - 3.5, Color(PAPER, a))
 	# Шатёр: треугольник с тёмным входом.
@@ -188,10 +228,13 @@ func _fill_card() -> void:
 	_card_sub.text = "родовая община, народ " + p.people_name(c)
 	var facts := [
 		["Численность", people_text(c.headcount())],
-		["Дети", str(int(round(c.children)))],
-		["Взрослые", str(int(round(c.adults)))],
-		["Старики", str(int(round(c.elders)))],
+		["Дети, взрослые, старики", "%d, %d, %d" % [round(c.children), round(c.adults), round(c.elders)]],
 		["Язык", "%s семья" % p.family_title(c)],
+		["Сытость, силы", "%d%%, %d%%" % [round(c.satiety * 100.0), round(c.strength * 100.0)]],
+		["Еда за месяц", food_text(c)],
+		["Угодья кормят", people_text(int(round(c.capacity)))],
+		["Умерло от голода", str(int(round(c.starved)))],
+		["Кочевий", str(c.moves)],
 		["Стоянка", "клетка %d, %d" % [c.cell.x, c.cell.y]],
 		["С года", str(c.founded_year)],
 	]
@@ -209,6 +252,11 @@ func _fill_card() -> void:
 	for j in facts.size():
 		labels[j * 2].text = facts[j][0]
 		labels[j * 2 + 1].text = facts[j][1]
+
+
+## «сбор 30, охота 8 из 40»: еда прошлого месяца в человеко-месяцах (сколько собрано, добыто, нужно).
+static func food_text(c) -> String:
+	return "сбор %d, охота %d из %d" % [round(c.food_gathered), round(c.food_hunted), round(c.food_need)]
 
 
 ## «1 человек», «3 человека», «25 человек».

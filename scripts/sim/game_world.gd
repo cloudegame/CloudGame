@@ -12,6 +12,7 @@ const Animals = preload("res://scripts/sim/animals.gd")
 const People = preload("res://scripts/sim/people/people.gd")
 const History = preload("res://scripts/sim/history.gd")
 const Lakes = preload("res://scripts/sim/lakes.gd")
+const Disasters = preload("res://scripts/sim/disasters.gd")
 
 var params
 var rng := RandomNumberGenerator.new()
@@ -19,6 +20,7 @@ var map
 var calendar
 var scheduler
 var animals  # дикие животные: популяции по участкам (этап F)
+var disasters  # катаклизмы: засуха и холодная зима (этап G2)
 var people  # люди: родовые общины и народы (этап G)
 var history  # снимки состояния мира раз в год (основа машины времени)
 var lakes  # наполненность солёных озёр по годам (#55)
@@ -40,10 +42,14 @@ func _init(p = null) -> void:
 	scheduler = Scheduler.new(calendar)
 	animals = Animals.new(map, rng)
 	scheduler.subscribe(Scheduler.Period.MONTHLY, animals.step_month)
-	people = People.new(map, rng)
+	# Порядок месячного шага: звери (урожайность года) → катаклизмы (в январе — новые) → еда людей.
+	disasters = Disasters.new(map, rng, animals)
+	scheduler.subscribe(Scheduler.Period.MONTHLY, disasters.step_month)
+	people = People.new(map, rng, animals, disasters)
+	scheduler.subscribe(Scheduler.Period.MONTHLY, people.step_month)
 	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_year)
 	history = History.new()
-	history.record(calendar.year(), people)
+	history.record(calendar.year(), people, disasters)
 	scheduler.subscribe(Scheduler.Period.YEARLY, _record_history)
 	lakes = Lakes.new(map, rng)
 	scheduler.subscribe(Scheduler.Period.YEARLY, lakes.step_year)
@@ -62,4 +68,4 @@ func step_days(n: int) -> void:
 
 ## Снимок истории на начало нового года (после шага всех годовых систем).
 func _record_history(cal) -> void:
-	history.record(cal.year(), people)
+	history.record(cal.year(), people, disasters)

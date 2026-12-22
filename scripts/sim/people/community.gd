@@ -13,7 +13,8 @@ var children := 0.0  # до 15 лет
 var adults := 0.0  # 15–49 лет
 var elders := 0.0  # 50 лет и старше
 
-var satiety := 1.0  # сытость 0…1 (еда и голод — этап G2; пока всегда сыты)
+var satiety := 1.0  # сытость прошлого месяца 0…1: еда / нужда (этап G2)
+var strength := 1.0  # силы 0…1: падают от голода раньше, чем люди начинают умирать (этап G2)
 var health := 1.0  # здоровье 0…1 (болезни — позже)
 var culture := {}  # заготовка культуры: обычаи, ремёсла (этап G4)
 var faith := {}  # заготовка веры: духи, обряды (этап G4)
@@ -21,9 +22,22 @@ var techs: Array = []  # технологии (идентификаторы; э�
 
 var cell := Vector2i.ZERO  # клетка мира, где стоит стоянка
 var chunk := 0  # участок мира (cy * chunks_x + cx)
-var capacity := 0.0  # сколько людей прокормит округа (пока без расчёта еды — этап G2)
+var capacity := 0.0  # сколько людей угодья кормят устойчиво (собирательство, без охоты)
 var founded_year := 1
 var alive := true
+
+## Еда прошлого месяца (человеко-месяцы): нужно, собрано (растения и рыба), добыто охотой.
+var food_need := 0.0
+var food_gathered := 0.0
+var food_hunted := 0.0
+var starved := 0.0  # умерло от голода с основания
+## Кочевание: сколько раз переходила, откуда пришла в последний раз, когда (месяц модели и год).
+var moves := 0
+var prev_cell := Vector2i(-1, -1)
+var moved_month := -1000
+var moved_year := 0
+var _sat_sum := 0.0  # сумма сытости за месяцы этого года
+var _sat_n := 0
 
 
 func size() -> float:
@@ -33,6 +47,23 @@ func size() -> float:
 ## Численность целым числом людей.
 func headcount() -> int:
 	return int(round(size()))
+
+
+## Учесть сытость месяца в среднем за год.
+func add_month_satiety(s: float) -> void:
+	_sat_sum += s
+	_sat_n += 1
+
+
+## Средняя сытость за месяцы этого года (1, если месяцев ещё не было).
+func year_satiety() -> float:
+	return _sat_sum / _sat_n if _sat_n > 0 else 1.0
+
+
+## Начать новый год: сбросить сумму сытости.
+func reset_year() -> void:
+	_sat_sum = 0.0
+	_sat_n = 0
 
 
 ## Данные для снимка истории (только простые типы: снимок не должен меняться вместе с общиной).
@@ -47,4 +78,7 @@ func snapshot() -> Dictionary:
 		"children": int(round(children)),
 		"adults": int(round(adults)),
 		"elders": int(round(elders)),
+		"satiety": snappedf(satiety, 0.01),
+		"starved": int(round(starved)),
+		"moves": moves,
 	}

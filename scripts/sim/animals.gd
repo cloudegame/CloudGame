@@ -12,6 +12,8 @@ extends RefCounted
 ##    весной возвращаются — сезонная миграция получается сама.
 ## 4. Год от года участок то урожайный, то скудный (случайность через world.rng — детерминированно).
 ## Медведь зимой спит в берлоге: не охотится, не размножается и не уходит.
+## Люди охотятся на оленей и зайцев (этап G2, hunt()); засуха и холодная зима уменьшают урожайность года
+## участка (scale_year_quality(), катаклизмы — disasters.gd).
 ##
 ## Только RefCounted и массивы: без узлов Godot. Отображение читает численность через count()/population().
 
@@ -122,6 +124,8 @@ const MAX_EATEN := 0.5
 const PREDATOR_CROWD_MAX := 3.0
 ## Меньше этого зверей в участке — вид там вымер (не держим «пололеня»).
 const MIN_POP := 0.5
+## Охота людей не опускает вид в участке ниже стольких зверей.
+const HUNT_KEEP := 2.0
 
 var map
 var rng: RandomNumberGenerator
@@ -130,6 +134,8 @@ var month := 1  # текущий месяц (1…12), обновляется к�
 
 ## Численность: плоский массив, индекс = вид × chunk_count + участок (участок = cy * chunks_x + cx).
 var pop := PackedFloat32Array()
+## Сколько зверей каждого вида добыли люди с начала мира (для отчётов и тестов).
+var hunted := PackedFloat32Array()
 ## Ёмкость травоядного летом и зимой (без урожайности года) — индекс как у pop.
 var _k_summer := PackedFloat32Array()
 var _k_winter := PackedFloat32Array()
@@ -150,6 +156,7 @@ func _init(world_map, world_rng: RandomNumberGenerator) -> void:
 	chunk_count = map.chunk_count()
 	_year_quality.resize(chunk_count)
 	_year_quality.fill(1.0)
+	hunted.resize(SPECIES.size())
 	_build_capacity()
 	_build_neighbors()
 	_populate()
@@ -243,6 +250,22 @@ func prey_food(s: int, chunk: int) -> float:
 		if prey[p] > 0.0:
 			f += pop[p * chunk_count + chunk] * SPECIES[p]["food"] * prey[p]
 	return f
+
+
+## Урожайность года в участке умножить на k (катаклизмы: засуха, холодная зима — disasters.gd).
+## Вызывается после броска урожайности в январе и действует до конца года.
+func scale_year_quality(chunk: int, k: float) -> void:
+	_year_quality[chunk] *= k
+
+
+## Люди охотятся (этап G2): забрать до n зверей вида s из участка. Возвращает, сколько добыто.
+## В участке всегда остаётся не меньше HUNT_KEEP зверей: охота не выбивает вид до нуля.
+func hunt(s: int, chunk: int, n: float) -> float:
+	var i: int = s * chunk_count + chunk
+	var taken := clampf(minf(n, pop[i] - HUNT_KEEP), 0.0, pop[i])
+	pop[i] -= taken
+	hunted[s] += taken
+	return taken
 
 
 ## Вид s спит в участке в месяц m (1…12; по умолчанию текущий): только медведь, только где есть зима,

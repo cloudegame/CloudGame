@@ -35,6 +35,7 @@ const AnimalsTests = preload("res://tests/test_animals.gd")
 const HistoryRun = preload("res://tests/history_run.gd")
 const PeopleTests = preload("res://tests/test_people.gd")
 const LakesTests = preload("res://tests/test_lakes.gd")
+const FoodTests = preload("res://tests/test_food.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -122,6 +123,7 @@ func _initialize() -> void:
 		"test_people",
 		"test_early",
 		"test_lakes",
+		"test_food",
 	]
 	for t in tests:
 		_current = t
@@ -1027,6 +1029,11 @@ func test_lakes() -> void:
 	_done()
 
 
+func test_food() -> void:
+	FoodTests.new(self).run_all()
+	_done()
+
+
 # ---------------------------------------------------------------- названия и моря (#40)
 
 
@@ -1405,6 +1412,7 @@ func test_history_alarms() -> void:
 	var lines: PackedStringArray = String(res["csv"]).strip_edges().split("\n")
 	_check(lines.size() == 4, "CSV: заголовок и строка на каждый год (0…2): %d" % lines.size())
 	_check(lines[0].begins_with("year,temperature") and lines[0].contains("deer"), "в CSV есть климат и звери")
+	_check(lines[0].contains("people") and lines[0].contains("satiety"), "в CSV есть люди и сытость (G2)")
 	var broken: Dictionary = hr.run_world(1, 1, 1, "wolf")
 	_check(broken["alarms"].size() == 1, "сломанная метрика даёт одну тревогу: %s" % str(broken["alarms"]))
 	hr.free()

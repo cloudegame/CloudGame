@@ -1,21 +1,28 @@
 extends RefCounted
 ## История мира в 0.1 (docs/roadmap.md): снимок состояния раз в игровой год — основа для машины времени (0.2).
-## Сейчас в снимке население: общины (место, численность, состав) и сумма людей мира.
+## Сейчас в снимке население: общины (место, численность, состав, сытость) и сумма людей мира,
+## а также катаклизмы года (засуха, холодная зима).
 ## Границы, поселения, культуры и религии добавятся в снимок с их этапами (G3–H).
 ## Только простые типы (словари, массивы, числа, строки): снимок не меняется вместе с миром.
 
 ## Не больше стольких снимков в памяти (на долгих прогонах старые прореживаются вдвое).
 const MAX_SNAPSHOTS := 2000
 
-var snapshots: Array = []  # {year, population, communities: [Community.snapshot()]}
+var snapshots: Array = []  # {year, population, communities: [Community.snapshot()], events: [катаклизмы]}
 
 
-## Записать снимок на начало года year.
-func record(year: int, people) -> void:
+## Записать снимок на начало года year. disasters — катаклизмы мира (или null): в снимок идут события
+## прошедшего года (бросаются в январе, снимок пишется в первый день следующего года).
+func record(year: int, people, disasters = null) -> void:
 	var list: Array = []
 	for c in people.alive_communities():
 		list.append(c.snapshot())
-	snapshots.append({"year": year, "population": int(round(people.total())), "communities": list})
+	var events: Array = []
+	if disasters != null:
+		for e in disasters.events:
+			if e["year"] == year - 1:
+				events.append(e.duplicate())
+	snapshots.append({"year": year, "population": int(round(people.total())), "communities": list, "events": events})
 	if snapshots.size() > MAX_SNAPSHOTS:
 		_thin()
 

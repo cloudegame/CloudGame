@@ -15,6 +15,7 @@ const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -66,6 +67,7 @@ var grid_layer: Node2D  # сетка участков (в координатах
 var terrain: TerrainChunks  # детальная местность вблизи
 var animal_layer: AnimalLayer  # животные: значки на карте, звери вблизи
 var people_layer: PeopleLayer  # люди: значки родовых общин и карточка общины
+var disaster_layer: DisasterLayer  # засуха и холодная зима этого года: круги с подписью
 var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
 var hud: WorldHud  # панель времени, режим карты, сведения о клетке (стиль наблюдателя, #62)
@@ -146,6 +148,10 @@ func _ready() -> void:
 	hud_layer.add_child(hud)
 
 	if shot_path != "":
+		if focus in ["people", "nomads", "disaster"]:
+			# Люди кочуют, катаклизмы бросаются по годам: место для кадра — после прокрутки дней.
+			world.step_days(shot_days)
+			shot_days = 0
 		if shot_center.x < 0 and focus != "":
 			shot_center = _focus_cell(focus)
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
@@ -232,6 +238,7 @@ func _update_terrain(budget_ms: float) -> void:
 		(map_fade_rect.material as ShaderMaterial).set_shader_parameter("fade", 1.0 - t)
 	# Местность закрыла кадр целиком — дорогую карту под ней не рисуем.
 	map_rect.visible = not (t > 0.0 and terrain.ground_ready())
+	disaster_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	animal_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	people_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 
@@ -297,9 +304,25 @@ func _update_hud(cell: Vector2i) -> void:
 			var chunk: int = world.animals.chunk_index(ch.x, ch.y)
 			lines.append("Звери участка: " + _animals_text(func(s): return world.animals.count(s, ch.x, ch.y), chunk))
 	lines.append("Звери мира: " + _animals_text(func(s): return int(world.animals.total(s))))
-	lines.append(
-		"Люди: общин %d, человек %d" % [world.people.alive_communities().size(), int(round(world.people.total()))]
+	(
+		lines
+		. append(
+			(
+				"Люди: общин %d, человек %d, сытость %d%%"
+				% [
+					world.people.alive_communities().size(),
+					int(round(world.people.total())),
+					int(round(world.people.mean_satiety() * 100.0)),
+				]
+			)
+		)
 	)
+	var events: Array = world.disasters.current()
+	if not events.is_empty():
+		var names: Array = []
+		for e in events:
+			names.append(DisasterLayer.label_text(e))
+		lines.append("Катаклизмы: " + "; ".join(names))
 	if terrain != null and terrain.visible:
 		lines.append(
 			(
@@ -360,6 +383,10 @@ func _build_map() -> void:
 	grid_layer = Node2D.new()
 	add_child(grid_layer)
 	grid_layer.draw.connect(_draw_chunk_grid)
+	# Засуха и холодная зима — над картой и местностью, под значками.
+	disaster_layer = DisasterLayer.new()
+	disaster_layer.setup(world, CELL_PX)
+	add_child(disaster_layer)
 	# Значки стад и стай — поверх карты и сетки; звери вблизи живут в слое растений местности.
 	animal_layer = AnimalLayer.new()
 	animal_layer.setup(world, terrain, CELL_PX, TerrainChunks.LAB_CELL_PX)
@@ -540,11 +567,28 @@ func _coast_near_center() -> Vector2i:
 ## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
 ## animals — стая волков в участке, где больше всего хищников (звери вблизи);
 ## people — самая большая родовая община, её карточка открыта;
+## nomads — община, перекочевавшая последней (пунктир кочевья), её карточка открыта;
+## disaster — самый большой катаклизм этого года (засуха или холодная зима);
 ## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
 ## salt_lake — самое большое солёное озеро (#55).
 func _focus_cell(kind: String) -> Vector2i:
 	var m = world.map
 	match kind:
+		"nomads":
+			var last = null
+			for c in world.people.alive_communities():
+				if c.moves > 0 and (last == null or c.moved_month > last.moved_month):
+					last = c
+			if last != null:
+				people_layer.select(last)
+				return (last.cell + last.prev_cell) / 2
+		"disaster":
+			var best: Dictionary = {}
+			for e in world.disasters.current():
+				if best.is_empty() or e["radius"] > best["radius"]:
+					best = e
+			if not best.is_empty():
+				return Vector2i(best["x"], best["y"])
 		"people":
 			var c = people_layer.largest()
 			if c != null:
