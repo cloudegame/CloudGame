@@ -1397,7 +1397,26 @@ func test_history_alarms() -> void:
 	var lines: PackedStringArray = String(res["csv"]).strip_edges().split("\n")
 	_check(lines.size() == 4, "CSV: заголовок и строка на каждый год (0…2): %d" % lines.size())
 	_check(lines[0].begins_with("year,temperature") and lines[0].contains("deer"), "в CSV есть климат и звери")
+	# Люди (#117): метрики есть в CSV, численность совпадает с моделью.
+	var head: PackedStringArray = lines[0].split(",")
+	for id in ["people", "communities", "crowding"]:
+		_check(head.has(id), "в CSV есть метрика людей %s" % id)
+	var w = GameWorld.new({"seed": 1, "continents": 1})
+	var v: Dictionary = HistoryRun.measure(w)
+	_check(v["people"] > 0.0 and is_equal_approx(v["people"], w.people.total()), "людей всего: %s" % str(v["people"]))
+	_check(v["communities"] == float(w.people.alive_communities().size()), "живых общин: %s" % str(v["communities"]))
+	_check(v["crowding"] > 0.0 and v["crowding"] < 3.0, "теснота общин в пределах: %s" % str(v["crowding"]))
+	var people_metric: Dictionary = HistoryRun._people_metrics(w)[0]
+	_check(people_metric["population"], "люди — численность (тревоги «вымерли» и «рост»)")
+	_check(HistoryRun.check(people_metric, 0.0, v["people"], 3).contains("вымерли"), "люди вымерли — тревога")
+	var crowd_metric: Dictionary = {}
+	for m in HistoryRun.METRICS:
+		if m["id"] == "crowding":
+			crowd_metric = m
+	_check(HistoryRun.check(crowd_metric, 5.0, 0.5, 3).contains("вне пределов"), "теснота 5 — тревога")
 	var broken: Dictionary = hr.run_world(1, 1, 1, "wolf")
 	_check(broken["alarms"].size() == 1, "сломанная метрика даёт одну тревогу: %s" % str(broken["alarms"]))
+	var broken_people: Dictionary = hr.run_world(1, 1, 1, "people")
+	_check(broken_people["alarms"].size() == 1, "сломанная метрика людей — тревога: %s" % str(broken_people["alarms"]))
 	hr.free()
 	_done()

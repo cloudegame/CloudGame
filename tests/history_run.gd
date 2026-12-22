@@ -26,11 +26,16 @@ const METRICS := [
 	{"id": "forest", "title": "средняя лесистость суши", "min": 0.0, "max": 1.0},
 	{"id": "fertility", "title": "среднее плодородие суши", "min": 0.0, "max": 1.0},
 	{"id": "land", "title": "доля суши", "min": 0.05, "max": 0.95},
+	# Люди (этап G). Численность людей и общин (пределы зависят от суши) добавляет _people_metrics().
+	{"id": "crowding", "title": "самая тесная община, людей на ёмкость округи", "min": 0.0, "max": 3.0},
 ]
 
 ## Правила тревог.
 const BOOM_FACTOR := 10.0  # численность выросла во столько раз (от начала прогона) — тревога
 const SPECIES_MAX_PER_CELL := 50.0  # зверей одного вида на клетку суши в среднем — больше быть не может
+const PEOPLE_MAX_PER_CELL := 20.0  # людей на клетку суши в среднем — больше родовой строй не прокормит
+## Общин больше, чем клеток суши на одну общину, быть не может (стоянки стоят не ближе ~14 клеток).
+const LAND_CELLS_PER_COMMUNITY := 50.0
 
 
 func _initialize() -> void:
@@ -87,6 +92,7 @@ func run_world(seed_value: int, continents: int, years: int, broken := "") -> Di
 	var t0 := Time.get_ticks_msec()
 	var w = GameWorld.new({"seed": seed_value, "continents": continents})
 	var metrics := METRICS.duplicate(true)
+	metrics.append_array(_people_metrics(w))
 	metrics.append_array(_species_metrics(w))
 	var ids: PackedStringArray = []
 	for m in metrics:
@@ -176,9 +182,20 @@ static func _species_metrics(w) -> Array:
 	return out
 
 
+## Метрики людей: всего людей и живых общин (численность — правила «вымерли» и «рост в 10 раз»).
+static func _people_metrics(w) -> Array:
+	var land: float = float(w.map.cell_count()) * w.map.land_fraction()
+	var people := {"id": "people", "title": "людей всего", "min": 0.0, "max": land * PEOPLE_MAX_PER_CELL}
+	var groups := {"id": "communities", "title": "живых общин", "min": 0.0, "max": land / LAND_CELLS_PER_COMMUNITY}
+	people["population"] = true
+	groups["population"] = true
+	return [people, groups]
+
+
 ## Значения всех метрик мира сейчас: id → число.
 static func measure(w) -> Dictionary:
 	var v := _measure_world(w)
+	v.merge(_measure_people(w))
 	for s in w.animals.species_count():
 		v[w.animals.species_id(s)] = w.animals.total(s)
 	return v
@@ -212,8 +229,18 @@ static func _measure_world(w) -> Dictionary:
 	}
 
 
+## Метрики людей: всего, живых общин и самая тесная община (людей на ёмкость её округи).
+static func _measure_people(w) -> Dictionary:
+	var alive: Array = w.people.alive_communities()
+	var crowd := 0.0
+	for c in alive:
+		if c.capacity > 0.0:
+			crowd = maxf(crowd, c.size() / c.capacity)
+	return {"people": w.people.total(), "communities": float(alive.size()), "crowding": crowd}
+
+
 static func _fmt(x: float) -> String:
-	if absf(x) >= 100.0:
+	if absf(x) >= 100.0 or (x != 0.0 and x == roundf(x)):  # целые (число общин) — без дробной части
 		return str(roundi(x))
 	return "%.3f" % x
 
