@@ -93,20 +93,20 @@ static func has_flag(have: Array, key: String) -> bool:
 ## Шанс открыть технологию t за год (0 — нельзя): have — технологии общины,
 ## env — что рядом ({water: true, …, fertility: 0.6}), needs — силы потребностей ({hunger: 0.3, …}).
 static func chance(t: Dictionary, have: Array, env: Dictionary, needs: Dictionary) -> float:
-	if t.get("start", false) or have.has(t["id"]):
+	if t["start"] or have.has(t["id"]):
 		return 0.0
-	for r in t.get("requires", []):
+	for r in t["requires"]:
 		if not have.has(r):
 			return 0.0
-	for n in t.get("near", []):
+	for n in t["near"]:
 		if not env.get(n, false):
 			return 0.0
-	if float(env.get("fertility", 0.0)) < float(t.get("min_fertility", 0.0)):
+	if float(env.get("fertility", 0.0)) < t["min_fertility"]:
 		return 0.0
 	var push := 0.0
-	for n in t.get("need", ["none"]):
+	for n in t["need"]:
 		push = maxf(push, 1.0 if n == "none" else float(needs.get(n, 0.0)))
-	return float(t.get("chance", 0.0)) * clampf(push, 0.0, 1.0)
+	return t["chance"] * clampf(push, 0.0, 1.0)
 
 
 static func _load() -> void:
@@ -119,4 +119,14 @@ static func _load() -> void:
 		parsed = {"techs": [], "eras": [{"id": "clan", "title": "родовая община"}]}
 	_data = parsed
 	for t in _data["techs"]:
+		# Пустые поля — сразу значениями по умолчанию: chance() зовётся каждый год для каждой общины
+		# и не должен создавать массивы на каждом вызове.
+		for key in ["requires", "near"]:
+			if not t.has(key):
+				t[key] = []
+		if not t.has("need"):
+			t["need"] = ["none"]
+		t["start"] = bool(t.get("start", false))
+		t["chance"] = float(t.get("chance", 0.0))
+		t["min_fertility"] = float(t.get("min_fertility", 0.0))
 		_index[t["id"]] = t

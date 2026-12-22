@@ -122,6 +122,10 @@ const NO_FIELDS := [
 	WorldMap.BIOME_HOT_DESERT,
 ]
 ## Скот: пасут HERD_WORKERS взрослых, пастух даёт HERD_YIELD еды в месяц круглый год.
+## Виды биомов для environment() (биты).
+const KIND_FOREST := 1
+const KIND_GRASS := 2
+const KIND_NO_FIELDS := 4
 const HERD_WORKERS := 0.2
 const HERD_YIELD := 1.5
 
@@ -152,6 +156,8 @@ var year := 1  # текущий год модели (обновляется ка
 var _next_id := 1
 var _next_settlement_id := 1
 var _family_order: Array = []  # языковые семьи в порядке раздачи народам
+var _env_cache := {}  # клетка → environment() (карта не меняется)
+var _biome_kind := PackedByteArray()  # биом → биты KIND_*
 var _camp_cache := {}  # квадрат угодий → лучшая клетка для стоянки в нём (-1 — нет)
 
 
@@ -401,6 +407,7 @@ func _found(i: int) -> void:
 		c.tech_years[id] = year
 	apply_techs(c)
 	c.capacity = capacity_of(c)
+	environment(c.cell)  # что рядом — посчитать при создании мира, а не в первый новый год
 	communities.append(c)
 
 
@@ -667,7 +674,18 @@ func produced_food(c, m: int) -> float:
 
 
 ## Что рядом со стоянкой: вода (пресная, море), глина, руда, лес, степь и среднее плодородие суши.
+## Карта не меняется, поэтому ответ для клетки считается один раз (кэш _env_cache); словарь только читать.
 func environment(cell: Vector2i) -> Dictionary:
+	var key: int = map.index(cell.x, cell.y)
+	if _env_cache.has(key):
+		return _env_cache[key]
+	if _biome_kind.is_empty():
+		_init_biome_kinds()
+	var water: PackedByteArray = map.water
+	var biome: PackedByteArray = map.biome
+	var fertility: PackedFloat32Array = map.fertility
+	var kinds := _biome_kind
+	var width: int = map.width
 	var fresh := false
 	var sea := false
 	var forest := 0
@@ -675,30 +693,29 @@ func environment(cell: Vector2i) -> Dictionary:
 	var fert := 0.0
 	var land := 0
 	var arable := 0
-	for y in range(cell.y - ENV_RADIUS, cell.y + ENV_RADIUS + 1):
-		for x in range(cell.x - ENV_RADIUS, cell.x + ENV_RADIUS + 1):
-			if not map.in_bounds(x, y):
-				continue
-			var i: int = map.index(x, y)
-			var w: int = map.water[i]
+	for y in range(maxi(cell.y - ENV_RADIUS, 0), mini(cell.y + ENV_RADIUS + 1, map.height)):
+		for x in range(maxi(cell.x - ENV_RADIUS, 0), mini(cell.x + ENV_RADIUS + 1, width)):
+			var i: int = y * width + x
+			var w: int = water[i]
 			# Пресная вода: река или озеро, но не солёное бессточное (#124).
-			if w & map.WATER_RIVER or (w & map.WATER_LAKE and not map.is_salt_lake(i)):
+			if w & WorldMap.WATER_RIVER or (w & WorldMap.WATER_LAKE and not map.is_salt_lake(i)):
 				fresh = true
-			if w & map.WATER_SEA:
+			if w & WorldMap.WATER_SEA:
 				sea = true
-			var b: int = map.biome[i]
-			if b == map.BIOME_NONE:
+			var b: int = biome[i]
+			if b == WorldMap.BIOME_NONE:
 				continue
 			land += 1
-			fert += map.fertility[i]
-			if b in [map.BIOME_TAIGA, map.BIOME_MIXED_FOREST, map.BIOME_BROADLEAF_FOREST, map.BIOME_JUNGLE]:
+			fert += fertility[i]
+			var k: int = kinds[b]
+			if k & KIND_FOREST:
 				forest += 1
-			elif b in [map.BIOME_STEPPE, map.BIOME_SAVANNA]:
+			elif k & KIND_GRASS:
 				grass += 1
-			if w == map.WATER_NONE and not (b in NO_FIELDS):
+			if w == WorldMap.WATER_NONE and not (k & KIND_NO_FIELDS):
 				arable += 1
 	var mean_fert := fert / land if land > 0 else 0.0
-	return {
+	var env := {
 		"water": fresh or sea,
 		"fresh_water": fresh,
 		"sea": sea,
@@ -709,6 +726,19 @@ func environment(cell: Vector2i) -> Dictionary:
 		"fertility": mean_fert,
 		"arable": arable,
 	}
+	_env_cache[key] = env
+	return env
+
+
+## Вид биома для environment(): лес, степь, без полей (биты KIND_*).
+func _init_biome_kinds() -> void:
+	_biome_kind.resize(WorldMap.BIOME_COUNT)
+	for b in [map.BIOME_TAIGA, map.BIOME_MIXED_FOREST, map.BIOME_BROADLEAF_FOREST, map.BIOME_JUNGLE]:
+		_biome_kind[b] |= KIND_FOREST
+	for b in [map.BIOME_STEPPE, map.BIOME_SAVANNA]:
+		_biome_kind[b] |= KIND_GRASS
+	for b in NO_FIELDS:
+		_biome_kind[b] |= KIND_NO_FIELDS
 
 
 ## Силы потребностей общины 0…1: голод и излишки (по сытости прошлого года), теснота, холод.
@@ -785,8 +815,11 @@ func _farm_season(c, m: int) -> float:
 
 ## Горы (руда) не дальше ORE_RADIUS клеток.
 func _mountains_near(cell: Vector2i) -> bool:
-	for y in range(cell.y - ORE_RADIUS, cell.y + ORE_RADIUS + 1):
-		for x in range(cell.x - ORE_RADIUS, cell.x + ORE_RADIUS + 1):
-			if map.in_bounds(x, y) and map.biome[map.index(x, y)] == map.BIOME_MOUNTAIN:
+	var biome: PackedByteArray = map.biome
+	var mountain: int = map.BIOME_MOUNTAIN
+	for y in range(maxi(cell.y - ORE_RADIUS, 0), mini(cell.y + ORE_RADIUS + 1, map.height)):
+		var row: int = y * map.width
+		for x in range(maxi(cell.x - ORE_RADIUS, 0), mini(cell.x + ORE_RADIUS + 1, map.width)):
+			if biome[row + x] == mountain:
 				return true
 	return false
