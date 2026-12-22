@@ -9,6 +9,8 @@ const Calendar = preload("res://scripts/sim/calendar.gd")
 const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const WorldGenerator = preload("res://scripts/sim/world_generator.gd")
 const Animals = preload("res://scripts/sim/animals.gd")
+const People = preload("res://scripts/sim/people/people.gd")
+const History = preload("res://scripts/sim/history.gd")
 
 var params
 var rng := RandomNumberGenerator.new()
@@ -16,6 +18,8 @@ var map
 var calendar
 var scheduler
 var animals  # дикие животные: популяции по участкам (этап F)
+var people  # люди: родовые общины и народы (этап G)
+var history  # снимки состояния мира раз в год (основа машины времени)
 
 
 ## params — WorldParams или словарь с теми же ключами (см. WorldParams.from_dict).
@@ -34,6 +38,11 @@ func _init(p = null) -> void:
 	scheduler = Scheduler.new(calendar)
 	animals = Animals.new(map, rng)
 	scheduler.subscribe(Scheduler.Period.MONTHLY, animals.step_month)
+	people = People.new(map, rng)
+	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_year)
+	history = History.new()
+	history.record(calendar.year(), people)
+	scheduler.subscribe(Scheduler.Period.YEARLY, _record_history)
 
 
 ## Прожить один игровой день.
@@ -45,3 +54,8 @@ func step_day() -> void:
 func step_days(n: int) -> void:
 	for i in n:
 		scheduler.step_day()
+
+
+## Снимок истории на начало нового года (после шага всех годовых систем).
+func _record_history(cal) -> void:
+	history.record(cal.year(), people)

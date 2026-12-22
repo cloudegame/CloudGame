@@ -1,0 +1,202 @@
+extends RefCounted
+## Тесты людей (этап G1, #100): scripts/sim/people/, scripts/sim/history.gd, значки и карточка общин.
+## Старт мира (5–15 общин по 20–60 человек в пригодных местах, имя рода на языке народа), детерминированность,
+## 50 лет на 5 seed без вымирания и взрыва, годовой шаг через планировщик, снимки истории.
+## Подключены в run_tests.gd (test_people). Без окна.
+
+const GameWorld = preload("res://scripts/sim/game_world.gd")
+const People = preload("res://scripts/sim/people/people.gd")
+const Calendar = preload("res://scripts/sim/calendar.gd")
+const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+
+const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
+const MEDIUM := {"width": 256, "height": 128}
+const SEEDS := [1, 2, 3, 4, 5]
+const YEARS := 50
+## За 50 лет население не меньше этой доли начального (не вымирает) и не больше этой кратности (не взрывается).
+const MIN_KEEP := 0.7
+const MAX_GROWTH := 3.0
+
+var runner
+
+
+func _init(p_runner) -> void:
+	runner = p_runner
+
+
+func run_all() -> void:
+	test_start()
+	test_places_are_livable()
+	test_deterministic()
+	test_yearly_step_by_scheduler()
+	test_long_run_stable()
+	test_history_snapshots()
+	test_view_helpers()
+
+
+func _world(seed_value: int, size: Dictionary = MEDIUM):
+	var d := {"seed": seed_value}
+	d.merge(size)
+	return GameWorld.new(d)
+
+
+## Старт: 5–15 общин по 20–60 человек на суше; у каждой имя рода и язык народа; общины не вплотную.
+func test_start() -> void:
+	for seed_value in [1, 2, 3]:
+		var w = _world(seed_value)
+		var p = w.people
+		var m = w.map
+		var n: int = p.communities.size()
+		runner._check(n >= 5 and n <= 15, "seed %d: общин 5–15, а не %d" % [seed_value, n])
+		for c in p.communities:
+			var size: int = c.headcount()
+			runner._check(size >= 20 and size <= 60, "%s: в начале 20–60 человек, а не %d" % [c.name, size])
+			var i: int = m.index(c.cell.x, c.cell.y)
+			runner._check(m.biome[i] != m.BIOME_NONE, "%s стоит на суше, а не в воде" % c.name)
+			runner._check(c.name.begins_with("род ") and c.name.length() > 6, "имя рода: «%s»" % c.name)
+			runner._check(p.language_of(c) != null, "%s: язык народа есть в map.languages" % c.name)
+			runner._check(c.adults > c.elders and c.children > 0.0, "%s: в общине есть дети и взрослые" % c.name)
+			runner._check(c.capacity >= People.CAP_BASE, "%s: ёмкость округи посчитана" % c.name)
+			for o in p.communities:
+				if o != c:
+					runner._check(c.cell != o.cell, "две общины в одной клетке %s" % c.cell)
+		# Народы: у разных народов — разные языки, имена родов не повторяются.
+		var names := {}
+		for c in p.communities:
+			runner._check(not names.has(c.name), "имя рода повторилось: %s" % c.name)
+			names[c.name] = true
+		runner._check(p.peoples.size() >= 1, "seed %d: есть хотя бы один народ" % seed_value)
+	# Маленький мир: места мало, но общин всё равно не меньше 5.
+	var small = _world(7, SMALL)
+	runner._check(small.people.communities.size() >= 5, "маленький мир: общин не меньше 5")
+
+
+## Места стоянок пригодны для жизни: умеренный климат, не горы и не снега, вода рядом.
+func test_places_are_livable() -> void:
+	var with_water := 0
+	var total := 0
+	for seed_value in [1, 2, 3, 4]:
+		var w = _world(seed_value)
+		var p = w.people
+		var m = w.map
+		for c in p.communities:
+			var i: int = m.index(c.cell.x, c.cell.y)
+			var t: float = m.temperature[i]
+			runner._check(t > -5.0 and t < 35.0, "%s: температура %.1f °C пригодна для жизни" % [c.name, t])
+			var b: int = m.biome[i]
+			runner._check(b != m.BIOME_SNOW and b != m.BIOME_MOUNTAIN, "%s: стоянка не в горах и не на снегу" % c.name)
+			total += 1
+			if p.water_factor(c.cell.x, c.cell.y) > People.NO_WATER:
+				with_water += 1
+	runner._check(with_water * 10 >= total * 9, "у воды не меньше 90%% стоянок: %d из %d" % [with_water, total])
+
+
+## Один seed — одни и те же общины и численность через 10 лет; другой seed — другие.
+func test_deterministic() -> void:
+	var a = _world(11, SMALL)
+	var b = _world(11, SMALL)
+	var c = _world(12, SMALL)
+	for w in [a, b, c]:
+		w.step_days(Calendar.DAYS_PER_YEAR * 10)
+	runner._check(a.history.snapshots == b.history.snapshots, "одинаковый seed — одинаковая история")
+	runner._check(a.history.snapshots != c.history.snapshots, "другой seed — другая история")
+	var names_a: Array = []
+	var names_b: Array = []
+	for x in a.people.communities:
+		names_a.append(x.name)
+	for x in b.people.communities:
+		names_b.append(x.name)
+	runner._check(names_a == names_b, "одинаковый seed — одинаковые имена родов")
+
+
+## Люди живут по годам: до конца года численность не меняется, в первый день нового года — меняется.
+func test_yearly_step_by_scheduler() -> void:
+	var w = _world(3, SMALL)
+	var before: float = w.people.total()
+	w.step_days(Calendar.DAYS_PER_YEAR - 1)
+	runner._check(is_equal_approx(w.people.total(), before), "до конца года численность та же")
+	w.step_days(1)
+	runner._check(not is_equal_approx(w.people.total(), before), "в начале года численность изменилась")
+	runner._check(w.people.year == 2, "год модели — 2, а не %d" % w.people.year)
+
+
+## 50 лет на 5 seed: население не вымирает и не взрывается, общины не больше ёмкости округи с запасом.
+func test_long_run_stable() -> void:
+	for seed_value in SEEDS:
+		var w = _world(seed_value)
+		var p = w.people
+		var start: float = p.total()
+		var n0: int = p.alive_communities().size()
+		w.step_days(Calendar.DAYS_PER_YEAR * YEARS)
+		var end: float = p.total()
+		runner._check(end >= start * MIN_KEEP, "seed %d: за 50 лет не вымерли (%d → %d)" % [seed_value, start, end])
+		runner._check(end <= start * MAX_GROWTH, "seed %d: за 50 лет не взрыв (%d → %d)" % [seed_value, start, end])
+		var alive: int = p.alive_communities().size()
+		runner._check(alive * 2 >= n0, "seed %d: живы не меньше половины общин (%d из %d)" % [seed_value, alive, n0])
+		for c in p.alive_communities():
+			runner._check(
+				c.size() <= c.capacity * 1.1, "%s: %d человек при ёмкости %d" % [c.name, c.size(), c.capacity]
+			)
+			runner._check(
+				c.children >= 0.0 and c.adults > 0.0 and c.elders >= 0.0, "%s: состав не отрицательный" % c.name
+			)
+
+
+## Снимки истории: в начале мира и раз в год; год и население верные; снимок не меняется вместе с миром.
+func test_history_snapshots() -> void:
+	var w = _world(5, SMALL)
+	var h = w.history
+	runner._check(h.snapshots.size() == 1, "в начале мира один снимок, а не %d" % h.snapshots.size())
+	runner._check(h.snapshots[0]["year"] == 1, "первый снимок — год 1")
+	w.step_days(Calendar.DAYS_PER_YEAR * 3)
+	runner._check(h.snapshots.size() == 4, "через 3 года 4 снимка, а не %d" % h.snapshots.size())
+	for k in h.snapshots.size():
+		runner._check(h.snapshots[k]["year"] == k + 1, "снимок %d — год %d" % [k, k + 1])
+	var last: Dictionary = h.last()
+	runner._check(last["population"] == int(round(w.people.total())), "население в снимке совпадает с миром")
+	runner._check(last["communities"].size() == w.people.alive_communities().size(), "в снимке все живые общины")
+	runner._check(not h.at_year(2).is_empty() and h.at_year(99).is_empty(), "снимок по году находится")
+	var frozen: int = last["communities"][0]["size"]
+	w.people.communities[0].children += 100.0
+	runner._check(h.last()["communities"][0]["size"] == frozen, "снимок не меняется вместе с общиной")
+	# Прореживание: снимков не больше MAX_SNAPSHOTS, первый и последний сохраняются.
+	var h2 = load("res://scripts/sim/history.gd").new()
+	for y in h2.MAX_SNAPSHOTS + 5:
+		h2.record(y + 1, w.people)
+	runner._check(h2.snapshots.size() <= h2.MAX_SNAPSHOTS, "снимков не больше %d" % h2.MAX_SNAPSHOTS)
+	runner._check(h2.snapshots[0]["year"] == 1, "первый снимок сохранён")
+	runner._check(h2.last()["year"] == h2.MAX_SNAPSHOTS + 5, "последний снимок сохранён")
+
+
+## Отображение: «человек/человека», выбор общины кликом по значку, самая большая община.
+func test_view_helpers() -> void:
+	runner._check(PeopleLayer.people_text(1) == "1 человек", "1 человек")
+	runner._check(PeopleLayer.people_text(23) == "23 человека", "23 человека")
+	runner._check(PeopleLayer.people_text(12) == "12 человек", "12 человек")
+	runner._check(PeopleLayer.people_text(57) == "57 человек", "57 человек")
+	var w = _world(2, SMALL)
+	var layer = PeopleLayer.new()
+	layer.setup(w, 8.0)
+	var c = w.people.communities[0]
+	var center: Vector2 = layer.icon_center(c)
+	runner._check(layer.community_at(center, 1.0) == c, "клик по значку выбирает общину")
+	runner._check(layer.community_at(center + Vector2(100, 100), 4.0) == null, "клик мимо — ничего")
+	var big = layer.largest()
+	for o in w.people.communities:
+		runner._check(o.size() <= big.size(), "largest — самая большая община")
+	layer.select(c)
+	layer._fill_card()
+	runner._check(layer.selected == c and layer._card.visible, "карточка открыта")
+	runner._check(layer._card_title.text.begins_with("Род "), "заголовок карточки — имя рода")
+	var pname: String = w.people.people_name(c)
+	runner._check(pname.length() >= 2, "у народа есть имя")
+	runner._check(layer._card_sub.text.ends_with(pname), "в карточке имя народа, а не номер")
+	layer.select(null)
+	runner._check(not layer._card.visible, "карточка закрыта")
+	# Выбранная община угасла — выбор снимается, карточка закрывается.
+	layer.select(c)
+	c.alive = false
+	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
+	runner._check(layer.selected == null, "угасшая община — выбор снят")
+	runner._check(not layer._card.visible, "угасшая община — карточка закрыта")
+	layer.free()
