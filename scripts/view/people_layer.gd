@@ -5,11 +5,13 @@ extends Node2D
 ## под значком — численность. Значок всегда ICON_PX на экране, на любом масштабе.
 ## Община недавно перекочевала (в этом или прошлом году) — пунктир от старой стоянки к новой (#101).
 ## Голодная община — значок с красным краем.
+## Осевшая община (земледельцы, G3) — на значке дом-мазанка вместо шатра, под числом — имя поселения.
 ## Клик по значку открывает карточку общины (имя рода, народ и язык, численность по возрастам, еда),
 ## клик мимо значков — закрывает. Пока карточка простая; полные карточки — этап I.
 ## Значок рисуется кодом; когда художник нарисует значок стоянки для карты, его можно подставить в _draw_icon.
 
 const UI_THEME := preload("res://assets/ui/observer_theme.tres")
+const Tech = preload("res://scripts/sim/people/tech.gd")
 
 ## Слой карточки общины: выше подписей и значков карты (у них слой 1, #114).
 const CARD_LAYER := 2
@@ -22,6 +24,8 @@ const RIM := Color("2e2418")  # тёмный обод, как у значков 
 const PAPER := Color("f1e4c2")  # светлое поле внутри
 const TENT := Color("6b4a2a")  # шатёр из шкур
 const TENT_DARK := Color("3a2a1a")
+const WALL := Color("d9c39a")  # стены мазанки (глина)
+const ROOF := Color("8a6a2e")  # соломенная кровля
 const FIRE := Color("e0702a")
 const FIRE_CORE := Color("ffd27a")
 const SHADOW := Color(0.11, 0.16, 0.25, 0.35)
@@ -66,6 +70,7 @@ var _card: PanelContainer
 var _card_title: Label
 var _card_sub: Label
 var _card_facts: GridContainer
+var _card_techs: Label  # технологии общины (G3) — строкой под таблицей, с переносом
 
 
 func setup(w, world_cell_px: float) -> void:
@@ -128,8 +133,12 @@ func icon_rects(view: Transform2D, screen: Rect2) -> Array:
 		if not area.has_point(p):
 			continue
 		var tw := font.get_string_size(str(c.headcount()), HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x
+		var hh := h
+		if c.settlement != null:
+			tw = maxf(tw, font.get_string_size(c.settlement.name, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x)
+			hh += font.get_height(ICON_FONT)
 		var w := maxf(ICON_PX, tw)
-		out.append(Rect2(p.x - w * 0.5, p.y - ICON_PX * 0.5, w, h))
+		out.append(Rect2(p.x - w * 0.5, p.y - ICON_PX * 0.5, w, hh))
 	return out
 
 
@@ -185,6 +194,12 @@ func _draw() -> void:
 		var outline := Color(ICON_OUTLINE, ICON_OUTLINE.a * _alpha)
 		draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
 		draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, Color(ICON_TEXT, _alpha))
+		if c.settlement != null:
+			var sname: String = c.settlement.name
+			var nsize := font.get_string_size(sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
+			var nbase := base + Vector2((size.x - nsize.x) * 0.5, font.get_height(ICON_FONT))
+			draw_string_outline(font, nbase, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
+			draw_string(font, nbase, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, Color(ICON_TEXT, _alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -244,17 +259,32 @@ func _draw_icon(c, is_selected: bool) -> void:
 	draw_circle(Vector2.ZERO, r, Color(HUNGRY_RING if c.satiety < HUNGRY_SATIETY else RIM, a))
 	draw_circle(Vector2.ZERO, r - 1.0, Color(PEOPLE_COLORS[c.people_id % PEOPLE_COLORS.size()], a))
 	draw_circle(Vector2.ZERO, r - 3.5, Color(PAPER, a))
-	# Шатёр: треугольник с тёмным входом.
 	var s := r / 13.0
+	if c.settlement != null:
+		_draw_house(s, a)
+	else:
+		_draw_tent(s, a)
+	# Костёр справа у входа.
+	draw_circle(Vector2(7.5, 4) * s, 2.6 * s, Color(FIRE, a))
+	draw_circle(Vector2(7.5, 4.4) * s, 1.3 * s, Color(FIRE_CORE, a))
+
+
+## Шатёр родовой общины: треугольник с тёмным входом и жердями (s — масштаб, a — прозрачность).
+func _draw_tent(s: float, a: float) -> void:
 	var tent := PackedVector2Array([Vector2(-7, 5) * s, Vector2(-0.5, -7) * s, Vector2(6, 5) * s])
 	draw_colored_polygon(tent, Color(TENT, a))
 	var door := PackedVector2Array([Vector2(-2, 5) * s, Vector2(-0.5, 0) * s, Vector2(1, 5) * s])
 	draw_colored_polygon(door, Color(TENT_DARK, a))
 	draw_line(Vector2(-0.5, -7) * s, Vector2(-2.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
 	draw_line(Vector2(-0.5, -7) * s, Vector2(1.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
-	# Костёр справа у входа.
-	draw_circle(Vector2(7.5, 4) * s, 2.6 * s, Color(FIRE, a))
-	draw_circle(Vector2(7.5, 4.4) * s, 1.3 * s, Color(FIRE_CORE, a))
+
+
+## Мазанка осевшей общины: глиняные стены, соломенная кровля, тёмная дверь.
+func _draw_house(s: float, a: float) -> void:
+	draw_rect(Rect2(Vector2(-6.5, -1) * s, Vector2(12, 6) * s), Color(WALL, a))
+	var roof := PackedVector2Array([Vector2(-8.5, -0.5) * s, Vector2(-0.5, -8) * s, Vector2(7.5, -0.5) * s])
+	draw_colored_polygon(roof, Color(ROOF, a))
+	draw_rect(Rect2(Vector2(-2, 1) * s, Vector2(3, 4) * s), Color(TENT_DARK, a))
 
 
 ## --------------------------------------------------------------- карточка
@@ -279,13 +309,18 @@ func _build_card(layer: CanvasLayer) -> void:
 	_card_facts = GridContainer.new()
 	_card_facts.columns = 2
 	box.add_child(_card_facts)
+	_card_techs = Label.new()
+	_card_techs.theme_type_variation = "FactValue"
+	_card_techs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_techs.custom_minimum_size.x = CARD_WIDTH
+	box.add_child(_card_techs)
 
 
 func _fill_card() -> void:
 	var c = selected
 	var p = world.people
 	_card_title.text = "Род " + c.name.trim_prefix("род ")
-	_card_sub.text = "родовая община, народ " + p.people_name(c)
+	_card_sub.text = "%s, народ %s" % [p.era_title(c), p.people_name(c)]
 	var facts := [
 		["Численность", people_text(c.headcount())],
 		["Дети, взрослые, старики", "%d, %d, %d" % [round(c.children), round(c.adults), round(c.elders)]],
@@ -298,6 +333,8 @@ func _fill_card() -> void:
 		["Стоянка", "клетка %d, %d" % [c.cell.x, c.cell.y]],
 		["С года", str(c.founded_year)],
 	]
+	if c.settlement != null:
+		facts.append(["Поселение", settlement_text(c.settlement)])
 	var labels := _card_facts.get_children()
 	if labels.size() != facts.size() * 2:
 		for l in labels:
@@ -312,11 +349,29 @@ func _fill_card() -> void:
 	for j in facts.size():
 		labels[j * 2].text = facts[j][0]
 		labels[j * 2 + 1].text = facts[j][1]
+	_card_techs.text = "Технологии: " + tech_text(c)
 
 
 ## «сбор 30, охота 8 из 40»: еда прошлого месяца в человеко-месяцах (сколько собрано, добыто, нужно).
+## Осевшие (G3) — ещё и «поля 20» (урожай и скот).
 static func food_text(c) -> String:
-	return "сбор %d, охота %d из %d" % [round(c.food_gathered), round(c.food_hunted), round(c.food_need)]
+	var t := "сбор %d, охота %d" % [round(c.food_gathered), round(c.food_hunted)]
+	if c.farms or c.herds:
+		t += ", поля %d" % round(c.food_farmed)
+	return t + " из %d" % round(c.food_need)
+
+
+## Технологии общины через запятую, в порядке открытия: «огонь, собирательство, охота, гончарство».
+static func tech_text(c) -> String:
+	var names: PackedStringArray = []
+	for id in c.techs:
+		names.append(Tech.title(id))
+	return ", ".join(names)
+
+
+## «Ривохаваи, с 41 года, поля 66%»: поселение осевшей общины и состояние его полей.
+static func settlement_text(s) -> String:
+	return "%s, с %d года, поля %d%%" % [s.name, s.founded_year, round(s.soil * 100.0)]
 
 
 ## «1 человек», «3 человека», «25 человек».

@@ -18,7 +18,20 @@ var strength := 1.0  # силы 0…1: падают от голода раньш
 var health := 1.0  # здоровье 0…1 (болезни — позже)
 var culture := {}  # заготовка культуры: обычаи, ремёсла (этап G4)
 var faith := {}  # заготовка веры: духи, обряды (этап G4)
-var techs: Array = []  # технологии (идентификаторы; эпохи — этап G3)
+var techs: Array = []  # технологии (id из data/tech/techs.json, этап G3)
+var tech_years := {}  # id технологии → год открытия (у стартовых — год основания)
+var era := "clan"  # эпоха по набору технологий (Tech.era_of)
+## Что дают технологии (пересчитывает People.apply_techs): множители сбора, охоты, нужды в еде,
+## доля урожая на зиму, урожай и истощение полей, земледелие и скот.
+var gather_mult := 1.0
+var hunt_mult := 1.0
+var need_mult := 1.0
+var store := 0.0
+var farm_yield := 1.0
+var field_wear := 1.0
+var farms := false
+var herds := false
+var settlement = null  # поселение (Settlement), если община осела
 
 var cell := Vector2i.ZERO  # клетка мира, где стоит стоянка
 var chunk := 0  # участок мира (cy * chunks_x + cx)
@@ -30,6 +43,7 @@ var alive := true
 var food_need := 0.0
 var food_gathered := 0.0
 var food_hunted := 0.0
+var food_farmed := 0.0  # с полей и от скота (этап G3)
 var starved := 0.0  # умерло от голода с основания
 ## Кочевание: сколько раз переходила, откуда пришла в последний раз, когда (месяц модели и год).
 var moves := 0
@@ -94,4 +108,7 @@ func snapshot() -> Dictionary:
 		"satiety": snappedf(satiety, 0.01),
 		"starved": int(round(starved)),
 		"moves": moves,
+		"era": era,
+		"techs": techs.size(),
+		"settled": settlement != null,
 	}

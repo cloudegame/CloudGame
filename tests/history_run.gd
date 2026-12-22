@@ -35,6 +35,9 @@ const METRICS := [
 	{"id": "satiety", "title": "люди: средняя сытость", "min": 0.5, "max": 1.0},
 	{"id": "starved", "title": "люди: умерло от голода за год", "min": 0.0, "max": 1.0e5},
 	{"id": "moves", "title": "люди: кочевий за год", "min": 0.0, "max": 1.0e4},
+	# Этап G3: поселения и технологии.
+	{"id": "settlements", "title": "люди: поселений", "min": 0.0, "max": 1000.0},
+	{"id": "techs", "title": "люди: технологий у общины в среднем", "min": 3.0, "max": 100.0},
 	{"id": "disasters", "title": "катаклизмов за год", "min": 0.0, "max": 10.0},
 ]
 
@@ -216,8 +219,19 @@ static func _measure_people(w) -> Dictionary:
 		"satiety": p.mean_last_year_satiety(),
 		"starved": starved - prev["starved"],
 		"moves": float(moves - prev["moves"]),
+		"settlements": float(p.alive_settlements().size()),
+		"techs": _mean_techs(p),
 		"disasters": float(w.disasters.events_of(w.calendar.year() - 1).size()),
 	}
+
+
+## Среднее число технологий у живой общины (G3).
+static func _mean_techs(p) -> float:
+	var list: Array = p.alive_communities()
+	var sum := 0.0
+	for c in list:
+		sum += c.techs.size()
+	return sum / list.size() if not list.is_empty() else 3.0
 
 
 ## Метрики природы (средние по суше).

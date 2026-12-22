@@ -6,6 +6,7 @@ extends Node2D
 ## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
 
 const GameWorld = preload("res://scripts/sim/game_world.gd")
+const Calendar = preload("res://scripts/sim/calendar.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
@@ -33,6 +34,7 @@ const TERRAIN_FROM := 2.0
 const TERRAIN_TO := 3.0
 const TERRAIN_BUDGET_MS := 6.0  # сколько миллисекунд кадра можно тратить на построение участков местности
 const MEASURE_FRAMES := 30  # кадров для замера скорости (--measure)
+const DISASTER_SEARCH_YEARS := 30  # --focus=disaster: в год без катаклизма листаем годы вперёд, не дальше
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
@@ -171,13 +173,24 @@ func _ready() -> void:
 	hud_layer.add_child(hud)
 
 	if shot_path != "":
-		if focus in ["people", "nomads", "disaster"]:
+		if focus in ["people", "nomads", "disaster", "settlement"]:
 			# Люди кочуют, катаклизмы бросаются по годам: место для кадра — после прокрутки дней.
 			world.step_days(shot_days)
 			shot_days = 0
+			if focus == "disaster":
+				_step_to_disaster_year()
 		if shot_center.x < 0 and focus != "":
 			shot_center = _focus_cell(focus)
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
+
+
+## Кадр катаклизма: если в этом году ни засухи, ни холодной зимы — листаем по году (тот же день года),
+## пока событие не случится (не дальше DISASTER_SEARCH_YEARS). Кадр не зависит от сдвигов rng в истории.
+func _step_to_disaster_year() -> void:
+	var years := 0
+	while world.disasters.current().is_empty() and years < DISASTER_SEARCH_YEARS:
+		world.step_days(Calendar.DAYS_PER_YEAR)
+		years += 1
 
 
 ## Прокрутить дни, поставить камеру, сохранить кадр в PNG и выйти.
@@ -365,9 +378,10 @@ func _update_hud(cell: Vector2i) -> void:
 		lines
 		. append(
 			(
-				"Люди: общин %d, человек %d, сытость %d%%"
+				"Люди: общин %d, поселений %d, человек %d, сытость %d%%"
 				% [
 					world.people.alive_communities().size(),
+					world.people.alive_settlements().size(),
 					int(round(world.people.total())),
 					int(round(world.people.mean_satiety() * 100.0)),
 				]
@@ -626,9 +640,20 @@ func _coast_near_center() -> Vector2i:
 	return best
 
 
+## Община самого большого поселения (G3) или null.
+func _largest_settled():
+	var best = null
+	for s in world.people.alive_settlements():
+		var c = world.people.community_by_id(s.community_id)
+		if best == null or c.size() > best.size():
+			best = c
+	return best
+
+
 ## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
 ## animals — стая волков в участке, где больше всего хищников (звери вблизи);
 ## people — самая большая родовая община, её карточка открыта;
+## settlement — самое большое поселение (осевшая община, G3), карточка его общины открыта;
 ## nomads — община, перекочевавшая последней (пунктир кочевья), её карточка открыта;
 ## disaster — самый большой катаклизм этого года (засуха или холодная зима);
 ## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
@@ -651,8 +676,8 @@ func _focus_cell(kind: String) -> Vector2i:
 					best = e
 			if not best.is_empty():
 				return Vector2i(best["x"], best["y"])
-		"people":
-			var c = people_layer.largest()
+		"people", "settlement":
+			var c = people_layer.largest() if kind == "people" else _largest_settled()
 			if c != null:
 				people_layer.select(c)
 				return c.cell

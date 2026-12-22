@@ -18,6 +18,15 @@ extends RefCounted
 ## - засуха и холодная зима (disasters.gd) уменьшают еду.
 ## Рост сдерживает еда: рождения × сытость года² × силы (средние за год) и теснота относительно ёмкости угодий.
 ##
+## Этап G3 — технологии по потребностям и оседание (раз в год, после жизни года):
+## - технологии — данные (data/tech/techs.json, правила — tech.gd): открываются, когда рядом есть нужное
+##   (вода, глина, руда, степь, лес, плодородная земля) и община чувствует потребность (голод, теснота,
+##   холод, излишки). Каждая община развивается сама; эпоха — по набору технологий;
+## - земледелие: община оседает и основывает поселение (Settlement), больше не кочует; поля кормят
+##   (урожай × плодородие × состояние полей, зимой — только запасы, с гончарством их больше);
+##   поля истощаются каждый год (FIELD_WEAR), пока нет технологии, которая это меняет (field_wear);
+## - скотоводство: скот даёт еду круглый год.
+##
 ## Только RefCounted и массивы: без узлов Godot. Отображение читает communities и peoples.
 
 const Community = preload("res://scripts/sim/people/community.gd")
@@ -25,6 +34,9 @@ const Language = preload("res://scripts/sim/names/language.gd")
 const NameGenerator = preload("res://scripts/sim/names/name_generator.gd")
 const Families = preload("res://scripts/sim/names/families.gd")
 const Foraging = preload("res://scripts/sim/people/foraging.gd")
+const Tech = preload("res://scripts/sim/people/tech.gd")
+const Settlement = preload("res://scripts/sim/people/settlement.gd")
+const WorldMap = preload("res://scripts/sim/world_map.gd")
 
 # --- Старт мира ---
 const START_COMMUNITIES := Vector2i(5, 15)  # сколько общин в начале (от и до)
@@ -80,6 +92,46 @@ const MOVE_STEP := 3  # переход: столько квадратов уго
 const CAMP_MIN_DIST := 8.0  # стоянки разных общин не ближе стольких клеток
 const NEIGHBOR_PENALTY := 0.5  # место рядом с чужими угодьями (ближе 2 × MOVE_STEP квадратов) — еды × это
 
+# --- Технологии и оседание (этап G3) ---
+const ENV_RADIUS := 4  # что рядом со стоянкой: вода, глина, лес, степь — в стольких клетках
+const ORE_RADIUS := 10  # руда: горы не дальше стольких клеток
+const ORE_BLOCK := 8  # квадраты для поиска гор (_mountains_near)
+const BIOME_MIN := 6  # лес или степь «рядом», если их клеток вокруг не меньше
+const CLAY_FERTILITY := 0.3  # глина: пресная вода рядом и наносная земля (среднее плодородие не ниже)
+## Сила потребностей 0…1. Голод: нехватка еды прошлого года / HUNGER_FULL. Теснота: от CROWD_FROM
+## численности к ёмкости до 1 при полной тесноте. Холод: от COLD_FROM °C вниз на COLD_SPAN.
+## Излишки: сытость прошлого года выше SURPLUS_FROM.
+const HUNGER_FULL := 0.15
+const CROWD_FROM := 0.6
+const COLD_FROM := 8.0
+const COLD_SPAN := 12.0
+const SURPLUS_FROM := 0.95
+## Поля: работают FARM_WORKERS взрослых, работник даёт FARM_YIELD еды в месяц на плодородной земле
+## (на бесплодной — FARM_FERT_BASE от этого). Зимой с полей только запасы: FARM_WINTER + store гончарства.
+const FARM_WORKERS := 0.5
+const FARM_YIELD := 1.6
+const FARM_FERT_BASE := 0.3
+const FARM_WINTER := 0.2
+## Истощение полей: состояние −FIELD_WEAR в год (× field_wear технологий), но не ниже SOIL_MIN.
+const FIELD_WEAR := 0.02
+const SOIL_MIN := 0.25
+## Биомы, где полей нет: горы, снега, пустыни, болота.
+const NO_FIELDS := [
+	WorldMap.BIOME_MOUNTAIN,
+	WorldMap.BIOME_SNOW,
+	WorldMap.BIOME_DESERT,
+	WorldMap.BIOME_SWAMP,
+	WorldMap.BIOME_HOT_DESERT,
+]
+## Скот: пасут HERD_WORKERS взрослых, пастух даёт HERD_YIELD еды в месяц круглый год.
+## Виды биомов для environment() (биты).
+const KIND_FOREST := 1
+const _NO_CANDIDATES := [-1, []]
+const KIND_GRASS := 2
+const KIND_NO_FIELDS := 4
+const HERD_WORKERS := 0.2
+const HERD_YIELD := 1.5
+
 # --- Жизнь по годам (доли в год) ---
 const BIRTHS_PER_ADULT := 0.12  # рождений на взрослого в год при просторе
 const CROWD_BIRTHS := 0.35  # доля рождений, которая остаётся при полной тесноте (община = ёмкость)
@@ -100,11 +152,17 @@ var foraging  # еда: угодья, собирательство, охота (
 var month := 1  # текущий месяц модели
 var months := 0  # месяцев с начала мира (для паузы между кочевьями)
 var communities: Array = []  # Community (угасшие остаются в списке с alive = false — для истории)
+var settlements: Array = []  # поселения (Settlement), покинутые остаются с alive = false
 ## Народы: {id, family, language_id, continent, names (NameGenerator), name}.
 var peoples: Array = []
 var year := 1  # текущий год модели (обновляется каждый шаг)
 var _next_id := 1
+var _next_settlement_id := 1
 var _family_order: Array = []  # языковые семьи в порядке раздачи народам
+var _tech_candidates := {}  # id общины → [число технологий, Tech.reachable_list]
+var _ore_blocks := PackedByteArray()  # квадрат ORE_BLOCK → 0 не смотрели, 1 без гор, 2 с горами
+var _env_cache := {}  # клетка → environment() (карта не меняется)
+var _biome_kind := PackedByteArray()  # биом → биты KIND_*
 var _camp_cache := {}  # квадрат угодий → лучшая клетка для стоянки в нём (-1 — нет)
 
 
@@ -164,6 +222,14 @@ func step_year(cal) -> void:
 	for c in communities:
 		if c.alive:
 			_live_year(c)
+
+
+## Развитие общин за год (отдельная система планировщика, сразу после step_year): поля истощаются,
+## открываются технологии, общины оседают. Свой замер в tests/benchmark.gd.
+func step_develop(_cal) -> void:
+	for c in communities:
+		if c.alive:
+			_develop(c)
 
 
 ## Шаг месяца (подписка на планировщик, после зверей и катаклизмов): еда, голод, кочевание.
@@ -345,8 +411,13 @@ func _found(i: int) -> void:
 	c.children = n * START_CHILDREN
 	c.adults = n * START_ADULTS
 	c.elders = n * START_ELDERS
-	c.capacity = range_capacity(c.cell.x, c.cell.y)
 	c.founded_year = year
+	for id in Tech.start_techs():
+		c.techs.append(id)
+		c.tech_years[id] = year
+	apply_techs(c)
+	c.capacity = capacity_of(c)
+	environment(c.cell)  # что рядом — посчитать при создании мира, а не в первый новый год
 	communities.append(c)
 
 
@@ -406,7 +477,7 @@ func _live_year(c) -> void:
 	c.adults = maxf(0.0, c.adults + grown - aged - adult_deaths)
 	c.elders = maxf(0.0, c.elders + aged - elder_deaths)
 	if c.size() < MIN_ALIVE:
-		c.alive = false
+		_die(c)
 
 
 ## --------------------------------------------------------------- еда и голод
@@ -414,10 +485,13 @@ func _live_year(c) -> void:
 
 ## Месяц еды общины: добыть, насытиться или голодать (сначала падают силы, потом люди умирают).
 func _eat(c) -> void:
-	var f: Dictionary = foraging.feed(c, month)
+	var farmed := produced_food(c, month)
+	var f: Dictionary = foraging.feed(c, month, farmed)
 	var need: float = f["need"]
-	var food: float = f["gathered"] + f["hunted"]
+	farmed = minf(farmed, need)
+	var food: float = f["gathered"] + f["hunted"] + farmed
 	c.food_need = need
+	c.food_farmed = farmed
 	c.food_gathered = f["gathered"]
 	c.food_hunted = f["hunted"]
 	c.satiety = clampf(food / need, 0.0, 1.0) if need > 0.0 else 1.0
@@ -441,7 +515,7 @@ func _eat(c) -> void:
 	c.adults = maxf(0.0, c.adults - minf(c.adults, deaths - weak_deaths))
 	c.starved += before - c.size()
 	if c.size() < MIN_ALIVE:
-		c.alive = false
+		_die(c)
 
 
 ## Силы после месяца с сытостью sat: тянутся к уровню 1 − нехватка × STRENGTH_K (см. константы голода).
@@ -459,6 +533,8 @@ static func strength_after(strength: float, sat: float) -> float:
 
 
 func _wants_to_move(c) -> bool:
+	if c.settlement != null:
+		return false  # осевшие не кочуют
 	if months - c.moved_month < MOVE_COOLDOWN:
 		return false
 	return c.satiety < MOVE_SATIETY or foraging.range_depletion(c.cell) > MOVE_DEPLETION
@@ -500,7 +576,7 @@ func _try_move(c) -> void:
 	c.prev_cell = c.cell
 	c.cell = best_cell
 	c.chunk = foraging.chunk_of(best_cell)
-	c.capacity = range_capacity(best_cell.x, best_cell.y)
+	c.capacity = capacity_of(c)
 	c.moved_month = months
 	c.moved_year = year
 	c.moves += 1
@@ -546,3 +622,257 @@ func _camp_in_block(b: int) -> Vector2i:
 				best = Vector2i(x, y)
 	_camp_cache[b] = best
 	return best
+
+
+## --------------------------------------------------------------- технологии и оседание (G3)
+
+
+## Живые поселения.
+func alive_settlements() -> Array:
+	var list: Array = []
+	for s in settlements:
+		if s.alive:
+			list.append(s)
+	return list
+
+
+## Пересчитать, что дают общине её технологии (множители еды, земледелие, скот), и эпоху.
+func apply_techs(c) -> void:
+	c.gather_mult = Tech.mult(c.techs, "gather")
+	c.hunt_mult = Tech.mult(c.techs, "hunt")
+	c.need_mult = Tech.mult(c.techs, "need")
+	c.store = Tech.best(c.techs, "store")
+	c.farm_yield = Tech.mult(c.techs, "farm_yield")
+	c.field_wear = Tech.mult(c.techs, "field_wear")
+	c.farms = Tech.has_flag(c.techs, "farm")
+	c.herds = Tech.has_flag(c.techs, "herd")
+	c.era = Tech.era_of(c.techs)["id"]
+
+
+## Название эпохи общины по-русски.
+func era_title(c) -> String:
+	for e in Tech.eras():
+		if e["id"] == c.era:
+			return e["title"]
+	return c.era
+
+
+## Ёмкость места общины: угодья (собирательство) + поля в среднем за год (если осела) — в людях.
+func capacity_of(c) -> float:
+	var cap: float = range_capacity(c.cell.x, c.cell.y)
+	var s = c.settlement
+	if c.farms and s != null:
+		# Поля — по тем же правилам, что урожай: работают не больше adults × FARM_WORKERS клеток.
+		var year_food := 0.0
+		for m in range(1, 13):
+			year_food += _farm_food(c, m)
+		cap += year_food / 12.0 / Foraging.NEED_AVERAGE
+	return cap
+
+
+## Еда с полей и от скота за месяц m (человеко-месяцы); засуха и холод участка её уменьшают.
+func produced_food(c, m: int) -> float:
+	var food := 0.0
+	var s = c.settlement
+	if c.farms and s != null:
+		food += _farm_food(c, m)
+	if c.herds:
+		food += c.adults * HERD_WORKERS * HERD_YIELD
+	if food > 0.0 and disasters != null:
+		food *= disasters.gather_factor(foraging.chunk_of(c.cell), m)
+	return food
+
+
+## Что рядом со стоянкой: вода (пресная, море), глина, руда, лес, степь и среднее плодородие суши.
+## Карта не меняется, поэтому ответ для клетки считается один раз (кэш _env_cache); словарь только читать.
+func environment(cell: Vector2i) -> Dictionary:
+	var key: int = map.index(cell.x, cell.y)
+	if _env_cache.has(key):
+		return _env_cache[key]
+	if _biome_kind.is_empty():
+		_init_biome_kinds()
+	var water: PackedByteArray = map.water
+	var biome: PackedByteArray = map.biome
+	var fertility: PackedFloat32Array = map.fertility
+	var kinds := _biome_kind
+	var width: int = map.width
+	var fresh := false
+	var sea := false
+	var forest := 0
+	var grass := 0
+	var fert := 0.0
+	var land := 0
+	var arable := 0
+	for y in range(maxi(cell.y - ENV_RADIUS, 0), mini(cell.y + ENV_RADIUS + 1, map.height)):
+		for x in range(maxi(cell.x - ENV_RADIUS, 0), mini(cell.x + ENV_RADIUS + 1, width)):
+			var i: int = y * width + x
+			var w: int = water[i]
+			# Пресная вода: река или озеро, но не солёное бессточное (#124).
+			if w & (WorldMap.WATER_RIVER | WorldMap.WATER_LAKE) and map.is_fresh_water(i):
+				fresh = true
+			if w & WorldMap.WATER_SEA:
+				sea = true
+			var b: int = biome[i]
+			if b == WorldMap.BIOME_NONE:
+				continue
+			land += 1
+			fert += fertility[i]
+			var k: int = kinds[b]
+			if k & KIND_FOREST:
+				forest += 1
+			elif k & KIND_GRASS:
+				grass += 1
+			if w == WorldMap.WATER_NONE and not (k & KIND_NO_FIELDS):
+				arable += 1
+	var mean_fert := fert / land if land > 0 else 0.0
+	var env := {
+		"water": fresh or sea,
+		"fresh_water": fresh,
+		"sea": sea,
+		"clay": fresh and mean_fert >= CLAY_FERTILITY,
+		"ore": _mountains_near(cell),
+		"forest": forest >= BIOME_MIN,
+		"grassland": grass >= BIOME_MIN,
+		"fertility": mean_fert,
+		"arable": arable,
+	}
+	_env_cache[key] = env
+	return env
+
+
+## Вид биома для environment(): лес, степь, без полей (биты KIND_*).
+func _init_biome_kinds() -> void:
+	_biome_kind.resize(WorldMap.BIOME_COUNT)
+	for b in [map.BIOME_TAIGA, map.BIOME_MIXED_FOREST, map.BIOME_BROADLEAF_FOREST, map.BIOME_JUNGLE]:
+		_biome_kind[b] |= KIND_FOREST
+	for b in [map.BIOME_STEPPE, map.BIOME_SAVANNA]:
+		_biome_kind[b] |= KIND_GRASS
+	for b in NO_FIELDS:
+		_biome_kind[b] |= KIND_NO_FIELDS
+
+
+## Силы потребностей общины 0…1: голод и излишки (по сытости прошлого года), теснота, холод.
+func needs_of(c) -> Dictionary:
+	var sat: float = c.last_year_satiety
+	var t: float = map.temperature[map.index(c.cell.x, c.cell.y)]
+	return {
+		"hunger": clampf((1.0 - sat) / HUNGER_FULL, 0.0, 1.0),
+		"crowding": clampf((c.size() / maxf(c.capacity, 1.0) - CROWD_FROM) / (1.0 - CROWD_FROM), 0.0, 1.0),
+		"cold": clampf((COLD_FROM - t) / COLD_SPAN, 0.0, 1.0),
+		"surplus": clampf((sat - SURPLUS_FROM) / (1.0 - SURPLUS_FROM), 0.0, 1.0),
+	}
+
+
+## Год развития общины: поля истощаются; может открыться одна технология; с земледелием — оседание.
+func _develop(c) -> void:
+	var s = c.settlement
+	if s != null and c.farms:
+		s.soil = maxf(SOIL_MIN, s.soil - FIELD_WEAR * c.field_wear)
+	# До каких технологий община доросла, зависит только от набора технологий — список пересчитывается,
+	# когда он меняется. Каждый год по нему проверяются место и потребность (порядок и броски rng те же,
+	# что при проверке всего списка технологий).
+	var cand: Array = _tech_candidates.get(c.id, _NO_CANDIDATES)
+	if cand[0] != c.techs.size():
+		cand = [c.techs.size(), Tech.reachable_list(c.techs)]
+		_tech_candidates[c.id] = cand
+	var env := {}
+	var needs := {}
+	if not cand[1].is_empty():
+		env = environment(c.cell)
+		needs = needs_of(c)
+	var opened := false
+	for t in cand[1]:
+		if not Tech.near_ok(t, env):
+			continue
+		var p: float = t["chance"] * Tech.push(t, needs)
+		if p > 0.0 and rng.randf() < p:
+			c.techs.append(t["id"])
+			c.tech_years[t["id"]] = year
+			apply_techs(c)
+			opened = true
+			break  # не больше одной технологии за год
+	if c.settlement == null and Tech.has_flag(c.techs, "settle"):
+		_settle(c, environment(c.cell))
+	# Ёмкость меняется с полями (работники, истощение) и новой технологией; угодья кочевников — только
+	# при переходе (там она и пересчитывается).
+	if opened or c.farms:
+		c.capacity = capacity_of(c)
+
+
+## Община оседает: основать поселение на месте стоянки (имя — на языке народа).
+func _settle(c, env: Dictionary) -> void:
+	var s = Settlement.new()
+	s.id = _next_settlement_id
+	_next_settlement_id += 1
+	s.name = peoples[c.people_id]["names"].generate(Language.SETTLEMENT)
+	s.community_id = c.id
+	s.cell = c.cell
+	s.founded_year = year
+	s.fertility = env["fertility"]
+	s.arable = env["arable"]
+	settlements.append(s)
+	c.settlement = s
+
+
+## Община угасла; её поселение покинуто.
+func _die(c) -> void:
+	c.alive = false
+	if c.settlement != null:
+		c.settlement.alive = false
+
+
+## Урожай полей за месяц m без катаклизмов: работников adults × FARM_WORKERS, но не больше пахотных клеток.
+func _farm_food(c, m: int) -> float:
+	var s = c.settlement
+	var farmers: float = minf(c.adults * FARM_WORKERS, float(s.arable))
+	return farmers * FARM_YIELD * _farm_fert(s) * s.soil * c.farm_yield * _farm_season(c, m)
+
+
+func _farm_fert(s) -> float:
+	return FARM_FERT_BASE + (1.0 - FARM_FERT_BASE) * s.fertility
+
+
+## Доля урожая в месяц m: летом — весь, зимой (в холодном климате) — только запасы (FARM_WINTER + store).
+func _farm_season(c, m: int) -> float:
+	var w: float = Foraging.WINTER_WEIGHT[foraging.season_month(c.cell, m) - 1]
+	var t: float = map.temperature[map.index(c.cell.x, c.cell.y)]
+	var cold := clampf((Foraging.WINTER_WARM_T - t) / (Foraging.WINTER_WARM_T - Foraging.WINTER_COLD_T), 0.0, 1.0)
+	return 1.0 - w * cold * (1.0 - minf(1.0, FARM_WINTER + c.store))
+
+
+## Горы (руда) не дальше ORE_RADIUS клеток. Карта разбита на квадраты ORE_BLOCK: квадрат без гор
+## пропускается целиком (что в квадрате, узнаётся один раз — _ore_blocks).
+func _mountains_near(cell: Vector2i) -> bool:
+	var bw: int = ceili(float(map.width) / ORE_BLOCK)
+	if _ore_blocks.is_empty():
+		_ore_blocks.resize(bw * ceili(float(map.height) / ORE_BLOCK))
+	var x0: int = maxi(cell.x - ORE_RADIUS, 0)
+	var x1: int = mini(cell.x + ORE_RADIUS, map.width - 1)
+	var y0: int = maxi(cell.y - ORE_RADIUS, 0)
+	var y1: int = mini(cell.y + ORE_RADIUS, map.height - 1)
+	for by in range(y0 / ORE_BLOCK, y1 / ORE_BLOCK + 1):
+		for bx in range(x0 / ORE_BLOCK, x1 / ORE_BLOCK + 1):
+			var k: int = by * bw + bx
+			if _ore_blocks[k] == 0:
+				_ore_blocks[k] = 2 if _has_mountain(bx * ORE_BLOCK, by * ORE_BLOCK, ORE_BLOCK - 1, ORE_BLOCK - 1) else 1
+			if _ore_blocks[k] == 1:
+				continue
+			var cx0: int = maxi(x0, bx * ORE_BLOCK)
+			var cy0: int = maxi(y0, by * ORE_BLOCK)
+			var w: int = mini(x1, bx * ORE_BLOCK + ORE_BLOCK - 1) - cx0
+			var h: int = mini(y1, by * ORE_BLOCK + ORE_BLOCK - 1) - cy0
+			if _has_mountain(cx0, cy0, w, h):
+				return true
+	return false
+
+
+## Есть ли горы в прямоугольнике от (x0, y0) шириной w + 1 и высотой h + 1 клеток (обрезается краем карты).
+func _has_mountain(x0: int, y0: int, w: int, h: int) -> bool:
+	var biome: PackedByteArray = map.biome
+	var mountain: int = WorldMap.BIOME_MOUNTAIN
+	for y in range(y0, mini(y0 + h + 1, map.height)):
+		var row: int = y * map.width
+		for x in range(x0, mini(x0 + w + 1, map.width)):
+			if biome[row + x] == mountain:
+				return true
+	return false
