@@ -15,6 +15,7 @@ const CELL_PX := 8.0  # клетка мира в пикселях мира, ка
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
 const MEDIUM := {"width": 256, "height": 128}  # 8 × 4 участков по 32 клетки
 const SEEDS := [1, 2, 3, 4, 5]
+const MIGRATION_SEEDS := [2, 1, 3, 4, 5]  # миры для проверки миграции: первый, где есть суровая зима
 const YEARS := 100
 ## Вид не вымер и не обеднел: в конце не меньше этой доли начальной численности.
 const MIN_KEEP := 0.1
@@ -132,16 +133,24 @@ func test_no_prey_no_predators() -> void:
 
 ## Сезонная миграция: зимой олени уходят из участков, где зимой мало корма (тундра, горы),
 ## весной возвращаются. Доля оленей в таких участках в феврале меньше, чем в августе.
-## Seed 2: материк заходит в холодные широты (мир от полюса до полюса, #54), есть участок тундры.
+## Берём первый мир из MIGRATION_SEEDS, где материк заходит в холодные широты: форма материков
+## у каждого seed своя (#56), и в одном мире суровых участков может не оказаться.
 func test_seasonal_migration() -> void:
-	var w = _world(2)
-	var a = w.animals
+	var w = null
+	var a = null
 	var harsh := []  # участки, где зимой корма вдвое меньше
-	for c in a.chunk_count:
-		var ks: float = a.summer_capacity(Animals.DEER, c)
-		if ks > 0.0 and a.winter_capacity(Animals.DEER, c) < ks * 0.5:
-			harsh.append(c)
-	runner._check(harsh.size() > 0, "есть участки с суровой зимой")
+	for seed_value in MIGRATION_SEEDS:
+		w = _world(seed_value)
+		a = w.animals
+		for c in a.chunk_count:
+			var ks: float = a.summer_capacity(Animals.DEER, c)
+			if ks > 0.0 and a.winter_capacity(Animals.DEER, c) < ks * 0.5:
+				harsh.append(c)
+		if not harsh.is_empty():
+			break
+	runner._check(harsh.size() > 0, "есть участки с суровой зимой (seed %s)" % str(MIGRATION_SEEDS))
+	if harsh.is_empty():
+		return
 	w.step_days(Calendar.DAYS_PER_YEAR * 3)  # устоялось
 	w.step_days(Calendar.DAYS_PER_MONTH * 1)  # 1 февраля 4-го года
 	var feb := _share(a, Animals.DEER, harsh)
