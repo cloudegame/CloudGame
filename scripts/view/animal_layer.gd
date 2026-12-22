@@ -1,7 +1,8 @@
 extends Node2D
 ## Животные на карте мира (этап F, #35). Только отображение: численность читается из world.animals.
 ##
-## Издалека — значки на карте в центре каждого участка (artist: assets/sprites/animals/map_*.svg):
+## Издалека — значки на карте в глубине суши каждого участка, не в море (#96)
+## (artist: assets/sprites/animals/map_*.svg):
 ## зелёный — стадо травоядных (олени и зайцы), красный — стая хищников (волки и медведи), под значком — число.
 ## Значки всегда 24 px на экране и гаснут, когда проступает местность.
 ## Вблизи (на местности) — отдельные звери: их число по численности популяции участка (один спрайт
@@ -9,6 +10,7 @@ extends Node2D
 ## Звери вблизи живут в слое растений местности (TerrainChunks.add_sorted), чтобы прятаться за деревьями.
 
 const Animals = preload("res://scripts/sim/animals.gd")
+const RegionCenter = preload("res://scripts/sim/region_center.gd")
 
 const ANIMAL_DIR := "res://assets/sprites/animals/"
 const ICON_HERD := preload("res://assets/sprites/animals/map_herd.svg")
@@ -70,6 +72,7 @@ var _close: Node2D  # звери вблизи (в координатах мес�
 ## animals: [все звери участка, и уходящие: {sprite, s, home, target, state, timer, frame, leaving}]}.
 var _groups := {}
 var _textures := {}
+var _icon_cells := {}  # участок Vector2i → точка значка в клетках (суша не меняется — считаем один раз)
 
 
 func setup(w, terrain_chunks, world_cell_px: float, terrain_cell_px: float) -> void:
@@ -141,11 +144,17 @@ func _draw() -> void:
 	var outline := Color(ICON_OUTLINE, ICON_OUTLINE.a * icon_alpha)
 	for cy in m.chunks_y:
 		for cx in m.chunks_x:
-			var center := Vector2((cx + 0.5) * step, (cy + 0.5) * step)
-			if not _view.grow(ICON_PX * k * 2.0).has_point(center):
+			# Сначала грубо по рамке участка: точка значка всегда внутри неё.
+			var box := Rect2(cx * step, cy * step, step, step)
+			if not _view.grow(ICON_PX * k * 2.0).intersects(box):
 				continue
 			var herd: int = a.count(Animals.DEER, cx, cy) + a.count(Animals.HARE, cx, cy)
 			var pack: int = a.count(Animals.WOLF, cx, cy) + a.count(Animals.BEAR, cx, cy)
+			if herd <= 0 and pack <= 0:
+				continue
+			var center := icon_cell(Vector2i(cx, cy)) * cell_px
+			if not _view.grow(ICON_PX * k * 2.0).has_point(center):
+				continue
 			var icons := []
 			if herd > 0:
 				icons.append([ICON_HERD, herd])
@@ -175,6 +184,33 @@ func _draw() -> void:
 				draw_string(font, base, texts[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, text_color)
 				x += slot + ICON_GAP_PX
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Где стоит значок участка (в клетках мира, середина клетки): самая глубокая клетка суши участка —
+## дальше всего от моря, озёр и края участка. Суши без воды нет (одни реки) — любая клетка не в море
+## и не в озере; совсем нет суши — центр участка.
+func icon_cell(key: Vector2i) -> Vector2:
+	if _icon_cells.has(key):
+		return _icon_cells[key]
+	var m = world.map
+	var r: Rect2i = m.chunk_rect(key.x, key.y)
+	var dry := PackedInt32Array()
+	var banks := PackedInt32Array()
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			var i: int = m.index(x, y)
+			var wt: int = m.water[i]
+			if wt == m.WATER_NONE:
+				dry.append(i)
+			elif (wt & (m.WATER_SEA | m.WATER_LAKE)) == 0:
+				banks.append(i)
+	var p := Vector2(r.get_center())
+	if not dry.is_empty():
+		p = RegionCenter.deepest_cell(dry, m.width)
+	elif not banks.is_empty():
+		p = RegionCenter.deepest_cell(banks, m.width)
+	_icon_cells[key] = p
+	return p
 
 
 ## Прозрачность значков на масштабе z: проступают при приближении, гаснут, когда видна местность (blend).
