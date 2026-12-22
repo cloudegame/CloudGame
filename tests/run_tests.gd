@@ -34,6 +34,7 @@ const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 const AnimalsTests = preload("res://tests/test_animals.gd")
 const HistoryRun = preload("res://tests/history_run.gd")
 const PeopleTests = preload("res://tests/test_people.gd")
+const LakesTests = preload("res://tests/test_lakes.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -120,6 +121,7 @@ func _initialize() -> void:
 		"test_history_alarms",
 		"test_people",
 		"test_early",
+		"test_lakes",
 	]
 	for t in tests:
 		_current = t
@@ -741,8 +743,8 @@ func test_worldgen_rivers_flow_down() -> void:
 					break
 				if m.river_width(nxt) > 0.0 and m.river_width(nxt) < m.river_width(c):
 					bad_width += 1
-				if (m.water[nxt] & (WorldMap.WATER_SEA | WorldMap.WATER_LAKE)) != 0:
-					break
+				if (m.water[nxt] & (WorldMap.WATER_SEA | WorldMap.WATER_LAKE)) != 0 or m.salt_flat[nxt] == 1:
+					break  # море, озеро или солончак бессточной котловины (#55)
 				if (m.water[nxt] & WorldMap.WATER_RIVER) == 0:
 					bad_end += 1  # река «исчезла» на суше
 					break
@@ -752,7 +754,7 @@ func test_worldgen_rivers_flow_down() -> void:
 					bad_end += 1
 					break
 		_check(bad_slope == 0, "seed %d: реки текут только вниз (нарушений %d)" % [s, bad_slope])
-		_check(bad_end == 0, "seed %d: реки кончаются в море или озере (нарушений %d)" % [s, bad_end])
+		_check(bad_end == 0, "seed %d: реки кончаются в море, озере или солончаке (нарушений %d)" % [s, bad_end])
 		_check(bad_width == 0, "seed %d: вниз по течению река не сужается (нарушений %d)" % [s, bad_width])
 	_check(total > 0, "реки есть")
 	var rivers: Array = _gen_world(1, 1, false).map.features_of("river")
@@ -1016,6 +1018,12 @@ func test_animals() -> void:
 
 func test_people() -> void:
 	PeopleTests.new(self).run_all()
+	_done()
+
+
+## Бессточные солёные озёра и солончаки (#55): tests/test_lakes.gd.
+func test_lakes() -> void:
+	LakesTests.new(self).run_all()
 	_done()
 
 

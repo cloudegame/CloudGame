@@ -26,6 +26,8 @@ uniform sampler2D height_map : filter_linear, repeat_disable;
 uniform sampler2D biome_map : filter_nearest, repeat_disable;
 uniform sampler2D sea_map : filter_linear, repeat_disable;    // гладкая глубина моря 0 (берег) … 1 (открытое море)
 uniform sampler2D lake_map : filter_linear, repeat_disable;   // FORMAT_R8 размером с карту: 1 — клетка озера
+// FORMAT_R8 размером с карту: 1 — клетка солёного (бессточного) озера, #55. Не задана — все озёра пресные.
+uniform sampler2D salt_lake_map : filter_linear, repeat_disable, hint_default_black;
 uniform vec2 water_size = vec2(2048.0, 1024.0);   // размер картинки рек (обычно map_cells × 4)
 uniform sampler2D water_map : filter_linear, repeat_disable;
 uniform vec2 map_cells = vec2(512.0, 256.0);
@@ -47,6 +49,7 @@ const vec3 SEA_LINE = vec3(0.886, 0.937, 0.925);     // #e2efec — берего
 const vec3 INK = vec3(0.235, 0.271, 0.255);          // #3c4541 — обводка берега
 const vec3 RIVER = vec3(0.290, 0.506, 0.643);        // #4a81a4
 const vec3 RIVER_EDGE = vec3(0.208, 0.322, 0.345);   // #355258
+const vec3 SALT_WATER = vec3(0.533, 0.776, 0.757);   // #88c6c1 — молочно-бирюзовая вода солёного озера
 const vec3 SHADOW_TINT = vec3(0.30, 0.34, 0.48);     // холодная тень рельефа
 const vec3 LIGHT_TINT = vec3(1.0, 0.96, 0.86);       // тёплый свет
 
@@ -291,7 +294,8 @@ void fragment() {
 		float river = smoothstep(0.42, 0.58, wv);
 		float edge = smoothstep(0.18, 0.4, wv) * (1.0 - river);
 		col = mix(col, RIVER_EDGE, edge * 0.55);
-		col = mix(col, RIVER, river);
+		float salt_water = smoothstep(0.25, 0.75, map_bspline(salt_lake_map, UV, map_cells).r);
+		col = mix(col, mix(RIVER, SALT_WATER, salt_water), river);
 		// Обводка берега: тёмная линия постоянной толщины в пикселях экрана.
 		float fw = max(fwidth(hn), 1e-5);
 		float ink = 1.0 - smoothstep(coast_ink_px * 0.5, coast_ink_px * 0.5 + 1.0, abs(d_sea) / fw);

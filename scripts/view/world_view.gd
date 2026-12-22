@@ -10,6 +10,7 @@ const TimeControl = preload("res://scripts/sim/time_control.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const LabelLayout = preload("res://scripts/view/label_layout.gd")
+const RegionCenter = preload("res://scripts/sim/region_center.gd")
 const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
@@ -539,7 +540,8 @@ func _coast_near_center() -> Vector2i:
 ## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
 ## animals — стая волков в участке, где больше всего хищников (звери вблизи);
 ## people — самая большая родовая община, её карточка открыта;
-## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77).
+## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
+## salt_lake — самое большое солёное озеро (#55).
 func _focus_cell(kind: String) -> Vector2i:
 	var m = world.map
 	match kind:
@@ -585,6 +587,18 @@ func _focus_cell(kind: String) -> Vector2i:
 			# Тропики вблизи (#77): середина самого большого квадрата суши одного биома.
 			var b: int = {"jungle": m.BIOME_JUNGLE, "savanna": m.BIOME_SAVANNA, "hot_desert": m.BIOME_HOT_DESERT}[kind]
 			return biome_heart(m, b)
+		"salt_lake":
+			# Самое большое солёное озеро (#55); если их нет — первая клетка солончака.
+			var best := -1
+			for id in m.lakes.size():
+				var lake: Dictionary = m.lakes[id]
+				if lake["salt"] and (best < 0 or lake["cells"].size() > m.lakes[best]["cells"].size()):
+					best = id
+			if best >= 0:
+				return Vector2i(RegionCenter.deepest_cell(m.lakes[best]["cells"], m.width))
+			for i in m.cell_count():
+				if m.salt_flat[i] == 1:
+					return Vector2i(i % m.width, i / m.width)
 	return Vector2i(-1, -1)
 
 

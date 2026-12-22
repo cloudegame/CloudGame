@@ -83,6 +83,10 @@ jobs:
           shoot world_jungle_close --seed=1 --zoom=4 --focus=jungle
           shoot world_savanna_close --seed=1 --zoom=4 --focus=savanna
           shoot world_hot_desert_close --seed=1 --zoom=4 --focus=hot_desert
+          # Солёные бессточные озёра и солончаки (#55): карта и вблизи, 2 seed.
+          shoot world_salt_lake --seed=2 --zoom=1.5 --focus=salt_lake
+          shoot world_salt_lake_close --seed=2 --zoom=4 --focus=salt_lake
+          shoot world_salt_lake_seed3 --seed=3 --zoom=1.5 --focus=salt_lake
           # Животные (#35): значки стад и стай на среднем масштабе, звери вблизи (летом и зимой — медведи спят).
           shoot world_animals_icons --seed=1 --days=150 --zoom=0.9 --center=260,130
           shoot world_animals --seed=1 --days=150 --zoom=3 --focus=animals

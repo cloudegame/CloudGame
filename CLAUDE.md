@@ -64,6 +64,7 @@ godot --path . -- --screenshot=res://shots/river.png --seed=1 --zoom=8 --focus=r
 godot --path . -- --screenshot=res://shots/animals.png --seed=1 --days=150 --zoom=3 --focus=animals  # звери вблизи (стая волков там, где больше всего хищников)
 godot --path . -- --screenshot=res://shots/people.png --seed=1 --days=3600 --zoom=1.2 --focus=people  # родовые общины, карточка самой большой
 godot --path . -- --screenshot=res://shots/jungle.png --seed=1 --zoom=4 --focus=jungle   # тропики вблизи (savanna, hot_desert — саванна, жаркая пустыня)
+godot --path . -- --screenshot=res://shots/salt.png --seed=2 --zoom=1.5 --focus=salt_lake  # самое большое солёное озеро и солончак
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess

@@ -58,8 +58,9 @@ static func analyze(m, sea_level: float) -> Dictionary:
 
 
 ## Сток воды: из каждой клетки суши вода идёт вниз и по цепочке доходит до моря.
-## uphill — клеток (не озёр), откуда вода течёт вверх или по ровному;
-## dead_end — клеток суши, которым некуда стекать; river_dead_end — рек, кончившихся на суше.
+## uphill — клеток (не озёр и не солончаков), откуда вода течёт вверх или по ровному;
+## dead_end — клеток суши, которым некуда стекать; river_dead_end — рек, кончившихся на суше
+## (река, которая уходит в солончак бессточной котловины, #55, — не обрыв).
 static func check_drainage(m) -> Dictionary:
 	var uphill := 0
 	var river_uphill := 0
@@ -73,12 +74,13 @@ static func check_drainage(m) -> Dictionary:
 		if to < 0:
 			dead_end += 1
 			continue
-		var is_lake := (wf & WorldMap.WATER_LAKE) != 0
+		# Дно котловины — озеро или солончак высохшего бессточного озера (#55): там вода стоит, а не течёт.
+		var is_lake: bool = (wf & WorldMap.WATER_LAKE) != 0 or m.salt_flat[i] == 1
 		if not is_lake and m.heights[to] >= m.heights[i]:
 			uphill += 1
 			if (wf & WorldMap.WATER_RIVER) != 0:
 				river_uphill += 1
-		if (wf & WorldMap.WATER_RIVER) != 0 and m.water[to] == WorldMap.WATER_NONE:
+		if (wf & WorldMap.WATER_RIVER) != 0 and m.water[to] == WorldMap.WATER_NONE and m.salt_flat[to] == 0:
 			river_dead_end += 1
 	# Цепочки стока доходят до моря (без петель): идём от каждой клетки, запоминая уже проверенные.
 	var ok := PackedByteArray()
