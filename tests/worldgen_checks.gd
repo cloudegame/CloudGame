@@ -3,6 +3,7 @@ extends RefCounted
 ## и медленного отчёта по 50 мирам (worldgen_report.gd). Только читают карту, ничего не меняют.
 
 const WorldMap = preload("res://scripts/sim/world_map.gd")
+const Climate = preload("res://scripts/sim/climate.gd")
 
 const DIRS4 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const DIRS8 := [
@@ -145,7 +146,7 @@ static func check_biome_zones(m) -> Dictionary:
 		WorldMap.BIOME_HOT_DESERT, WorldMap.BIOME_JUNGLE, WorldMap.BIOME_SAVANNA, WorldMap.BIOME_BROADLEAF_FOREST
 	]
 	for y in m.height:
-		var lat := absf((float(y) + 0.5) / float(m.height) * 180.0 - 90.0)
+		var lat := absf(Climate.latitude(y, m.height))
 		for x in m.width:
 			var i: int = y * m.width + x
 			var b: int = m.biome[i]
@@ -161,7 +162,12 @@ static func check_biome_zones(m) -> Dictionary:
 					cold_equator += 1
 	var hot_share := float(hot_polar) / maxf(1.0, float(polar_land))
 	var cold_share := float(cold_equator) / maxf(1.0, float(equator_land))
-	return {"hot_near_poles": hot_share, "cold_near_equator": cold_share}
+	return {
+		"hot_near_poles": hot_share,
+		"cold_near_equator": cold_share,
+		"polar_land": polar_land,
+		"equator_land": equator_land,
+	}
 
 
 ## Форма континентов.

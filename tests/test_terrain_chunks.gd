@@ -223,7 +223,7 @@ func test_field_follows_biomes() -> void:
 				if m.forest[i] < 0.6:
 					continue
 				ok = d.forest > 0.4
-			m.BIOME_DESERT:
+			m.BIOME_DESERT, m.BIOME_HOT_DESERT:
 				ok = d.sand > 0.5 and d.forest < 0.05
 			m.BIOME_STEPPE:
 				ok = d.forest < 0.2
@@ -240,6 +240,7 @@ func test_field_follows_biomes() -> void:
 		var share := float(stats[b][1]) / float(stats[b][0])
 		runner._check(share >= 0.9, "биом %s: местность совпадает в %.0f%% клеток" % [m.BIOME_NAMES[b], share * 100.0])
 	runner._check(stats.size() >= 3, "проверено несколько биомов (%d)" % stats.size())
+	runner._check(stats.has(m.BIOME_HOT_DESERT), "жаркая пустыня в мире есть и проверена")
 
 
 ## Озёра (#78, #79): соседние озёра — один кусок воды (куски не накладываются), форма считается по частям,
@@ -270,8 +271,8 @@ func test_lakes_one_piece() -> void:
 	# Земля в кадре готова, а озеро ещё строится — карта под местностью остаётся (нет дыры вместо воды).
 	while not t._next_job(false).is_empty() and t._next_job(false)[1] == "ground":
 		t.process_jobs(0.0)
-	if not t._lake_builds.is_empty():
-		runner._check(not t.ground_ready(), "пока озеро строится, местность не считается готовой")
+	runner._check(not t._lake_builds.is_empty(), "земля в кадре построена, а большое озеро ещё строится")
+	runner._check(not t.ground_ready(), "пока озеро строится, местность не считается готовой")
 	t.process_jobs(INF)
 	runner._check(t._lake_builds.is_empty(), "озёра достроены")
 	var g: int = t._lake_group[big]

@@ -891,7 +891,10 @@ func test_worldgen_climate_belts() -> void:
 		_check(
 			cnt.get(WorldMap.BIOME_JUNGLE, 0) > 0 and jungle < 20.0, "seed %d: джунгли у экватора (%.0f°)" % [s, jungle]
 		)
-		_check(savanna < 30.0, "seed %d: саванна в тропиках (%.0f°)" % [s, savanna])
+		_check(
+			cnt.get(WorldMap.BIOME_SAVANNA, 0) > 0 and savanna < 30.0,
+			"seed %d: саванна в тропиках (%.0f°)" % [s, savanna]
+		)
 		_check(
 			hot_desert > 8.0 and hot_desert < 40.0, "seed %d: жаркие пустыни в сухих поясах (%.0f°)" % [s, hot_desert]
 		)
@@ -1271,6 +1274,8 @@ func _label_depth(m, p: Vector2i, pred: Callable, dirs8: bool) -> Vector2i:
 ## биомы на своих широтах, континентов столько, сколько задано (не слиплись и не пропали).
 func test_worldgen_quality_5_seeds() -> void:
 	var cfgs := [[11, 1], [12, 2], [13, 4], [14, 1], [15, 2]]
+	var polar_land := 0  # суша у полюсов на всех seed: без неё проверка жарких биомов холостая
+	var polar_world = null  # мир с сушей у полюсов — для проверки, что правило ловит ошибку
 	for cfg in cfgs:
 		var m = _gen_world(cfg[0], cfg[1]).map
 		var tag := "seed %d, континентов %d" % [cfg[0], cfg[1]]
@@ -1285,6 +1290,9 @@ func test_worldgen_quality_5_seeds() -> void:
 		var lk: Dictionary = WorldgenChecks.check_lakes(m)
 		_check(lk["lakes_on_slope"] == 0, "%s: озёр на склонах нет (%d)" % [tag, lk["lakes_on_slope"]])
 		var bz: Dictionary = WorldgenChecks.check_biome_zones(m)
+		polar_land += int(bz["polar_land"])
+		if polar_world == null and int(bz["polar_land"]) > 0:
+			polar_world = m
 		var pole_msg := "%s: у полюсов нет жарких биомов (%.1f%%)"
 		_check(bz["hot_near_poles"] <= WorldgenChecks.MISPLACED_SHARE, pole_msg % [tag, bz["hot_near_poles"] * 100.0])
 		var eq_msg := "%s: у экватора нет тундры и тайги (%.1f%%)"
@@ -1293,6 +1301,19 @@ func test_worldgen_quality_5_seeds() -> void:
 		)
 		var cs: Dictionary = WorldgenChecks.continent_shapes(m)
 		_check(cs["continents_found"] == cfg[1], "%s: найдено континентов %d" % [tag, cs["continents_found"]])
+	_check(polar_land > 0, "хотя бы на одном seed есть суша у полюсов (%d клеток)" % polar_land)
+	if polar_world != null:
+		# Правило «у полюсов нет жарких биомов» срабатывает: превращаем полярную сушу в джунгли.
+		var pm = polar_world
+		for y in pm.height:
+			if absf(Climate.latitude(y, pm.height)) <= WorldgenChecks.POLAR_LAT:
+				continue
+			for x in pm.width:
+				var pi: int = pm.index(x, y)
+				if pm.biome[pi] != WorldMap.BIOME_NONE:
+					pm.biome[pi] = WorldMap.BIOME_JUNGLE
+		var hot: float = WorldgenChecks.check_biome_zones(pm)["hot_near_poles"]
+		_check(hot > WorldgenChecks.MISPLACED_SHARE, "проверка замечает джунгли у полюсов (%.0f%%)" % (hot * 100.0))
 	# Проверки сами ловят ошибки: испорченная карта даёт нарушения.
 	var bad = GameWorld.new({"seed": 11, "width": 64, "height": 32}).map
 	var land_cell := -1
