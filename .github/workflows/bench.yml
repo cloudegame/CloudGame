@@ -77,8 +77,9 @@ jobs:
         shell: bash
         run: |
           # Пути абсолютные: с --path Godot меряет относительные от папки проекта.
-          base=$(ls "$PWD"/out/base-*.json 2>/dev/null | paste -sd, -)
-          head=$(ls "$PWD"/out/head-*.json 2>/dev/null | paste -sd, -)
+          # «|| true»: на push в main замеров base нет, ls даёт код 2, а с pipefail и -e шаг оборвался бы (#126).
+          base=$(ls "$PWD"/out/base-*.json 2>/dev/null | paste -sd, - || true)
+          head=$(ls "$PWD"/out/head-*.json 2>/dev/null | paste -sd, - || true)
           if [ -z "$head" ]; then
             echo "::error::Бенчмарк ветки не дал результатов (логи — артефакт bench)"
             echo "code=1" >> "$GITHUB_OUTPUT"; exit 0
