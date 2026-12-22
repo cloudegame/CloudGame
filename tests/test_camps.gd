@@ -29,6 +29,33 @@ func run_all() -> void:
 	test_no_ruin_under_camp()
 	test_glow_fades_with_terrain()
 	test_camp_select_close()
+	test_dwellings_by_era()
+	test_settlement_close()
+
+
+## Жилища по эпохе (#135): родовая община — шалаши (в степи — чумы), племя — хижины, дальше —
+## полуземлянки, осевшая — мазанки; делянки по обработанным полям, вид делянки по сезону.
+func test_dwellings_by_era() -> void:
+	var cases := [
+		["clan", false, CampLayer.STYLE_FOREST, "shelter_branch"],
+		["clan", false, CampLayer.STYLE_RIVER, "shelter_branch"],
+		["clan", false, CampLayer.STYLE_STEPPE, "hut_hide"],
+		["tribe", false, CampLayer.STYLE_FOREST, "hut_hide"],
+		["tribe", false, CampLayer.STYLE_STEPPE, "hut_hide"],
+		["farmers", false, CampLayer.STYLE_RIVER, "pit_house"],
+		["copper", false, CampLayer.STYLE_FOREST, "pit_house"],
+		["clan", true, CampLayer.STYLE_STEPPE, "mazanka"],
+		["farmers", true, CampLayer.STYLE_RIVER, "mazanka"],
+	]
+	for t in cases:
+		var got := CampLayer.dwelling_kind(t[0], t[1], t[2])
+		runner._check(got == t[3], "эпоха %s, осела %s, вид %d: %s (а не %s)" % [t[0], t[1], t[2], t[3], got])
+	runner._check(CampLayer.plots_for(0.0) == 0, "без полей делянок нет")
+	runner._check(CampLayer.plots_for(1.0) == 1, "одно поле — одна делянка")
+	runner._check(CampLayer.plots_for(CampLayer.FIELDS_PER_PLOT * 2.5) == 3, "делянок по числу полей")
+	runner._check(CampLayer.plots_for(1.0e4) == CampLayer.MAX_PLOTS, "делянок не больше потолка")
+	runner._check(CampLayer.plot_kind(8) == "plot_ripe" and CampLayer.plot_kind(5) == "plot_sown", "делянка по сезону")
+	runner._check(CampLayer.plot_kind(1) == "plot_sown", "зимой — всходы, а не колосья")
 
 
 ## Число жилищ и людей у стоянки растёт с численностью общины и ограничено потолком.
@@ -279,3 +306,62 @@ func test_camp_select_close() -> void:
 	layer.update_view(view, 8.0, 1.0)
 	runner._check(layer.selected == c, "выбранная стоянка остаётся выбранной вблизи")
 	layer.free()
+
+
+## Поселение вблизи (#135): мазанки со светом в окнах ночью, делянки за плетнём по числу полей;
+## у кочевой общины эпоха меняет жилища (стоянка пересобирается).
+func test_settlement_close() -> void:
+	var w = GameWorld.new({"seed": 1}.merged(SMALL))
+	var nodes := _setup(w)
+	var layer: CampLayer = nodes[1]
+	var p = w.people
+	var m = w.map
+	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
+	var alive: Array = p.alive_communities()
+	var c = alive[0]
+	var nomad = alive[1]
+	if not c.techs.has("farming"):
+		c.techs.append("farming")
+	p.apply_techs(c)
+	p._settle(c, p.environment(c.cell))
+	c.adults = 40.0
+	layer.update_view(whole, 4.0, 1.0)
+	var camp := layer.camp_of(c)
+	runner._check(camp["dwelling"] == "mazanka", "у осевшей общины мазанки (%s)" % camp["dwelling"])
+	var want := CampLayer.plots_for(CampLayer.fields_of(c))
+	runner._check(want > 0, "у поселения есть обработанные поля")
+	runner._check(camp["plots"] > 0 and camp["plots"] <= want, "делянки по полям: %d из %d" % [camp["plots"], want])
+	var mazanki := 0
+	var plots := 0
+	var fences := 0
+	for s in camp["node"].get_children():
+		var path: String = (s as Sprite2D).texture.resource_path
+		if path.ends_with("mazanka.svg"):
+			mazanki += 1
+		elif path.ends_with("plot_sown.svg") or path.ends_with("plot_ripe.svg"):
+			plots += 1
+		elif path.contains("wattle_low"):
+			fences += 1
+	runner._check(mazanki == camp["dwellings"] and mazanki > 0, "жилища — мазанки (%d)" % mazanki)
+	runner._check(plots == camp["plots"], "спрайтов делянок столько же, сколько делянок")
+	runner._check(fences >= plots * 7, "у каждой делянки плетень (%d секций)" % fences)
+	runner._check(camp["windows"].size() == camp["dwellings"], "у каждой мазанки окно со светом")
+	var season: int = p.foraging.season_month(c.cell, w.calendar.month())
+	runner._check(camp["plot_kind"] == CampLayer.plot_kind(season), "делянки по сезону своего полушария")
+	# Кочевая община: эпоха сменилась — стоянка пересобрана с другими жилищами.
+	nomad.era = "clan"
+	layer.update_view(whole, 4.0, 1.0)
+	var before: String = layer.camp_of(nomad)["dwelling"]
+	nomad.era = "tribe"
+	layer.update_view(whole, 4.0, 1.0)
+	runner._check(layer.camp_of(nomad)["dwelling"] == "hut_hide", "племя живёт в хижинах из шкур")
+	runner._check(before == CampLayer.dwelling_kind("clan", false, layer.camp_style(nomad.cell)), "род — по эпохе")
+	# Поляна поселения шире, чем у стоянки.
+	layer._sync_clearings()
+	var radius := 0.0
+	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+	for v in layer._clearings:
+		if Vector2(v.x, v.y).distance_to(center) < 1.0:
+			radius = v.z
+	runner._check(radius == CampLayer.CLEAR_SETTLED, "поляна поселения — CLEAR_SETTLED (%.0f)" % radius)
+	_teardown(nodes)
