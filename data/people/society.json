@@ -1,0 +1,46 @@
+{
+	"_about": "Общество групп людей (этап G4, #103): профессии, товары обмена, черты культуры и веры. Читает scripts/sim/people/society.gd. Профессии: id; title — во множественном числе по-русски; source — откуда доля людей: gathered, hunted, farmed, herded — по доле этой еды за год, craft — постоянная доля взрослых (share); requires — нужная технология; goods — что эта профессия даёт в натуральный обмен. Черты: id, title; near — что должно быть рядом со стоянкой первой общины народа (как near у технологий), без near — где угодно. Культура народа берёт custom_count черт обычаев, вера — один дух и rite_count обрядов.",
+	"professions": [
+		{"id": "gatherer", "title": "собиратели", "source": "gathered", "goods": "коренья и мёд"},
+		{"id": "hunter", "title": "охотники", "source": "hunted", "goods": "шкуры"},
+		{"id": "farmer", "title": "земледельцы", "source": "farmed", "requires": "farming", "goods": "зерно"},
+		{"id": "herder", "title": "скотоводы", "source": "herded", "requires": "herding", "goods": "скот"},
+		{"id": "potter", "title": "гончары", "source": "craft", "requires": "pottery", "share": 0.06, "goods": "горшки"}
+	],
+	"culture": {
+		"custom_count": 2,
+		"traits": [
+			{"id": "ochre", "title": "раскраска охрой"},
+			{"id": "feasts", "title": "общие пиры после охоты"},
+			{"id": "storytellers", "title": "сказители у костра"},
+			{"id": "gifts", "title": "обмен дарами при встрече"},
+			{"id": "elders", "title": "совет старейшин"},
+			{"id": "tattoos", "title": "знаки рода на коже"},
+			{"id": "songs", "title": "песни на закате"},
+			{"id": "boats", "title": "лодки-долблёнки", "near": ["water"]},
+			{"id": "shell_beads", "title": "бусы из ракушек", "near": ["sea"]},
+			{"id": "bark", "title": "посуда из бересты", "near": ["forest"]},
+			{"id": "horse_tales", "title": "сказания о степных ветрах", "near": ["grassland"]},
+			{"id": "stone_signs", "title": "знаки на скалах", "near": ["ore"]}
+		]
+	},
+	"faith": {
+		"rite_count": 1,
+		"spirits": [
+			{"id": "ancestors", "title": "духи предков"},
+			{"id": "beasts", "title": "звери-покровители"},
+			{"id": "forest", "title": "духи леса", "near": ["forest"]},
+			{"id": "sea", "title": "хозяин моря", "near": ["sea"]},
+			{"id": "river", "title": "дух реки", "near": ["fresh_water"]},
+			{"id": "mountain", "title": "дух горы", "near": ["ore"]},
+			{"id": "sky", "title": "небо и солнце", "near": ["grassland"]}
+		],
+		"rites": [
+			{"id": "burial", "title": "погребение с дарами"},
+			{"id": "fire_offering", "title": "жертвы огню"},
+			{"id": "first_prey", "title": "обряд первой добычи"},
+			{"id": "dances", "title": "пляски у огня"},
+			{"id": "amulets", "title": "камни-обереги"}
+		]
+	}
+}

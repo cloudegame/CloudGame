@@ -16,8 +16,13 @@ var elders := 0.0  # 50 лет и старше
 var satiety := 1.0  # сытость прошлого месяца 0…1: еда / нужда (этап G2)
 var strength := 1.0  # силы 0…1: падают от голода раньше, чем люди начинают умирать (этап G2)
 var health := 1.0  # здоровье 0…1 (болезни — позже)
-var culture := {}  # заготовка культуры: обычаи, ремёсла (этап G4)
-var faith := {}  # заготовка веры: духи, обряды (этап G4)
+## Доли культур и вер (этап G4): id культуры (People.cultures) / веры (People.faiths) → доля 0…1.
+## В 0.1 у общины одна культура и одна вера её народа; доли — на будущее смешение (0.2).
+## При разделении общины доли наследуются.
+var culture := {}
+var faith := {}
+## Занятия взрослых (этап G4): id профессии (data/people/society.json) → доля 0…1, по еде прошлого года.
+var professions := {}
 var techs: Array = []  # технологии (id из data/tech/techs.json, этап G3)
 var tech_years := {}  # id технологии → год открытия (у стартовых — год основания)
 var era := "clan"  # эпоха по набору технологий (Tech.era_of)
@@ -44,7 +49,26 @@ var food_need := 0.0
 var food_gathered := 0.0
 var food_hunted := 0.0
 var food_farmed := 0.0  # с полей и от скота (этап G3)
+var food_herded := 0.0  # из них от скота (этап G4: доля скотоводов)
 var starved := 0.0  # умерло от голода с основания
+## Еда месяца для натурального обмена (G4, exchange.gd): излишки урожая и скота сверх нужды, нехватка,
+## получено от соседей.
+var surplus := 0.0
+var shortage := 0.0
+var food_received := 0.0
+var spare := 0.0  # часть излишков, которую ещё надо собрать в угодьях (а не взять с полей)
+var given := 0.0  # отдано соседям в этом месяце
+## Обмен этого года: отдано и получено еды, партнёры (id → имя рода), полученные товары (товар → сколько).
+var trade_in := 0.0
+var trade_out := 0.0
+var trade_partners := {}
+var trade_goods := {}
+## Обмен прошлого года (для карточки): {in, out, partners: [имена], goods: {товар: сколько}}.
+var last_trade := {}
+## Еда этого года по источникам (для профессий): gathered, hunted, farmed, herded.
+var year_food := {"gathered": 0.0, "hunted": 0.0, "farmed": 0.0, "herded": 0.0}
+var hungry_years := 0  # сколько лет подряд сытость года ниже People.ABANDON_SATIETY (осевшие уходят)
+var starved_mark := 0.0  # starved на начало года (сколько умерло от голода за год — для летописи)
 ## Кочевание: сколько раз переходила, откуда пришла в последний раз, когда (месяц модели и год).
 var moves := 0
 var prev_cell := Vector2i(-1, -1)
@@ -84,13 +108,26 @@ func year_strength() -> float:
 	return _str_sum / _sat_n if _sat_n > 0 else strength
 
 
-## Закрыть год: запомнить средние сытость и силы прошлого года и начать новые суммы.
+## Закрыть год: запомнить средние сытость и силы прошлого года и начать новые суммы;
+## обмен года переходит в «прошлый год», еда по источникам начинается заново.
 func close_year() -> void:
 	last_year_satiety = year_satiety()
 	last_year_strength = year_strength()
 	_sat_sum = 0.0
 	_str_sum = 0.0
 	_sat_n = 0
+	last_trade = {
+		"in": trade_in,
+		"out": trade_out,
+		"partners": trade_partners.values(),
+		"goods": trade_goods,
+	}
+	trade_in = 0.0
+	trade_out = 0.0
+	trade_partners = {}
+	trade_goods = {}
+	for k in year_food:
+		year_food[k] = 0.0
 
 
 ## Данные для снимка истории (только простые типы: снимок не должен меняться вместе с общиной).
@@ -111,4 +148,16 @@ func snapshot() -> Dictionary:
 		"era": era,
 		"techs": techs.size(),
 		"settled": settlement != null,
+		"culture": culture.duplicate(),
+		"faith": faith.duplicate(),
+		"professions": _rounded(professions),
+		"trade_in": snappedf(last_trade.get("in", 0.0), 0.1),
+		"trade_out": snappedf(last_trade.get("out", 0.0), 0.1),
 	}
+
+
+static func _rounded(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		out[k] = snappedf(d[k], 0.01)
+	return out

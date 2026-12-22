@@ -39,12 +39,17 @@ const METRICS := [
 	{"id": "settlements", "title": "люди: поселений", "min": 0.0, "max": 1000.0},
 	{"id": "techs", "title": "люди: технологий у общины в среднем", "min": 3.0, "max": 100.0},
 	{"id": "disasters", "title": "катаклизмов за год", "min": 0.0, "max": 10.0},
+	# Этап G4: натуральный обмен (еда, отданная соседям за прошлый год), летопись, разделения поселений.
+	{"id": "exchange", "title": "люди: еды в обмене за год", "min": 0.0, "max": 1.0e5},
+	{"id": "chronicle", "title": "летопись: событий за год", "min": 0.0, "max": CHRONICLE_MAX},
+	{"id": "splits", "title": "люди: разделений поселений за всё время", "min": 0.0, "max": 1000.0},
 ]
 
 ## Правила тревог.
 const BOOM_FACTOR := 10.0  # численность выросла во столько раз (от начала прогона) — тревога
 const SPECIES_MAX_PER_CELL := 50.0  # зверей одного вида на клетку суши в среднем — больше быть не может
 const CROWD_MAX := 3.0  # людей в общине на ёмкость её угодий — больше быть не должно
+const CHRONICLE_MAX := 200.0  # событий летописи за год — больше: летопись засоряется
 
 
 func _initialize() -> void:
@@ -207,8 +212,12 @@ static func _measure_people(w) -> Dictionary:
 	for c in p.communities:
 		moves += c.moves
 	var starved: float = p.starved_total()
-	var prev: Dictionary = w.get_meta("history_run_prev", {"starved": 0.0, "moves": 0})
-	w.set_meta("history_run_prev", {"starved": starved, "moves": moves})
+	var prev: Dictionary = w.get_meta("history_run_prev", {"starved": 0.0, "moves": 0, "chronicle": 0})
+	var chron: int = w.chronicle.count()
+	w.set_meta("history_run_prev", {"starved": starved, "moves": moves, "chronicle": chron})
+	var traded := 0.0
+	for c in p.alive_communities():
+		traded += c.last_trade.get("out", 0.0)
 	var crowd := 0.0
 	for c in p.alive_communities():
 		crowd = maxf(crowd, c.size() / maxf(c.capacity, 1.0))
@@ -222,6 +231,9 @@ static func _measure_people(w) -> Dictionary:
 		"settlements": float(p.alive_settlements().size()),
 		"techs": _mean_techs(p),
 		"disasters": float(w.disasters.events_of(w.calendar.year() - 1).size()),
+		"exchange": traded,
+		"chronicle": float(chron - prev.get("chronicle", 0)),
+		"splits": float(w.chronicle.of_kind("split").size()),
 	}
 
 

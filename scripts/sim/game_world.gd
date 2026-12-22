@@ -23,6 +23,7 @@ var animals  # дикие животные: популяции по участк
 var disasters  # катаклизмы: засуха и холодная зима (этап G2)
 var people  # люди: родовые общины и народы (этап G)
 var history  # снимки состояния мира раз в год (основа машины времени)
+var chronicle  # летопись событий мира (G4): пока её пишут люди (people.chronicle)
 var lakes  # наполненность солёных озёр по годам (#55)
 
 
@@ -48,7 +49,8 @@ func _init(p = null) -> void:
 	people = People.new(map, rng, animals, disasters)
 	scheduler.subscribe(Scheduler.Period.MONTHLY, people.step_month)
 	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_year)
-	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_develop)  # технологии и оседание (G3)
+	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_develop)  # технологии, оседание, рост (G3–G4)
+	chronicle = people.chronicle
 	history = History.new()
 	history.record(calendar.year(), people, disasters)
 	scheduler.subscribe(Scheduler.Period.YEARLY, _record_history)

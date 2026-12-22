@@ -1,0 +1,146 @@
+extends RefCounted
+## Летопись мира (этап G4, #103): события как данные — кто, что, где, когда (docs/vision.md, раздел 12).
+## Из них строятся карточки, а позже — мифы, руины и родословные. Пишут системы мира (сейчас — люди).
+##
+## Событие — словарь простых типов: {year, kind, community (id), name (имя рода), x, y (клетка)}
+## и по виду: other/other_name (второй род), place (поселение), new_place, from_place, tech, deaths, size,
+## names (все рода события о нескольких общинах — засуха, холодная зима).
+## Имена записываются в момент события: летопись не меняется вместе с миром.
+## У каждой общины — свой короткий список событий (её и тех, где она вторая сторона).
+##
+## Только RefCounted и массивы: без узлов Godot.
+
+const APPEARED := "appeared"  # род появился в начале мира
+const SETTLED := "settled"  # основал поселение
+const SPLIT := "split"  # часть рода ушла и основала новое поселение
+const TECH := "tech"  # освоил технологию
+const FAMINE := "famine"  # голод (умерли люди)
+const DROUGHT := "drought"
+const COLD_WINTER := "cold_winter"
+const ABANDONED := "abandoned"  # покинул поселение
+const EXTINCT := "extinct"  # род угас
+const EXCHANGE := "exchange"  # первый обмен двух родов
+
+## Не больше стольких событий в общем списке (старые отбрасываются по EVENTS_DROP за раз).
+const MAX_EVENTS := 20000
+const EVENTS_DROP := 2000
+## Не больше стольких событий в списке одной общины (старые отбрасываются).
+const COMMUNITY_EVENTS := 40
+const NAMES_SHOWN := 3  # в строке о засухе — не больше стольких имён родов
+
+var events: Array = []
+var _total := 0  # сколько событий записано за всё время (номер следующего события)
+var _dropped := 0  # сколько старых событий отброшено из events
+var _by_community := {}  # id общины → её события (от старых к новым)
+
+
+## Записать событие kind года year про общину c; extra — поля события по виду.
+func add(year: int, kind: String, c, extra: Dictionary = {}) -> Dictionary:
+	var e := {"year": year, "kind": kind, "community": c.id, "name": c.name, "x": c.cell.x, "y": c.cell.y}
+	e.merge(extra)
+	events.append(e)
+	_total += 1
+	_link(c.id, e)
+	if extra.has("other"):
+		_link(extra["other"], e)
+	if events.size() > MAX_EVENTS:
+		events = events.slice(EVENTS_DROP)
+		_dropped += EVENTS_DROP
+	return e
+
+
+## Одно событие kind года year про несколько общин list (засуха, холодная зима): в списке каждой из них.
+## Первая община — главная (community, name), имена всех — в names.
+func add_group(year: int, kind: String, list: Array, extra: Dictionary = {}) -> Dictionary:
+	var names: Array = []
+	for c in list:
+		names.append(c.name)
+	var e := extra.duplicate()
+	e["names"] = names
+	e = add(year, kind, list[0], e)
+	for k in range(1, list.size()):
+		_link(list[k].id, e)
+	return e
+
+
+## Сколько событий записано за всё время (курсор для since()).
+func count() -> int:
+	return _total
+
+
+## События, записанные после курсора n (count() в прошлый раз), по порядку.
+func since(n: int) -> Array:
+	return events.slice(maxi(0, n - _dropped))
+
+
+## События общины id (от старых к новым).
+func of_community(id: int) -> Array:
+	return _by_community.get(id, [])
+
+
+## События вида kind.
+func of_kind(kind: String) -> Array:
+	var out: Array = []
+	for e in events:
+		if e["kind"] == kind:
+			out.append(e)
+	return out
+
+
+func _link(id: int, e: Dictionary) -> void:
+	var list: Array = _by_community.get(id, [])
+	if list.is_empty():
+		_by_community[id] = list
+	list.append(e)
+	if list.size() > COMMUNITY_EVENTS:
+		list.pop_front()
+
+
+## Строка летописи по-русски: «Год 41: род Ведомир основал поселение Ривохаваи».
+static func text(e: Dictionary) -> String:
+	return "Год %d: %s" % [e["year"], what(e)]
+
+
+## Что случилось (без года).
+static func what(e: Dictionary) -> String:
+	var n: String = e["name"]
+	var place: String = e.get("place", "")
+	var other: String = e.get("other_name", "")
+	var t := "%s: %s" % [n, e["kind"]]
+	match e["kind"]:
+		APPEARED:
+			t = "%s разбил первую стоянку" % n
+		SETTLED:
+			t = "%s осел и основал поселение %s" % [n, place]
+		SPLIT:
+			var from: String = e.get("from_place", n)
+			t = "часть рода (%d чел.) ушла из %s и основала поселение %s — %s" % [e.get("size", 0), from, place, other]
+		TECH:
+			t = "%s освоил %s" % [n, e.get("tech", "")]
+		FAMINE:
+			t = "голод: %s потерял %d чел." % [n, e.get("deaths", 0)]
+		DROUGHT:
+			t = "засуха: пострадали %s" % _names(e)
+		COLD_WINTER:
+			t = "холодная зима: пострадали %s" % _names(e)
+		ABANDONED:
+			t = "%s покинул поселение %s" % [n, place]
+			if e.has("new_place"):
+				t += " и основал %s" % e["new_place"]
+		EXTINCT:
+			t = "%s угас" % n
+		EXCHANGE:
+			t = "начался обмен: %s и %s" % [n, other]
+	return t
+
+
+## Имена родов события через запятую (не больше NAMES_SHOWN, остальные — «и ещё N»).
+static func _names(e: Dictionary) -> String:
+	var names: Array = e.get("names", [e["name"]])
+	var shown: PackedStringArray = []
+	for k in mini(names.size(), NAMES_SHOWN):
+		shown.append(names[k])
+	var t := ", ".join(shown)
+	if names.size() > NAMES_SHOWN:
+		t += " и ещё %d" % (names.size() - NAMES_SHOWN)
+	return t

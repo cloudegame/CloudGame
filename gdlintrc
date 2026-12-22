@@ -6,9 +6,10 @@
 max-line-length: 120
 
 # Ядро симуляции и тесты — большие файлы с множеством функций; лимиты по умолчанию
-# (1000 строк, 20 публичных методов, 6 return) слишком тесны для world.gd и раннера тестов.
+# (1000 строк, 20 публичных методов, 6 return) слишком тесны для world.gd и раннера тестов
+# (в раннере — по функции на набор тестов, 61-я — test_society, G4).
 max-file-lines: 2000
-max-public-methods: 60
+max-public-methods: 70
 max-returns: 10
 function-arguments-number: 10
 

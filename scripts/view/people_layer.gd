@@ -6,12 +6,15 @@ extends Node2D
 ## Община недавно перекочевала (в этом или прошлом году) — пунктир от старой стоянки к новой (#101).
 ## Голодная община — значок с красным краем.
 ## Осевшая община (земледельцы, G3) — на значке дом-мазанка вместо шатра, под числом — имя поселения.
-## Клик по значку открывает карточку общины (имя рода, народ и язык, численность по возрастам, еда),
+## Клик по значку открывает карточку общины (имя рода, народ и язык, численность по возрастам, еда,
+## технологии; G4 — занятия, культура, вера, обмен и последние события летописи),
 ## клик мимо значков — закрывает. Пока карточка простая; полные карточки — этап I.
 ## Значок рисуется кодом; когда художник нарисует значок стоянки для карты, его можно подставить в _draw_icon.
 
 const UI_THEME := preload("res://assets/ui/observer_theme.tres")
 const Tech = preload("res://scripts/sim/people/tech.gd")
+const Society = preload("res://scripts/sim/people/society.gd")
+const Chronicle = preload("res://scripts/sim/chronicle.gd")
 
 ## Слой карточки общины: выше подписей и значков карты (у них слой 1, #114).
 const CARD_LAYER := 2
@@ -56,8 +59,9 @@ const CAMP_SQUASH := 0.78
 const CAMP_RING_PX := 2.5  # толщина кольца выбранной стоянки на экране
 const CAMP_RING_DASHES := 24  # кольцо — пунктир из стольких штрихов…
 const CAMP_RING_SEG := 2  # …по столько отрезков в штрихе
-const CARD_POS := Vector2(16, 96)  # карточка: левый верхний угол на экране
-const CARD_WIDTH := 300.0
+const CARD_POS := Vector2(16, 80)  # карточка: левый верхний угол на экране
+const CARD_WIDTH := 360.0  # шире — меньше переносов: карточка с G4 должна влезать в 720 пикселей высоты
+const CARD_CHRONICLE := 3  # в карточке — столько последних событий летописи общины
 
 var world
 var cell_px := 8.0
@@ -71,6 +75,8 @@ var _card_title: Label
 var _card_sub: Label
 var _card_facts: GridContainer
 var _card_techs: Label  # технологии общины (G3) — строкой под таблицей, с переносом
+var _card_society: Label  # занятия, культура, вера, обмен (G4) — строками с переносом
+var _card_chronicle: Label  # летопись общины (G4): последние события
 
 
 func setup(w, world_cell_px: float) -> void:
@@ -314,24 +320,38 @@ func _build_card(layer: CanvasLayer) -> void:
 	_card_techs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_techs.custom_minimum_size.x = CARD_WIDTH
 	box.add_child(_card_techs)
+	_card_society = _wrap_label("FactValue")
+	box.add_child(_card_society)
+	var head := Label.new()
+	head.theme_type_variation = "FactKey"
+	head.text = "Летопись"
+	box.add_child(head)
+	_card_chronicle = _wrap_label("FactValue")
+	box.add_child(_card_chronicle)
+
+
+func _wrap_label(variation: String) -> Label:
+	var l := Label.new()
+	l.theme_type_variation = variation
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = CARD_WIDTH
+	return l
 
 
 func _fill_card() -> void:
 	var c = selected
 	var p = world.people
 	_card_title.text = "Род " + c.name.trim_prefix("род ")
-	_card_sub.text = "%s, народ %s" % [p.era_title(c), p.people_name(c)]
+	# Язык — в подзаголовке, год основания — в летописи (карточка с G4 должна влезать по высоте).
+	_card_sub.text = "%s, %s семья, народ %s" % [p.era_title(c), p.family_title(c), p.people_name(c)]
 	var facts := [
 		["Численность", people_text(c.headcount())],
 		["Дети, взрослые, старики", "%d, %d, %d" % [round(c.children), round(c.adults), round(c.elders)]],
-		["Язык", "%s семья" % p.family_title(c)],
 		["Сытость, силы", "%d%%, %d%%" % [round(c.satiety * 100.0), round(c.strength * 100.0)]],
 		["Еда за месяц", food_text(c)],
 		["Угодья кормят", people_text(int(round(c.capacity)))],
 		["Умерло от голода", str(int(round(c.starved)))],
 		["Кочевий", str(c.moves)],
-		["Стоянка", "клетка %d, %d" % [c.cell.x, c.cell.y]],
-		["С года", str(c.founded_year)],
 	]
 	if c.settlement != null:
 		facts.append(["Поселение", settlement_text(c.settlement)])
@@ -350,6 +370,18 @@ func _fill_card() -> void:
 		labels[j * 2].text = facts[j][0]
 		labels[j * 2 + 1].text = facts[j][1]
 	_card_techs.text = "Технологии: " + tech_text(c)
+	_card_society.text = (
+		"\n"
+		. join(
+			[
+				"Занятия: " + professions_text(c.professions),
+				"Культура: " + culture_text(p.main_culture(c)),
+				"Вера: " + faith_text(p.main_faith(c)),
+				"Обмен за год: " + trade_text(c.last_trade),
+			]
+		)
+	)
+	_card_chronicle.text = chronicle_text(world.chronicle.of_community(c.id), CARD_CHRONICLE)
 
 
 ## «сбор 30, охота 8 из 40»: еда прошлого месяца в человеко-месяцах (сколько собрано, добыто, нужно).
@@ -367,6 +399,69 @@ static func tech_text(c) -> String:
 	for id in c.techs:
 		names.append(Tech.title(id))
 	return ", ".join(names)
+
+
+## «собиратели 70%, охотники 24%, гончары 6%»: занятия взрослых по убыванию доли.
+static func professions_text(shares: Dictionary) -> String:
+	var list: Array = []
+	for id in shares:
+		if round(shares[id] * 100.0) >= 1.0:
+			list.append([shares[id], id])
+	list.sort_custom(func(a, b): return a[0] > b[0])
+	var parts: PackedStringArray = []
+	for e in list:
+		parts.append("%s %d%%" % [Society.title(e[1]), round(e[0] * 100.0)])
+	return ", ".join(parts) if not parts.is_empty() else "—"
+
+
+## «культура Арвата (сказители у костра, песни на закате)».
+static func culture_text(cu) -> String:
+	if cu == null:
+		return "—"
+	return "%s (%s)" % [cu.name, _titles(cu.traits)]
+
+
+## «вера в Ораму — дух реки; жертвы огню».
+static func faith_text(fa) -> String:
+	if fa == null:
+		return "—"
+	var t: String = "%s — %s" % [fa.name, Society.title(fa.spirit)]
+	if not fa.rites.is_empty():
+		t += "; " + _titles(fa.rites)
+	return t
+
+
+static func _titles(ids: Array) -> String:
+	var parts: PackedStringArray = []
+	for id in ids:
+		parts.append(Society.title(id))
+	return ", ".join(parts)
+
+
+## «еды получили 12, отдали 3; получили шкуры, горшки; соседи: род Ведомир, род Хадир» или «не было».
+static func trade_text(t: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	var got: float = t.get("in", 0.0)
+	var gave: float = t.get("out", 0.0)
+	if got >= 0.5 or gave >= 0.5:
+		parts.append("еды получили %d, отдали %d" % [round(got), round(gave)])
+	var goods: Dictionary = t.get("goods", {})
+	if not goods.is_empty():
+		parts.append("получили " + ", ".join(PackedStringArray(goods.keys())))
+	var partners: Array = t.get("partners", [])
+	if not partners.is_empty():
+		parts.append("соседи: " + ", ".join(PackedStringArray(partners)))
+	return "; ".join(parts) if not parts.is_empty() else "не было"
+
+
+## Последние n событий летописи (новые снизу), каждое — строкой «Год 41: …».
+static func chronicle_text(events: Array, n: int) -> String:
+	if events.is_empty():
+		return "—"
+	var lines: PackedStringArray = []
+	for e in events.slice(maxi(0, events.size() - n)):
+		lines.append(Chronicle.text(e))
+	return "\n".join(lines)
 
 
 ## «Ривохаваи, с 41 года, поля 66%»: поселение осевшей общины и состояние его полей.
