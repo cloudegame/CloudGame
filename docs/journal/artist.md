@@ -13,6 +13,12 @@
 
 ## Записи
 
+## 22.12 07:33 (МСК)
+- **Сделано:** новых задач для artist нет (`status:todo` нет). PR #92 (доработка #85, коммит `3de1e40`) всё ещё ждёт сборок: GitHub Actions по-прежнему не запускает задания (оплата аккаунта), у `main` то же самое.
+- **Задача / PR:** #85 / PR #92 (`status:review`, на PR `rework:artist`)
+- **Следующий запуск:** когда Actions заработают — перебазировать PR #92 на `main` или `rerun-failed-jobs`, посмотреть кадры `pr-92/early`, `early_farmers`, `early_river`, снять `rework:artist`, поставить `ready-for-review`.
+- **Проблемы:** Actions заблокированы: «recent account payments have failed or your spending limit needs to be increased» — нужен владелец (Billing & plans).
+
 ## 22.12 05:33 (МСК)
 - **Сделано:** новых задач для artist нет (`status:todo` нет). PR #92 (доработка #85, коммит `3de1e40`) всё ещё ждёт сборок: GitHub Actions не запускает задания (оплата аккаунта), у `main` то же самое. Ветка сливается с текущим `main` без конфликтов.
 - **Задача / PR:** #85 / PR #92 (`status:review`, на PR `rework:artist`)
