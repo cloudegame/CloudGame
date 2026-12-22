@@ -7,6 +7,7 @@ const GameWorld = preload("res://scripts/sim/game_world.gd")
 const Animals = preload("res://scripts/sim/animals.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const Climate = preload("res://scripts/sim/climate.gd")
+const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
@@ -156,6 +157,10 @@ func test_seasonal_migration() -> void:
 	runner._check(found, "есть участки с суровой зимой (seed %s)" % str(MIGRATION_SEEDS))
 	if not found:
 		return
+	# Проверяем саму миграцию зверей: без охоты людей и катаклизмов (этап G2), которые тоже меняют
+	# численность по участкам и в отдельный год могут перекрыть сезонную разницу.
+	w.people.foraging.animals = null
+	w.scheduler.unsubscribe(Scheduler.Period.MONTHLY, w.disasters.step_month)
 	w.step_days(Calendar.DAYS_PER_YEAR * 3)  # устоялось
 	w.step_days(Calendar.DAYS_PER_MONTH * 1)  # 1 февраля 4-го года
 	var feb := [_share(a, Animals.DEER, harsh[0]), _share(a, Animals.DEER, harsh[1])]

@@ -57,7 +57,7 @@ func test_start() -> void:
 			runner._check(c.name.begins_with("род ") and c.name.length() > 6, "имя рода: «%s»" % c.name)
 			runner._check(p.language_of(c) != null, "%s: язык народа есть в map.languages" % c.name)
 			runner._check(c.adults > c.elders and c.children > 0.0, "%s: в общине есть дети и взрослые" % c.name)
-			runner._check(c.capacity >= People.CAP_BASE, "%s: ёмкость округи посчитана" % c.name)
+			runner._check(c.capacity > 0.0, "%s: ёмкость угодий посчитана" % c.name)
 			for o in p.communities:
 				if o != c:
 					runner._check(c.cell != o.cell, "две общины в одной клетке %s" % c.cell)
@@ -110,14 +110,23 @@ func test_deterministic() -> void:
 	runner._check(names_a == names_b, "одинаковый seed — одинаковые имена родов")
 
 
-## Люди живут по годам: до конца года численность не меняется, в первый день нового года — меняется.
+## Люди живут по годам: до конца года рождений и взросления нет (численность может только убыть от голода,
+## этап G2), в первый день нового года — рождения, взросление и смерти по возрастам.
 func test_yearly_step_by_scheduler() -> void:
 	var w = _world(3, SMALL)
 	var before: float = w.people.total()
+	var children := 0.0
+	for c in w.people.communities:
+		children += c.children
 	w.step_days(Calendar.DAYS_PER_YEAR - 1)
-	runner._check(is_equal_approx(w.people.total(), before), "до конца года численность та же")
+	var children_late := 0.0
+	for c in w.people.communities:
+		children_late += c.children
+	runner._check(w.people.total() <= before + 0.001, "до конца года людей не прибавилось")
+	runner._check(children_late <= children + 0.001, "до конца года детей не родилось")
+	var late: float = w.people.total()
 	w.step_days(1)
-	runner._check(not is_equal_approx(w.people.total(), before), "в начале года численность изменилась")
+	runner._check(not is_equal_approx(w.people.total(), late), "в начале года численность изменилась")
 	runner._check(w.people.year == 2, "год модели — 2, а не %d" % w.people.year)
 
 

@@ -26,6 +26,13 @@ const METRICS := [
 	{"id": "forest", "title": "средняя лесистость суши", "min": 0.0, "max": 1.0},
 	{"id": "fertility", "title": "среднее плодородие суши", "min": 0.0, "max": 1.0},
 	{"id": "land", "title": "доля суши", "min": 0.05, "max": 0.95},
+	# Люди (этап G2): численность, живые общины, сытость, умершие от голода за год, кочевья за год.
+	{"id": "people", "title": "люди: численность", "min": 0.0, "max": 1.0e6, "population": true},
+	{"id": "communities", "title": "люди: живых общин", "min": 1.0, "max": 1000.0},
+	{"id": "satiety", "title": "люди: средняя сытость", "min": 0.5, "max": 1.0},
+	{"id": "starved", "title": "люди: умерло от голода за год", "min": 0.0, "max": 1.0e5},
+	{"id": "moves", "title": "люди: кочевий за год", "min": 0.0, "max": 1.0e4},
+	{"id": "disasters", "title": "катаклизмов за год", "min": 0.0, "max": 10.0},
 ]
 
 ## Правила тревог.
@@ -181,7 +188,28 @@ static func measure(w) -> Dictionary:
 	var v := _measure_world(w)
 	for s in w.animals.species_count():
 		v[w.animals.species_id(s)] = w.animals.total(s)
+	v.merge(_measure_people(w))
 	return v
+
+
+## Метрики людей (этап G2) — за прошедший год: замер идёт 1 января, после январских шагов, поэтому
+## сытость — средняя за прошлый год (Community.close_year), катаклизмы — прошлого года, а не нового.
+static func _measure_people(w) -> Dictionary:
+	var p = w.people
+	var moves := 0
+	for c in p.communities:
+		moves += c.moves
+	var starved: float = p.starved_total()
+	var prev: Dictionary = w.get_meta("history_run_prev", {"starved": 0.0, "moves": 0})
+	w.set_meta("history_run_prev", {"starved": starved, "moves": moves})
+	return {
+		"people": p.total(),
+		"communities": float(p.alive_communities().size()),
+		"satiety": p.mean_last_year_satiety(),
+		"starved": starved - prev["starved"],
+		"moves": float(moves - prev["moves"]),
+		"disasters": float(w.disasters.events_of(w.calendar.year() - 1).size()),
+	}
 
 
 ## Метрики природы (средние по суше).
