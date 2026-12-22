@@ -48,6 +48,7 @@ func _init(p = null) -> void:
 	people = People.new(map, rng, animals, disasters)
 	scheduler.subscribe(Scheduler.Period.MONTHLY, people.step_month)
 	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_year)
+	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_develop)  # технологии и оседание (G3)
 	history = History.new()
 	history.record(calendar.year(), people, disasters)
 	scheduler.subscribe(Scheduler.Period.YEARLY, _record_history)

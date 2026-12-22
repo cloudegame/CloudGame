@@ -221,6 +221,11 @@ func step_year(cal) -> void:
 	for c in communities:
 		if c.alive:
 			_live_year(c)
+
+
+## Развитие общин за год (отдельная система планировщика, сразу после step_year): поля истощаются,
+## открываются технологии, общины оседают. Свой замер в tests/benchmark.gd.
+func step_develop(_cal) -> void:
 	for c in communities:
 		if c.alive:
 			_develop(c)

@@ -42,6 +42,7 @@ const STEP_MEASURES := ["step_day_us", "step_month_us", "step_year_us"]
 # Пример: {"name": "animals", "field": "animals", "method": "step_month", "label": "Животные: шаг месяца"},
 const SYSTEMS := [
 	{"name": "animals", "field": "animals", "method": "step_month", "label": "Животные: шаг месяца"},
+	{"name": "tech", "field": "people", "method": "step_develop", "label": "Развитие общин (G3): шаг года"},
 ]
 const SYSTEM_THRESHOLD := 0.2
 const SYSTEM_NOISE_US := 200.0
