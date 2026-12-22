@@ -187,6 +187,8 @@ func test_view_helpers() -> void:
 	layer.select(c)
 	layer._fill_card()
 	runner._check(layer.selected == c and layer._card.visible, "карточка открыта")
+	var card_canvas: CanvasLayer = layer._card.get_parent()
+	runner._check(card_canvas.layer > 1, "карточка поверх подписей карты (слой %d, #114)" % card_canvas.layer)
 	runner._check(layer._card_title.text.begins_with("Род "), "заголовок карточки — имя рода")
 	var pname: String = w.people.people_name(c)
 	runner._check(pname.length() >= 2, "у народа есть имя")

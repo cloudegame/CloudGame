@@ -9,6 +9,8 @@ extends Node2D
 
 const UI_THEME := preload("res://assets/ui/observer_theme.tres")
 
+## Слой карточки общины: выше подписей и значков карты (у них слой 1, #114).
+const CARD_LAYER := 2
 const ICON_PX := 26.0  # значок на экране
 const ICON_FONT := 12  # число под значком
 const ICON_TEXT := Color("fff4d6")
@@ -52,6 +54,7 @@ func setup(w, world_cell_px: float) -> void:
 	world = w
 	cell_px = world_cell_px
 	var layer := CanvasLayer.new()
+	layer.layer = CARD_LAYER
 	add_child(layer)
 	_build_card(layer)
 
