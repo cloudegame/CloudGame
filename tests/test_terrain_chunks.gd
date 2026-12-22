@@ -346,6 +346,8 @@ func test_tropics_map_biomes() -> void:
 					want = MapData.Biome.ROCK_DESERT if rocky else MapData.Biome.DESERT
 				m.BIOME_DESERT:
 					want = MapData.Biome.DESERT
+			if want >= 0 and m.salt_flat[i] == 1:
+				want = MapData.Biome.SALT_FLAT  # солончак бессточной котловины (#55) — свой биом карты
 			if want < 0:
 				continue
 			counts[want] = counts.get(want, 0) + 1
