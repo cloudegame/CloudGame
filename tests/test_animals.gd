@@ -300,6 +300,35 @@ func test_view_helpers() -> void:
 	runner._check(AnimalLayer.icons_alpha(0.3, 0.0) == 0.0, "на карте целиком значков нет")
 	runner._check(AnimalLayer.icons_alpha(1.0, 0.0) == 1.0, "на среднем масштабе значки видны")
 	runner._check(AnimalLayer.icons_alpha(4.0, 1.0) == 0.0, "на местности значков нет")
+	_check_icon_rects()
+
+
+## #119: значки стад и стай занимают место на экране (подписи карты их обходят), пока они видны.
+func _check_icon_rects() -> void:
+	var w = GameWorld.new({"seed": 3, "width": 128, "height": 64, "chunk_size": 16})
+	var layer = AnimalLayer.new()
+	layer.world = w
+	layer.cell_px = CELL_PX
+	var view := Transform2D.IDENTITY
+	var screen := Rect2(-1e5, -1e5, 2e5, 2e5)
+	layer.icon_alpha = 0.0
+	runner._check(layer.icon_rects(view, screen).is_empty(), "значков не видно — место не занято")
+	layer.icon_alpha = 1.0
+	var rects: Array = layer.icon_rects(view, screen)
+	var with_animals := 0
+	var a = w.animals
+	for cy in w.map.chunks_y:
+		for cx in w.map.chunks_x:
+			var n: int = 0
+			for sp in Animals.SPECIES.size():
+				n += a.count(sp, cx, cy)
+			if n > 0:
+				with_animals += 1
+	runner._check(rects.size() == with_animals, "место — у каждого участка со зверями (%d)" % rects.size())
+	if not rects.is_empty():
+		var r: Rect2 = rects[0]
+		runner._check(r.size.x >= AnimalLayer.ICON_PX and r.size.y > AnimalLayer.ICON_PX, "место значка с числом")
+	layer.free()
 
 
 ## Звери вблизи: появляются на местности в участках с численностью, стоят на суше,
