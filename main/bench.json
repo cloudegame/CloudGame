@@ -1,0 +1,282 @@
+{
+ "format": 1,
+ "regressions": 0,
+ "rows": [
+  {
+   "base": null,
+   "head": 3479.34933333333,
+   "key": "worldgen_ms",
+   "label": "Генерация мира 512×256 (среднее по seed)",
+   "status": "new",
+   "unit": "мс"
+  },
+  {
+   "base": null,
+   "head": 0.96455938697318,
+   "key": "step_day_us",
+   "label": "Шаг обычного дня",
+   "status": "new",
+   "unit": "мкс"
+  },
+  {
+   "base": null,
+   "head": 2227.51515151515,
+   "key": "step_month_us",
+   "label": "Шаг первого дня месяца",
+   "status": "new",
+   "unit": "мкс"
+  },
+  {
+   "base": null,
+   "head": 2723.11111111111,
+   "key": "step_year_us",
+   "label": "Шаг первого дня года",
+   "status": "new",
+   "unit": "мкс"
+  },
+  {
+   "base": null,
+   "head": 5.48310343424479,
+   "key": "world_memory_mb",
+   "label": "Память одного мира",
+   "status": "new",
+   "unit": "МБ"
+  },
+  {
+   "base": null,
+   "head": 34.2454166412354,
+   "key": "peak_memory_mb",
+   "label": "Пиковая память процесса",
+   "status": "new",
+   "unit": "МБ"
+  },
+  {
+   "base": null,
+   "head": 1472.47222222222,
+   "key": "system_animals_us",
+   "label": "Животные: шаг месяца",
+   "status": "new",
+   "unit": "мкс"
+  }
+ ],
+ "commit": "82513be0198020fea6dd691ca2daf670c6f63a0e",
+ "base_runs": [],
+ "head_runs": [
+  {
+   "format": 1,
+   "godot": "4.4.1-stable (official)",
+   "measures": {
+    "peak_memory_mb": {
+     "label": "Пиковая память процесса",
+     "samples": [
+      34.2454166412354
+     ],
+     "unit": "МБ",
+     "value": 34.2454166412354
+    },
+    "step_day_us": {
+     "label": "Шаг обычного дня",
+     "samples": [
+      1.00319284802043
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 1.00319284802043
+    },
+    "step_month_us": {
+     "label": "Шаг первого дня месяца",
+     "samples": [
+      2232.78787878788
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 2232.78787878788
+    },
+    "step_year_us": {
+     "label": "Шаг первого дня года",
+     "samples": [
+      2723.11111111111
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 2723.11111111111
+    },
+    "system_animals_us": {
+     "label": "Животные: шаг месяца",
+     "samples": [
+      1464.75
+     ],
+     "unit": "мкс",
+     "value": 1464.75
+    },
+    "world_memory_mb": {
+     "label": "Память одного мира",
+     "samples": [
+      5.48310343424479
+     ],
+     "unit": "МБ",
+     "value": 5.48310343424479
+    },
+    "worldgen_ms": {
+     "label": "Генерация мира 512×256 (среднее по seed)",
+     "samples": [
+      3479.34933333333
+     ],
+     "unit": "мс",
+     "value": 3479.34933333333
+    }
+   },
+   "repeats": 1,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "years": 3
+  },
+  {
+   "format": 1,
+   "godot": "4.4.1-stable (official)",
+   "measures": {
+    "peak_memory_mb": {
+     "label": "Пиковая память процесса",
+     "samples": [
+      34.2454166412354
+     ],
+     "unit": "МБ",
+     "value": 34.2454166412354
+    },
+    "step_day_us": {
+     "label": "Шаг обычного дня",
+     "samples": [
+      0.96455938697318
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 0.96455938697318
+    },
+    "step_month_us": {
+     "label": "Шаг первого дня месяца",
+     "samples": [
+      2227.51515151515
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 2227.51515151515
+    },
+    "step_year_us": {
+     "label": "Шаг первого дня года",
+     "samples": [
+      2926.55555555556
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 2926.55555555556
+    },
+    "system_animals_us": {
+     "label": "Животные: шаг месяца",
+     "samples": [
+      1472.47222222222
+     ],
+     "unit": "мкс",
+     "value": 1472.47222222222
+    },
+    "world_memory_mb": {
+     "label": "Память одного мира",
+     "samples": [
+      5.48310343424479
+     ],
+     "unit": "МБ",
+     "value": 5.48310343424479
+    },
+    "worldgen_ms": {
+     "label": "Генерация мира 512×256 (среднее по seed)",
+     "samples": [
+      3478.366
+     ],
+     "unit": "мс",
+     "value": 3478.366
+    }
+   },
+   "repeats": 1,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "years": 3
+  },
+  {
+   "format": 1,
+   "godot": "4.4.1-stable (official)",
+   "measures": {
+    "peak_memory_mb": {
+     "label": "Пиковая память процесса",
+     "samples": [
+      34.2454166412354
+     ],
+     "unit": "МБ",
+     "value": 34.2454166412354
+    },
+    "step_day_us": {
+     "label": "Шаг обычного дня",
+     "samples": [
+      0.941890166028097
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 0.941890166028097
+    },
+    "step_month_us": {
+     "label": "Шаг первого дня месяца",
+     "samples": [
+      2193.88888888889
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 2193.88888888889
+    },
+    "step_year_us": {
+     "label": "Шаг первого дня года",
+     "samples": [
+      2628.88888888889
+     ],
+     "signature": "день 0, месяц 3, год 3",
+     "unit": "мкс",
+     "value": 2628.88888888889
+    },
+    "system_animals_us": {
+     "label": "Животные: шаг месяца",
+     "samples": [
+      1482.08333333333
+     ],
+     "unit": "мкс",
+     "value": 1482.08333333333
+    },
+    "world_memory_mb": {
+     "label": "Память одного мира",
+     "samples": [
+      5.48310343424479
+     ],
+     "unit": "МБ",
+     "value": 5.48310343424479
+    },
+    "worldgen_ms": {
+     "label": "Генерация мира 512×256 (среднее по seed)",
+     "samples": [
+      3493.40033333333
+     ],
+     "unit": "мс",
+     "value": 3493.40033333333
+    }
+   },
+   "repeats": 1,
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "years": 3
+  }
+ ]
+}
