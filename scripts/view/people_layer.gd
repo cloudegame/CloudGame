@@ -44,6 +44,14 @@ const PEOPLE_COLORS := [
 ## Вблизи значки гаснут, когда проступает местность: там видны сами стоянки (camp_layer.gd, #116).
 ## С такой прозрачности значки занимают место, и подписи их обходят (#119).
 const RESERVE_ALPHA := 0.3
+## Стоянка вблизи (#130): площадка — круг радиусом CAMP_RADIUS_CELLS клеток мира (поляна стоянки
+## CampLayer.CLEAR_CAMP в пикселях местности), сплюснутый по высоте, как круг жилищ (CampLayer.RING_SQUASH).
+## Клик по любому месту площадки выбирает общину; выбранная стоянка обведена кольцом.
+const CAMP_RADIUS_CELLS := 3.0
+const CAMP_SQUASH := 0.78
+const CAMP_RING_PX := 2.5  # толщина кольца выбранной стоянки на экране
+const CAMP_RING_DASHES := 24  # кольцо — пунктир из стольких штрихов…
+const CAMP_RING_SEG := 2  # …по столько отрезков в штрихе
 const CARD_POS := Vector2(16, 96)  # карточка: левый верхний угол на экране
 const CARD_WIDTH := 300.0
 
@@ -53,6 +61,7 @@ var selected = null  # выбранная община (Community) или null
 var _view := Rect2()
 var _zoom := 1.0
 var _alpha := 1.0
+var _blend := 0.0  # сколько видно местности (0…1): вблизи — стоянки вместо значков
 var _card: PanelContainer
 var _card_title: Label
 var _card_sub: Label
@@ -73,6 +82,7 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	_view = view
 	_zoom = z
 	_alpha = 1.0 - blend
+	_blend = blend
 	if selected != null and not selected.alive:
 		select(null)  # община угасла: карточку закрываем
 	elif selected != null:
@@ -85,13 +95,19 @@ func icon_center(c) -> Vector2:
 	return (Vector2(c.cell) + Vector2(0.5, 0.5)) * cell_px
 
 
-## Община под точкой pos (пиксели мира) на масштабе z или null.
+## Община под точкой pos (пиксели мира) на масштабе z или null: по значку, а когда видна местность —
+## по всей площадке стоянки (сплюснутый круг CAMP_RADIUS_CELLS). Из нескольких — ближайшая.
 func community_at(pos: Vector2, z: float):
 	var r := ICON_PX * 0.5 / maxf(z, 0.001)
+	if _blend > 0.0:
+		r = maxf(r, CAMP_RADIUS_CELLS * cell_px)
 	var best = null
 	var best_d := r * r
 	for c in world.people.alive_communities():
-		var d := pos.distance_squared_to(icon_center(c))
+		var off := pos - icon_center(c)
+		if _blend > 0.0:
+			off.y /= CAMP_SQUASH  # площадка ниже, чем шире
+		var d := off.length_squared()
 		if d <= best_d:
 			best_d = d
 			best = c
@@ -144,14 +160,19 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
+	var k := 1.0 / maxf(_zoom, 0.001)  # пиксель экрана в пикселях мира
+	if _blend > 0.0 and selected != null and selected.alive:
+		# Вблизи значков нет: выбранная стоянка обведена, её кочевье видно.
+		if has_trail(selected):
+			_draw_trail(selected, k, _blend)
+		_draw_camp_ring(selected, k, _blend)
 	if _alpha <= 0.0:
 		return
-	var k := 1.0 / maxf(_zoom, 0.001)  # пиксель экрана в пикселях мира
 	var font := ThemeDB.fallback_font
 	var area := _view.grow(ICON_PX * k * 2.0)
 	for c in world.people.alive_communities():
-		if has_trail(c):
-			_draw_trail(c, k)
+		if has_trail(c) and not (_blend > 0.0 and c == selected):
+			_draw_trail(c, k, _alpha)
 	for c in world.people.alive_communities():
 		var center := icon_center(c)
 		if not area.has_point(center):
@@ -172,8 +193,8 @@ func has_trail(c) -> bool:
 	return c.prev_cell.x >= 0 and world.people.year - c.moved_year <= TRAIL_YEARS
 
 
-## Пунктир от старой стоянки к новой (в пикселях мира; k — пиксель экрана).
-func _draw_trail(c, k: float) -> void:
+## Пунктир от старой стоянки к новой (в пикселях мира; k — пиксель экрана; alpha — прозрачность).
+func _draw_trail(c, k: float, alpha: float) -> void:
 	var a := icon_center_cell(c.prev_cell)
 	var b := icon_center(c)
 	var len := a.distance_to(b)
@@ -187,8 +208,25 @@ func _draw_trail(c, k: float) -> void:
 		points.append(a.lerp(b, float(j + 1) / n))
 	if points.is_empty():
 		return
-	draw_multiline(points, Color(TRAIL, TRAIL.a * _alpha), TRAIL_PX * k)
-	draw_circle(a, 2.5 * k, Color(TRAIL, TRAIL.a * _alpha))  # старая стоянка — точка
+	draw_multiline(points, Color(TRAIL, TRAIL.a * alpha), TRAIL_PX * k)
+	draw_circle(a, 2.5 * k, Color(TRAIL, TRAIL.a * alpha))  # старая стоянка — точка
+
+
+## Кольцо выбранной стоянки вблизи: пунктирный сплюснутый круг по краю площадки (пиксели мира).
+func _draw_camp_ring(c, k: float, alpha: float) -> void:
+	var center := icon_center(c)
+	var r := CAMP_RADIUS_CELLS * cell_px
+	var points := PackedVector2Array()
+	var total := float(CAMP_RING_DASHES * CAMP_RING_SEG * 2)  # отрезков по кругу: штрихи и промежутки
+	for d in CAMP_RING_DASHES:
+		for q in CAMP_RING_SEG:
+			var a0 := TAU * (d * CAMP_RING_SEG * 2 + q) / total
+			var a1 := TAU * (d * CAMP_RING_SEG * 2 + q + 1) / total
+			points.append(center + Vector2(cos(a0), sin(a0) * CAMP_SQUASH) * r)
+			points.append(center + Vector2(cos(a1), sin(a1) * CAMP_SQUASH) * r)
+	var outline := Color(RIM, 0.6 * alpha)
+	draw_multiline(points, outline, (CAMP_RING_PX + 2.0) * k)
+	draw_multiline(points, Color(SELECT_RING, alpha), CAMP_RING_PX * k)
 
 
 ## Центр клетки в пикселях мира.

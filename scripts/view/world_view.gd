@@ -374,12 +374,9 @@ func _update_hud(cell: Vector2i) -> void:
 			)
 		)
 	)
-	var events: Array = world.disasters.current()
-	if not events.is_empty():
-		var names: Array = []
-		for e in events:
-			names.append(DisasterLayer.label_text(e))
-		lines.append("Катаклизмы: " + "; ".join(names))
+	var disaster_line := DisasterLayer.hud_text(world.disasters.current())
+	if disaster_line != "":
+		lines.append(disaster_line)
 	if terrain != null and terrain.visible:
 		lines.append(
 			(

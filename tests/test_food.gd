@@ -476,6 +476,15 @@ func test_view() -> void:
 	runner._check(DisasterLayer.label_text(e) == "Засуха, год 7", "подпись: %s" % DisasterLayer.label_text(e))
 	e["kind"] = Disasters.COLD_WINTER
 	runner._check(DisasterLayer.label_text(e).begins_with("Холодная зима"), "подпись холодной зимы")
+	# Панель сведений (#133): одинаковые события года сгруппированы, год один раз.
+	var d1 := {"kind": Disasters.DROUGHT, "year": 3}
+	var d2 := {"kind": Disasters.DROUGHT, "year": 3}
+	var c1 := {"kind": Disasters.COLD_WINTER, "year": 3}
+	var hud := DisasterLayer.hud_text([d1, d2])
+	runner._check(hud == "Катаклизмы года 3: засуха ×2", "две засухи: %s" % hud)
+	hud = DisasterLayer.hud_text([d1, c1, d2])
+	runner._check(hud == "Катаклизмы года 3: засуха ×2, холодная зима", "засухи и зима: %s" % hud)
+	runner._check(DisasterLayer.hud_text([]) == "", "нет событий — нет строки")
 	var dl = DisasterLayer.new()
 	dl.setup(w, 8.0)
 	var box: Rect2 = dl.event_circle(e)
