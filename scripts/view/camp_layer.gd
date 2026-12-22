@@ -6,7 +6,11 @@ extends Node2D
 ## вытоптанная площадка, костёр с мерцающим огнём, жилища кругом (число — по численности общины,
 ## с потолком), навес для сушки и следы деятельности, люди. Днём собирательницы и охотники ходят
 ## от стоянки и обратно, один-два человека сидят у огня; ночью все у огня или спят у жилищ, костёр светится.
-## Вид стоянки — по месту: у воды полуземлянки, в лесу шалаши и чум, на открытом месте только чумы.
+## Жилища — по эпохе общины (#135, правила — README набора): родовая община живёт в шалашах (в степи,
+## где лесу на шалаши взяться неоткуда, — в чумах), племя — в хижинах из шкур, дальше — в полуземлянках.
+## Осевшая община (поселение, G3) — мазанки, вокруг делянки за низким плетнём: одна делянка на
+## FIELDS_PER_PLOT обработанных полей (как в модели: взрослые × People.FARM_WORKERS, не больше пашни),
+## летом и осенью своего полушария — колосья, в другое время — всходы. Ночью в окнах мазанок свет.
 ## Община перекочевала — на старом месте остаётся остывшее кострище (пока виден пунктир кочевья).
 ## Деревья и кусты местности на месте стоянки не растут (TerrainChunks.set_clearings).
 ## Спрайты живут в слое растений местности (сортировка по y вместе с деревьями), площадки — в слое
@@ -15,6 +19,7 @@ extends Node2D
 const DIR := "res://assets/sprites/early/"
 const TEX_GLOW := preload("res://assets/sprites/effects/glow.svg")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const People = preload("res://scripts/sim/people/people.gd")
 
 const SPRITE_SCALE := 1.0 / 3.0
 ## Точка основания спрайта в пикселях SVG (README набора).
@@ -34,6 +39,11 @@ const ANCHORS := {
 	"hunter": Vector2(24, 55),
 	"sitter": Vector2(24, 55),
 	"sleeper": Vector2(35, 33),
+	"mazanka": Vector2(54, 94),
+	"plot_sown": Vector2(66, 86),
+	"plot_ripe": Vector2(66, 86),
+	"wattle_low_h": Vector2(4, 31),
+	"wattle_low_v": Vector2(12, 22),
 }
 
 ## Сколько людей живёт в одном жилище и сколько людей показывает один спрайт человека; потолки.
@@ -78,12 +88,33 @@ const FOREST_CAMP := 0.3
 const STYLE_RIVER := 0
 const STYLE_FOREST := 1
 const STYLE_STEPPE := 2
-## Жилища по виду стоянки (по кругу).
-const DWELLINGS := [
-	["pit_house", "hut_hide", "pit_house", "shelter_branch"],
-	["shelter_branch", "shelter_branch", "hut_hide", "shelter_branch"],
-	["hut_hide"],
-]
+## Жилища по эпохе общины (People.era_title, data/tech/techs.json): эпоха → жилище; эпохи дальше
+## списка — полуземлянки; родовая община в степи — чумы; осевшая — мазанки.
+const ERA_DWELLINGS := {"clan": "shelter_branch", "tribe": "hut_hide"}
+const LATE_DWELLING := "pit_house"
+const STEPPE_DWELLING := "hut_hide"
+const SETTLED_DWELLING := "mazanka"
+## Делянки поселения: одна на столько обработанных полей, не больше MAX_PLOTS. Каждая — за плетнём
+## FENCE_SECTIONS × FENCE_SECTIONS секций по FENCE_STEP пикселей (README: делянка 44×32 помещается в 2×2).
+const FIELDS_PER_PLOT := 4.0
+const MAX_PLOTS := 6
+const FENCE_STEP := 24.0
+const FENCE_SECTIONS := 2
+## Основание делянки относительно левого верхнего угла её плетня (как в витрине --early).
+const PLOT_IN_FENCE := Vector2(24, 36)
+## Делянки — за кругом жилищ, дугой: радиус от костра (два ряда) и шаг по углу.
+const PLOT_RING := Vector2(124.0, 176.0)
+const PLOT_STEP_ANGLE := 0.62
+const PLOTS_PER_ROW := 3
+const PLOT_DIRECTIONS := 8  # из стольких направлений выбирается, куда лечь делянкам
+const RIPE_MONTHS := [7, 8, 9, 10]  # месяцы своего полушария, когда на делянках колосья
+## Окно мазанки (точка в SVG) и свет в нём ночью.
+const MAZANKA_WINDOW := Vector2(81, 70)
+const COLOR_WINDOW := Color("ffcf73")
+const WINDOW_GLOW_PX := 16.0
+const WINDOW_GLOW_ALPHA := 0.6
+## Поляна поселения шире стоянки: жилища и делянки.
+const CLEAR_SETTLED := 210.0
 
 var world
 var terrain  # TerrainChunks: слои растений и следов на земле
@@ -98,7 +129,8 @@ var _close: Node2D  # спрайты стоянок (в слое растени�
 var _decals: Node2D  # площадки (в слое следов на земле)
 var _glow_layer: CanvasLayer  # свет костров: поверх ночного затемнения
 var _glow_root: Node2D  # все огни костров; прозрачность — сколько видно местности (гаснут вместе с ней)
-## id общины → {cell, counts: Vector2i(жилищ, людей), night, node, patch, glows, fires, walkers, people}
+## id общины → {cell, counts: Vector2i(жилищ, людей), look, night, node, patch, glows, fires, windows, walkers,
+## people, dwellings, dwelling, plots, plot_kind}
 var _camps := {}
 ## клетка старой стоянки → {node, patch}
 var _ruins := {}
@@ -137,6 +169,43 @@ static func people_for(n: int) -> int:
 	return clampi(int(ceil(n / PEOPLE_PER_SPRITE)), 1, MAX_PEOPLE)
 
 
+## Жилище общины эпохи era (id эпохи): осевшая — мазанка, родовая община в степи — чум, дальше — по эпохе.
+static func dwelling_kind(era: String, settled: bool, style: int) -> String:
+	if settled:
+		return SETTLED_DWELLING
+	if era == "clan" and style == STYLE_STEPPE:
+		return STEPPE_DWELLING
+	return ERA_DWELLINGS.get(era, LATE_DWELLING)
+
+
+## Обработанных полей у общины c (как урожай в People._farm_food): работники, но не больше пашни.
+static func fields_of(c) -> float:
+	if c.settlement == null or not c.farms:
+		return 0.0
+	return minf(c.adults * People.FARM_WORKERS, float(c.settlement.arable))
+
+
+## Сколько делянок видно у поселения с fields обработанными полями (0 — полей нет).
+static func plots_for(fields: float) -> int:
+	if fields <= 0.0:
+		return 0
+	return clampi(ceili(fields / FIELDS_PER_PLOT), 1, MAX_PLOTS)
+
+
+## Делянка в месяц m своего полушария: летом и осенью колосья, в другое время всходы.
+static func plot_kind(m: int) -> String:
+	return "plot_ripe" if RIPE_MONTHS.has(m) else "plot_sown"
+
+
+## Какой стоянка общины c должна быть сейчас: жилище, делянок, вид делянки.
+func look_of(c) -> Array:
+	var plots := plots_for(fields_of(c))
+	var plot := ""
+	if plots > 0:
+		plot = plot_kind(world.people.foraging.season_month(c.cell, world.calendar.month()))
+	return [dwelling_kind(c.era, c.settlement != null, camp_style(c.cell)), plots, plot]
+
+
 ## Включить или выключить ночь: стоянки пересобираются (люди у огня), свет костров.
 func set_night(on: bool) -> void:
 	night = on
@@ -153,6 +222,8 @@ func set_glow(gain: float) -> void:
 		for f in camp["fires"]:
 			if f["glow"] != null:
 				(f["glow"] as Sprite2D).modulate.a = FIRE_GLOW_ALPHA * glow_gain
+		for g in camp["windows"]:
+			(g as Sprite2D).modulate.a = WINDOW_GLOW_ALPHA * glow_gain
 
 
 ## Камера сдвинулась или прошёл день: какие стоянки держать вблизи.
@@ -244,7 +315,7 @@ func _sync_clearings() -> void:
 	var list: Array = []
 	for c in alive:
 		var p := _cell_center(c.cell)
-		list.append(Vector3(p.x, p.y, CLEAR_CAMP))
+		list.append(Vector3(p.x, p.y, CLEAR_SETTLED if c.settlement != null else CLEAR_CAMP))
 		if _has_ruin(c, lived):
 			var q := _cell_center(c.prev_cell)
 			list.append(Vector3(q.x, q.y, CLEAR_RUIN))
@@ -258,12 +329,13 @@ func _sync_clearings() -> void:
 
 func _sync_camp(c) -> void:
 	var counts := Vector2i(dwellings_for(c.headcount()), people_for(c.headcount()))
+	var look := look_of(c)
 	if _camps.has(c.id):
 		var camp: Dictionary = _camps[c.id]
-		if camp["cell"] == c.cell and camp["counts"] == counts and camp["night"] == night:
+		if camp["cell"] == c.cell and camp["counts"] == counts and camp["night"] == night and camp["look"] == look:
 			return
 		_drop_camp(c.id)
-	_camps[c.id] = _build_camp(c, counts)
+	_camps[c.id] = _build_camp(c, counts, look)
 
 
 ## Середина клетки мира в пикселях местности.
@@ -285,7 +357,7 @@ func camp_style(cell: Vector2i) -> int:
 	return STYLE_STEPPE
 
 
-func _build_camp(c, counts: Vector2i) -> Dictionary:
+func _build_camp(c, counts: Vector2i, look: Array) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([world.params.seed_value, c.id, c.cell.x, c.cell.y])
 	var center := _cell_center(c.cell)
@@ -295,21 +367,26 @@ func _build_camp(c, counts: Vector2i) -> Dictionary:
 	var camp := {
 		"cell": c.cell,
 		"counts": counts,
+		"look": look,
 		"night": night,
 		"node": node,
 		"patch": null,
 		"glows": [],
 		"fires": [],
+		"windows": [],
 		"walkers": [],
 		"people": 0,
 		"dwellings": 0,
+		"dwelling": look[0],
+		"plots": 0,
+		"plot_kind": look[2],
 	}
 	var nd := counts.x
 	camp["patch"] = _patch(center, _patch_scale(center, PATCH_SCALE + PATCH_GROW * nd))
 	_hearth(camp, center, rng)
 	# Жилища кругом, входом к костру (спрайты смотрят вправо: справа от костра — отражены).
 	var style := camp_style(c.cell)
-	var kinds: Array = DWELLINGS[style]
+	var kind: String = look[0]
 	var base := rng.randf() * TAU
 	var grow := maxf(0.0, nd - 6.0) * RING_GROW
 	var doors: Array = []
@@ -322,7 +399,10 @@ func _build_camp(c, counts: Vector2i) -> Dictionary:
 			p = center + off * 0.7
 			if not _walkable(p):
 				continue
-		_put(node, kinds[i % kinds.size()], p, rng.randf_range(0.9, 1.0), off.x > 0.0)
+		var k := rng.randf_range(0.9, 1.0)
+		_put(node, kind, p, k, off.x > 0.0)
+		if kind == SETTLED_DWELLING:
+			_window(camp, p, k, off.x > 0.0)
 		camp["dwellings"] += 1
 		doors.append(center + off * 0.72)
 	# Навес для сушки и следы деятельности — между жилищами и костром.
@@ -340,12 +420,88 @@ func _build_camp(c, counts: Vector2i) -> Dictionary:
 		var p := center + Vector2(cos(ang), sin(ang) * RING_SQUASH) * r
 		if _walkable(p):
 			_put(node, things[j], p, rng.randf_range(0.85, 1.0), rng.randf() < 0.5)
-	_place_people(camp, center, counts.y, doors, rng)
+	var fields: Array = _plots(camp, center, look[1], look[2], _plots_angle(center, look[1]), rng)
+	_place_people(camp, center, counts.y, doors, rng, fields)
 	return camp
 
 
+## Делянки поселения за плетнём (места — _plot_spots); делянка, плетень которой заходит в воду, не ставится.
+## Возвращает точки делянок (туда ходят люди).
+func _plots(camp: Dictionary, center: Vector2, n: int, kind: String, ang0: float, rng) -> Array:
+	var out: Array = []
+	for pos in _plot_spots(center, n, ang0):
+		if not _plot_fits(pos):
+			continue
+		_put(camp["node"], kind, pos, 1.0, rng.randf() < 0.5)
+		_fence(camp["node"], pos - PLOT_IN_FENCE, rng.randi() % FENCE_SECTIONS)
+		camp["plots"] += 1
+		out.append(pos + Vector2(0, -8))
+	return out
+
+
+## Куда от костра лечь делянкам: из PLOT_DIRECTIONS направлений — где больше делянок встанет на сушу;
+## из равных — ближе к востоку (вправо на экране).
+func _plots_angle(center: Vector2, n: int) -> float:
+	var best := 0.0
+	var best_n := -1
+	for d in PLOT_DIRECTIONS:
+		var ang := TAU * d / PLOT_DIRECTIONS
+		var ok := 0
+		for pos in _plot_spots(center, n, ang):
+			if _plot_fits(pos):
+				ok += 1
+		if ok > best_n or (ok == best_n and cos(ang) > cos(best)):
+			best_n = ok
+			best = ang
+	return best
+
+
+## Места делянок (основания): дугой за кругом жилищ, в два ряда, вокруг направления ang0.
+static func _plot_spots(center: Vector2, n: int, ang0: float) -> Array:
+	var out: Array = []
+	for i in n:
+		var row := i / PLOTS_PER_ROW
+		var in_row := mini(n - row * PLOTS_PER_ROW, PLOTS_PER_ROW)
+		var col := i % PLOTS_PER_ROW
+		var ang := ang0 + (col - (in_row - 1) * 0.5) * PLOT_STEP_ANGLE + row * PLOT_STEP_ANGLE * 0.5
+		var r: float = PLOT_RING.x if row == 0 else PLOT_RING.y
+		out.append(center + Vector2(cos(ang), sin(ang) * RING_SQUASH) * r)
+	return out
+
+
+## Плетень делянки с основанием pos целиком на суше.
+func _plot_fits(pos: Vector2) -> bool:
+	var tl: Vector2 = pos - PLOT_IN_FENCE
+	var f := Vector2.ONE * FENCE_STEP * FENCE_SECTIONS
+	return _walkable(tl) and _walkable(tl + f) and _walkable(tl + Vector2(f.x, 0)) and _walkable(tl + Vector2(0, f.y))
+
+
+## Низкий плетень вокруг делянки (README набора): секции по FENCE_STEP, gate — пропущенная нижняя секция.
+func _fence(node: Node2D, top_left: Vector2, gate: int) -> void:
+	for i in FENCE_SECTIONS:
+		_put(node, "wattle_low_h", top_left + Vector2(i * FENCE_STEP, 0))
+		if i != gate:
+			_put(node, "wattle_low_h", top_left + Vector2(i * FENCE_STEP, FENCE_SECTIONS * FENCE_STEP))
+	for j in FENCE_SECTIONS:
+		_put(node, "wattle_low_v", top_left + Vector2(0, j * FENCE_STEP))
+		_put(node, "wattle_low_v", top_left + Vector2(FENCE_SECTIONS * FENCE_STEP, j * FENCE_STEP))
+
+
+## Свет в окне мазанки (виден ночью, как свет костров). pos — основание мазанки, k — её масштаб.
+func _window(camp: Dictionary, pos: Vector2, k: float, flip: bool) -> void:
+	var off := (MAZANKA_WINDOW - ANCHORS["mazanka"]) * SPRITE_SCALE * k
+	if flip:
+		off.x = -off.x
+	var g := _glow(pos + off, WINDOW_GLOW_PX, Color(COLOR_WINDOW, WINDOW_GLOW_ALPHA * glow_gain))
+	camp["glows"].append(g)
+	camp["windows"].append(g)
+
+
 ## Люди стоянки: днём сидят у огня и ходят в угодья, ночью сидят у огня и спят у жилищ.
-func _place_people(camp: Dictionary, center: Vector2, n: int, doors: Array, rng: RandomNumberGenerator) -> void:
+## fields — точки делянок поселения: собирательницы ходят туда (если делянки есть).
+func _place_people(
+	camp: Dictionary, center: Vector2, n: int, doors: Array, rng: RandomNumberGenerator, fields: Array = []
+) -> void:
 	var node: Node2D = camp["node"]
 	# Ночью у огня NIGHT_SITTERS, днём DAY_SITTERS, но хоть один человек ходит (если людей больше одного).
 	var sitters := mini(n, NIGHT_SITTERS) if night else clampi(n - 1, 1, DAY_SITTERS)
@@ -364,7 +520,9 @@ func _place_people(camp: Dictionary, center: Vector2, n: int, doors: Array, rng:
 		var ang := rng.randf() * TAU
 		var a := center + Vector2(cos(ang), sin(ang) * RING_SQUASH) * WALK_FROM
 		var b := a
-		for t in WALK_TRIES:
+		if kind == "gatherer" and not fields.is_empty():
+			b = fields[(i / 2) % fields.size()]
+		for t in WALK_TRIES if b == a else 0:
 			var q := (
 				center
 				+ Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(WALK_RANGE.x, WALK_RANGE.y) * lab_cell_px
@@ -391,7 +549,11 @@ func _place_people(camp: Dictionary, center: Vector2, n: int, doors: Array, rng:
 func _hearth(camp: Dictionary, pos: Vector2, rng: RandomNumberGenerator) -> void:
 	var frame := rng.randi() % 3
 	var s := _put(camp["node"], "hearth_%d" % frame, pos, 1.0, false, ANCHORS["hearth"])
-	var g := _glow(pos + (FIRE_LIGHT - ANCHORS["hearth"]) * SPRITE_SCALE)
+	var g := _glow(
+		pos + (FIRE_LIGHT - ANCHORS["hearth"]) * SPRITE_SCALE,
+		FIRE_GLOW_PX,
+		Color(COLOR_FIRE, FIRE_GLOW_ALPHA * glow_gain)
+	)
 	camp["glows"].append(g)
 	(
 		camp["fires"]
@@ -488,14 +650,15 @@ func _patch_scale(center: Vector2, k: Vector2) -> Vector2:
 	return k
 
 
-## Свет костра (сложение цветов) в слое света над ночным затемнением, в координатах мира.
-func _glow(pos: Vector2) -> Sprite2D:
+## Свет (костра, окна; сложение цветов) в слое света над ночным затемнением, в координатах мира.
+## size — пятно света в пикселях местности.
+func _glow(pos: Vector2, size: float, color: Color) -> Sprite2D:
 	var g := Sprite2D.new()
 	g.texture = TEX_GLOW
 	var k: float = terrain.scale.x
 	g.position = pos * k
-	g.scale = Vector2.ONE * FIRE_GLOW_PX * k / TEX_GLOW.get_size().x
-	g.modulate = Color(COLOR_FIRE, FIRE_GLOW_ALPHA * glow_gain)
+	g.scale = Vector2.ONE * size * k / TEX_GLOW.get_size().x
+	g.modulate = color
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	g.material = m
