@@ -15,6 +15,7 @@ const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const CampLayer = preload("res://scripts/view/camp_layer.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
@@ -60,6 +61,9 @@ const SEA_LABEL_LAND_MAX := 0.02
 const SEA_LABEL_CORE := 0.6  # какая часть высоты строки — сами буквы (выше и ниже — пустое место строки)
 const SEA_LABEL_SAMPLE_PX := 4.0  # шаг проверки суши под подписью, пиксели экрана
 const PEAK_MARK_PX := 3.0  # значок вершины на экране
+## Ночь на карте мира (--night, клавиша N): затемнение, как в витрине первых эпох; костры стоянок светятся.
+## Смены дня и ночи на карте мира пока нет (день мира — секунда на скорости 1x).
+const COLOR_NIGHT := Color(0.3, 0.34, 0.56)
 
 var world
 var time := TimeControl.new()
@@ -69,6 +73,8 @@ var grid_layer: Node2D  # сетка участков (в координатах
 var terrain: TerrainChunks  # детальная местность вблизи
 var animal_layer: AnimalLayer  # животные: значки на карте, звери вблизи
 var people_layer: PeopleLayer  # люди: значки родовых общин и карточка общины
+var camp_layer: CampLayer  # стоянки общин вблизи (#116)
+var night_modulate: CanvasModulate  # ночное затемнение (только --night и клавиша N)
 var disaster_layer: DisasterLayer  # засуха и холодная зима этого года: круги с подписью
 var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
@@ -93,6 +99,7 @@ func _ready() -> void:
 	var continents := 1
 	var focus := ""
 	var measure := false
+	var night := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -106,6 +113,8 @@ func _ready() -> void:
 			focus = arg.get_slice("=", 1)
 		elif arg == "--measure":
 			measure = true
+		elif arg == "--night":
+			night = true
 		elif arg.begins_with("--zoom="):
 			shot_zoom = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--center="):
@@ -126,6 +135,9 @@ func _ready() -> void:
 	)
 	_build_map()
 	labels = _build_labels()
+	night_modulate = CanvasModulate.new()
+	add_child(night_modulate)
+	set_night(night)
 
 	var map_size := _map_size_px()
 	camera = CameraController.new()
@@ -167,6 +179,7 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 	time.paused = true
 	_shot_mode = true
 	animal_layer.animate = false  # звери в кадре не двигаются: кадр не зависит от скорости машины
+	camp_layer.animate = false  # и люди у стоянок стоят, огонь не мерцает
 	world.step_days(days)
 	if zoom_value > 0.0:
 		var z := clampf(zoom_value, camera.zoom_min, camera.zoom_max)
@@ -257,6 +270,7 @@ func _update_terrain(budget_ms: float) -> void:
 	map_rect.visible = not (t > 0.0 and terrain.ground_ready())
 	disaster_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	animal_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
+	camp_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	people_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 
 
@@ -277,6 +291,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				time.set_speed_index(1)
 			KEY_3:
 				time.set_speed_index(2)
+			KEY_N:
+				set_night(not camp_layer.night)
+
+
+## Ночь на карте мира: затемнение и свет костров у стоянок (смены дня и ночи на карте пока нет).
+func set_night(on: bool) -> void:
+	night_modulate.color = COLOR_NIGHT if on else Color.WHITE
+	camp_layer.set_night(on)
 
 
 func _map_size_px() -> Vector2:
@@ -408,6 +430,10 @@ func _build_map() -> void:
 	animal_layer = AnimalLayer.new()
 	animal_layer.setup(world, terrain, CELL_PX, TerrainChunks.LAB_CELL_PX)
 	add_child(animal_layer)
+	# Стоянки общин вблизи — тоже в слое растений местности, их площадки — в слое следов на земле.
+	camp_layer = CampLayer.new()
+	camp_layer.setup(world, terrain, CELL_PX, TerrainChunks.LAB_CELL_PX)
+	add_child(camp_layer)
 	people_layer = PeopleLayer.new()
 	people_layer.setup(world, CELL_PX)
 	add_child(people_layer)
