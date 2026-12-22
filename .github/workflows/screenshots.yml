@@ -256,7 +256,8 @@ jobs:
               git checkout -q --orphan screenshots
               git rm -rq --cached . 2>/dev/null || true
             fi
-            rm -rf "$DEST" && mkdir -p "$DEST"
+            # Удаляем только старые кадры: в папке лежат и замеры бенчмарка (bench.json, workflow «Bench»).
+            mkdir -p "$DEST" && rm -f "$DEST"/*.png "$DEST"/commit.txt
             cp "$GITHUB_WORKSPACE"/shots/*.png "$DEST"/
             echo "${HEAD_SHA}" > "$DEST/commit.txt"
             if [ "${HEAD_SHA}" != "${GITHUB_SHA}" ]; then
