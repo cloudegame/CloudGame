@@ -1,1 +1,2 @@
-d79d251 (локальная съёмка: Xvfb, Godot 4.4.1; before_* — main 1994712)
+d79d2511c1f632f2add90eed0dcb2c20b0f31246
+merge bf60c5e4cdb38c6c79ef1861de78f1fd1f693442
