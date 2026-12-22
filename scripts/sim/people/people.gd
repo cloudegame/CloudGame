@@ -27,6 +27,19 @@ extends RefCounted
 ##   поля истощаются каждый год (FIELD_WEAR), пока нет технологии, которая это меняет (field_wear);
 ## - скотоводство: скот даёт еду круглый год.
 ##
+## Этап G4 — рост поселений, обмен, профессии, культура, вера, летопись:
+## - тесная и большая осевшая община делится: часть (SPLIT_SHARE) уходит на свободное место с пашней
+##   и пресной водой поблизости и основывает новое поселение — новый род того же народа, с теми же
+##   технологиями, долями культуры и веры;
+## - поселение пустеет: община угасла или голодала ABANDON_YEARS лет подряд и нашла место лучше —
+##   тогда уходит и основывает новое поселение, старое остаётся покинутым;
+## - натуральный обмен (exchange.gd): излишки урожая и скота уходят соседям, которым еды не хватило;
+## - профессии — данными (data/people/society.json, society.gd): доли взрослых по занятиям, раз в год;
+## - у каждого народа своя культура (обычаи) и вера (главный дух, обряды) — сущности с чертами
+##   (culture.gd, faith.gd), у общин — их доли; смешения в 0.1 нет;
+## - летопись (scripts/sim/chronicle.gd): появление рода, оседание, разделение, технологии, голод,
+##   засуха и холодная зима, уход из поселения, угасание, первый обмен.
+##
 ## Только RefCounted и массивы: без узлов Godot. Отображение читает communities и peoples.
 
 const Community = preload("res://scripts/sim/people/community.gd")
@@ -37,6 +50,11 @@ const Foraging = preload("res://scripts/sim/people/foraging.gd")
 const Tech = preload("res://scripts/sim/people/tech.gd")
 const Settlement = preload("res://scripts/sim/people/settlement.gd")
 const WorldMap = preload("res://scripts/sim/world_map.gd")
+const Chronicle = preload("res://scripts/sim/chronicle.gd")
+const Exchange = preload("res://scripts/sim/people/exchange.gd")
+const Society = preload("res://scripts/sim/people/society.gd")
+const Culture = preload("res://scripts/sim/people/culture.gd")
+const Faith = preload("res://scripts/sim/people/faith.gd")
 
 # --- Старт мира ---
 const START_COMMUNITIES := Vector2i(5, 15)  # сколько общин в начале (от и до)
@@ -132,6 +150,29 @@ const KIND_NO_FIELDS := 4
 const HERD_WORKERS := 0.2
 const HERD_YIELD := 1.5
 
+# --- Рост и разделение поселений (этап G4) ---
+## Осевшая община не меньше SPLIT_SIZE людей и теснее SPLIT_CROWD (людей на ёмкость) каждый год
+## с шансом SPLIT_CHANCE отпускает SPLIT_SHARE людей основать новое поселение.
+const SPLIT_SIZE := 70.0
+const SPLIT_CROWD := 0.6
+const SPLIT_CHANCE := 0.25
+const SPLIT_SHARE := 0.4
+## Новое место — не дальше HOME_RADIUS квадратов угодий (по Foraging.BLOCK клеток) по каждой оси,
+## с пресной водой рядом и не меньше HOME_MIN_ARABLE клеток пашни.
+const HOME_RADIUS := 5
+const HOME_MIN_ARABLE := 12
+const HOME_ARABLE_CAP := 40  # пашня в оценке места — не больше стольких клеток (больше не обработать)
+## Поселение пустеет: сытость года ниже ABANDON_SATIETY ABANDON_YEARS лет подряд — община уходит,
+## если новое место лучше нынешнего в MOVE_GAIN раз.
+const ABANDON_SATIETY := 0.8
+const ABANDON_YEARS := 3
+## Натуральный обмен: в излишки идёт такая доля того, что община ещё могла бы собрать за месяц.
+const SPARE_SHARE := 0.5
+## Летопись: голод — за год от голода умерло не меньше FAMINE_DEATHS человек; засуха и холодная
+## зима — сила в участке общины не меньше DISASTER_NOTE.
+const FAMINE_DEATHS := 2.0
+const DISASTER_NOTE := 0.4
+
 # --- Жизнь по годам (доли в год) ---
 const BIRTHS_PER_ADULT := 0.12  # рождений на взрослого в год при просторе
 const CROWD_BIRTHS := 0.35  # доля рождений, которая остаётся при полной тесноте (община = ёмкость)
@@ -149,6 +190,10 @@ var rng: RandomNumberGenerator
 var animals  # звери (для охоты) или null
 var disasters  # катаклизмы или null
 var foraging  # еда: угодья, собирательство, охота (Foraging)
+var exchange  # натуральный обмен между соседями (Exchange, G4)
+var chronicle  # летопись (Chronicle, G4); мир даёт её и другим системам
+var cultures: Array = []  # культуры (Culture), id = индекс
+var faiths: Array = []  # веры (Faith), id = индекс
 var month := 1  # текущий месяц модели
 var months := 0  # месяцев с начала мира (для паузы между кочевьями)
 var communities: Array = []  # Community (угасшие остаются в списке с alive = false — для истории)
@@ -172,6 +217,8 @@ func _init(world_map, world_rng: RandomNumberGenerator, world_animals = null, wo
 	animals = world_animals
 	disasters = world_disasters
 	foraging = Foraging.new(map, animals, disasters)
+	exchange = Exchange.new(map)
+	chronicle = Chronicle.new()
 	_camp_cache = {}
 	_place_communities()
 
@@ -230,21 +277,40 @@ func step_develop(_cal) -> void:
 	for c in communities:
 		if c.alive:
 			_develop(c)
+	# Рост поселений (G4): новые общины добавляются в конец списка — в этот год они уже не делятся.
+	var n := communities.size()
+	for k in n:
+		var c = communities[k]
+		if c.alive and c.settlement != null:
+			_maybe_move_out(c)
+		if c.alive and c.settlement != null:
+			_maybe_split(c)
+	for pair in exchange.barter(alive_communities()):
+		chronicle.add(year, Chronicle.EXCHANGE, pair[0], {"other": pair[1].id, "other_name": pair[1].name})
 
 
 ## Шаг месяца (подписка на планировщик, после зверей и катаклизмов): еда, голод, кочевание.
+## Сначала все общины добывают еду, потом меняются излишками (G4), потом едят — голод после обмена.
 func step_month(cal) -> void:
 	month = cal.month()
+	year = cal.year()
 	months += 1
 	if month == 1:
 		# Год закончился: запомнить его сытость и силы до еды января (по ним — рождения и метрики).
 		for c in communities:
 			if c.alive:
-				c.close_year()
+				_close_year(c, cal.year() - 1)
+		_note_disasters(cal.year())
 	foraging.regrow()
-	for c in communities:
-		if c.alive:
-			_eat(c)
+	var list := alive_communities()
+	for c in list:
+		_gather(c)
+	for pair in exchange.step(list):
+		chronicle.add(year, Chronicle.EXCHANGE, pair[0], {"other": pair[1].id, "other_name": pair[1].name})
+	for c in list:
+		_wear_given(c)
+	for c in list:
+		_consume(c)
 	for c in communities:
 		if c.alive and _wants_to_move(c):
 			_try_move(c)
@@ -407,6 +473,10 @@ func _found(i: int) -> void:
 	c.people_id = p["id"]
 	c.language_id = p["language_id"]
 	c.name = "род " + p["names"].generate(Language.MALE)
+	if not p.has("culture"):
+		_found_beliefs(p, environment(c.cell))
+	c.culture = {p["culture"]: 1.0}
+	c.faith = {p["faith"]: 1.0}
 	var n := float(rng.randi_range(START_SIZE.x, START_SIZE.y))
 	c.children = n * START_CHILDREN
 	c.adults = n * START_ADULTS
@@ -418,7 +488,9 @@ func _found(i: int) -> void:
 	apply_techs(c)
 	c.capacity = capacity_of(c)
 	environment(c.cell)  # что рядом — посчитать при создании мира, а не в первый новый год
+	c.professions = Society.profession_shares({}, c.techs)
 	communities.append(c)
+	chronicle.add(year, Chronicle.APPEARED, c, {"people": p["name"]})
 
 
 ## Народ новой общины в клетке cell: народ ближайшей общины того же континента не дальше PEOPLE_RADIUS
@@ -483,17 +555,51 @@ func _live_year(c) -> void:
 ## --------------------------------------------------------------- еда и голод
 
 
-## Месяц еды общины: добыть, насытиться или голодать (сначала падают силы, потом люди умирают).
-func _eat(c) -> void:
-	var farmed := produced_food(c, month)
-	var f: Dictionary = foraging.feed(c, month, farmed)
+## Еда месяца общины: собрать, поохотиться, взять с полей и от скота. Излишки и нехватка — для обмена.
+func _gather(c) -> void:
+	var produced := produced_food(c, month)
+	var herd := herd_food(c)
+	var f: Dictionary = foraging.feed(c, month, produced)
 	var need: float = f["need"]
-	farmed = minf(farmed, need)
-	var food: float = f["gathered"] + f["hunted"] + farmed
+	var farmed := minf(produced, need)
 	c.food_need = need
 	c.food_farmed = farmed
+	c.food_herded = farmed * minf(1.0, herd / produced) if produced > 0.0 else 0.0
 	c.food_gathered = f["gathered"]
 	c.food_hunted = f["hunted"]
+	c.food_received = 0.0
+	c.given = 0.0
+	# Излишки: урожай и скот сверх нужды и часть того, что ещё можно собрать в угодьях (SPARE_SHARE).
+	c.spare = f["spare"] * SPARE_SHARE
+	c.surplus = maxf(0.0, produced - need) + c.spare
+	c.shortage = maxf(0.0, need - farmed - c.food_gathered - c.food_hunted)
+	var yf: Dictionary = c.year_food
+	yf["gathered"] += c.food_gathered
+	yf["hunted"] += c.food_hunted
+	yf["farmed"] += c.food_farmed - c.food_herded
+	yf["herded"] += c.food_herded
+
+
+## После обмена: отданное сверх урожая и скота собрано в угодьях дающего — они истощаются (своя еда
+## дающего не уменьшается: отдают только излишки).
+func _wear_given(c) -> void:
+	if c.given <= 0.0:
+		return
+	var from_fields: float = c.surplus + c.given - c.spare  # излишки урожая и скота до обмена
+	foraging.gather_extra(c, month, clampf(c.given - from_fields, 0.0, c.spare))
+
+
+## Месяц еды одной общины без обмена с соседями: добыть и съесть (_gather, затем _consume).
+func _eat(c) -> void:
+	_gather(c)
+	_consume(c)
+
+
+## Месяц еды общины: насытиться (своя еда и полученная в обмен) или голодать (сначала падают силы,
+## потом люди умирают).
+func _consume(c) -> void:
+	var need: float = c.food_need
+	var food: float = c.food_gathered + c.food_hunted + c.food_farmed + c.food_received
 	c.satiety = clampf(food / need, 0.0, 1.0) if need > 0.0 else 1.0
 	var hunger: float = 1.0 - c.satiety
 	c.strength = strength_after(c.strength, c.satiety)
@@ -676,11 +782,15 @@ func produced_food(c, m: int) -> float:
 	var s = c.settlement
 	if c.farms and s != null:
 		food += _farm_food(c, m)
-	if c.herds:
-		food += c.adults * HERD_WORKERS * HERD_YIELD
+	food += herd_food(c)
 	if food > 0.0 and disasters != null:
 		food *= disasters.gather_factor(foraging.chunk_of(c.cell), m)
 	return food
+
+
+## Еда от скота за месяц (без катаклизмов): пастухи круглый год.
+func herd_food(c) -> float:
+	return c.adults * HERD_WORKERS * HERD_YIELD if c.herds else 0.0
 
 
 ## Что рядом со стоянкой: вода (пресная, море), глина, руда, лес, степь и среднее плодородие суши.
@@ -789,6 +899,7 @@ func _develop(c) -> void:
 			c.techs.append(t["id"])
 			c.tech_years[t["id"]] = year
 			apply_techs(c)
+			chronicle.add(year, Chronicle.TECH, c, {"tech": t["title"]})
 			opened = true
 			break  # не больше одной технологии за год
 	if c.settlement == null and Tech.has_flag(c.techs, "settle"):
@@ -800,7 +911,8 @@ func _develop(c) -> void:
 
 
 ## Община оседает: основать поселение на месте стоянки (имя — на языке народа).
-func _settle(c, env: Dictionary) -> void:
+## note — записать в летопись «осел» (при разделении и переселении пишется своё событие).
+func _settle(c, env: Dictionary, note := true):
 	var s = Settlement.new()
 	s.id = _next_settlement_id
 	_next_settlement_id += 1
@@ -812,6 +924,10 @@ func _settle(c, env: Dictionary) -> void:
 	s.arable = env["arable"]
 	settlements.append(s)
 	c.settlement = s
+	c.hungry_years = 0  # на новом месте голодные годы считаются заново
+	if note:
+		chronicle.add(year, Chronicle.SETTLED, c, {"place": s.name})
+	return s
 
 
 ## Община угасла; её поселение покинуто.
@@ -819,6 +935,8 @@ func _die(c) -> void:
 	c.alive = false
 	if c.settlement != null:
 		c.settlement.alive = false
+		c.settlement.abandoned_year = year
+	chronicle.add(year, Chronicle.EXTINCT, c)
 
 
 ## Урожай полей за месяц m без катаклизмов: работников adults × FARM_WORKERS, но не больше пахотных клеток.
@@ -876,3 +994,214 @@ func _has_mountain(x0: int, y0: int, w: int, h: int) -> bool:
 			if biome[row + x] == mountain:
 				return true
 	return false
+
+
+## --------------------------------------------------------------- общество и рост поселений (G4)
+
+
+## Культура и вера нового народа p: черты по месту его первой общины (env), имена — на его языке.
+func _found_beliefs(p: Dictionary, env: Dictionary) -> void:
+	var cu = Culture.new()
+	cu.id = cultures.size()
+	cu.people_id = p["id"]
+	cu.language_id = p["language_id"]
+	cu.name = "культура " + p["name"]
+	cu.traits = Society.pick(Society.culture_traits(), Society.custom_count(), env, rng)
+	cu.founded_year = year
+	cultures.append(cu)
+	var fa = Faith.new()
+	fa.id = faiths.size()
+	fa.people_id = p["id"]
+	fa.spirit = Society.pick_spirit(env, rng)
+	fa.rites = Society.pick(Society.rites(), Society.rite_count(), env, rng)
+	fa.spirit_name = p["names"].generate(Language.MALE)
+	fa.name = "вера в " + fa.spirit_name
+	fa.founded_year = year
+	faiths.append(fa)
+	p["culture"] = cu.id
+	p["faith"] = fa.id
+
+
+## Культура общины с наибольшей долей (Culture) или null.
+func main_culture(c):
+	var id := _main_key(c.culture)
+	return cultures[id] if id >= 0 else null
+
+
+## Вера общины с наибольшей долей (Faith) или null.
+func main_faith(c):
+	var id := _main_key(c.faith)
+	return faiths[id] if id >= 0 else null
+
+
+static func _main_key(shares: Dictionary) -> int:
+	var best := -1
+	var best_share := -1.0
+	for k in shares:
+		if shares[k] > best_share:
+			best_share = shares[k]
+			best = k
+	return best
+
+
+## Январь: закрыть прошлый год y общины — средние сытости, обмен, занятия по еде года, голод в летопись.
+func _close_year(c, y: int) -> void:
+	c.professions = Society.profession_shares(c.year_food, c.techs)
+	c.close_year()
+	var deaths: float = c.starved - c.starved_mark
+	c.starved_mark = c.starved
+	if deaths >= FAMINE_DEATHS:
+		chronicle.add(y, Chronicle.FAMINE, c, {"deaths": int(round(deaths))})
+	# Голодные годы считаются только у осевших: кочевой род от голода просто кочует, а осев,
+	# начинает счёт заново (иначе он бросил бы новое поселение в тот же год).
+	if c.settlement != null and c.last_year_satiety < ABANDON_SATIETY:
+		c.hungry_years += 1
+	else:
+		c.hungry_years = 0
+
+
+## Засухи и холодные зимы нового года y (уже брошены катаклизмами) — в летопись: одно событие на вид
+## катаклизма, в нём все общины, где он силён.
+func _note_disasters(y: int) -> void:
+	if disasters == null or disasters.current().is_empty():
+		return
+	var dry: Array = []
+	var cold: Array = []
+	for c in communities:
+		if not c.alive:
+			continue
+		var ch: int = foraging.chunk_of(c.cell)
+		if disasters.drought_at(ch) >= DISASTER_NOTE:
+			dry.append(c)
+		if disasters.cold[ch] >= DISASTER_NOTE:
+			cold.append(c)
+	if not dry.is_empty():
+		chronicle.add_group(y, Chronicle.DROUGHT, dry)
+	if not cold.is_empty():
+		chronicle.add_group(y, Chronicle.COLD_WINTER, cold)
+
+
+## Большая и тесная осевшая община отпускает часть людей основать новое поселение (если есть место).
+func _maybe_split(c) -> void:
+	if c.size() < SPLIT_SIZE or c.size() < c.capacity * SPLIT_CROWD:
+		return
+	if rng.randf() >= SPLIT_CHANCE:
+		return
+	var home := find_home(c)
+	if home.x < 0:
+		return
+	split(c, home)
+
+
+## Голодное поселение пустеет: община уходит на место лучше и основывает там новое поселение.
+func _maybe_move_out(c) -> void:
+	if c.hungry_years < ABANDON_YEARS:
+		return
+	c.hungry_years = 0
+	var home := find_home(c)
+	if home.x < 0 or home_score(home) < home_score(c.cell) * MOVE_GAIN:
+		return
+	var old = c.settlement
+	old.alive = false
+	old.abandoned_year = year
+	c.prev_cell = c.cell
+	c.cell = home
+	c.chunk = foraging.chunk_of(home)
+	c.moved_month = months
+	c.moved_year = year
+	c.moves += 1
+	c.settlement = null
+	var s = _settle(c, environment(home), false)
+	s.parent_id = old.id
+	c.capacity = capacity_of(c)
+	chronicle.add(year, Chronicle.ABANDONED, c, {"place": old.name, "new_place": s.name})
+
+
+## Место для нового поселения рядом с общиной c: лучшая стоянка в квадратах угодий не дальше HOME_RADIUS,
+## на том же континенте, не ближе CAMP_MIN_DIST к любой стоянке, с пресной водой и пашней.
+## (-1, -1) — места нет.
+func find_home(c) -> Vector2i:
+	var bx: int = c.cell.x / Foraging.BLOCK
+	var by: int = c.cell.y / Foraging.BLOCK
+	var cont: int = map.continent[map.index(c.cell.x, c.cell.y)]
+	var best := Vector2i(-1, -1)
+	var best_s := 0.0
+	for nby in range(maxi(0, by - HOME_RADIUS), mini(foraging.blocks_y, by + HOME_RADIUS + 1)):
+		for nbx in range(maxi(0, bx - HOME_RADIUS), mini(foraging.blocks_x, bx + HOME_RADIUS + 1)):
+			var cell := _camp_in_block(nby * foraging.blocks_x + nbx)
+			if cell.x < 0 or map.continent[map.index(cell.x, cell.y)] != cont:
+				continue
+			if _too_close(null, cell):
+				continue
+			var env := environment(cell)
+			if not env["fresh_water"] or env["arable"] < HOME_MIN_ARABLE:
+				continue
+			var sc := home_score(cell)
+			if sc > best_s:
+				best_s = sc
+				best = cell
+	return best
+
+
+## Оценка места для поселения: плодородие × пашня (не больше HOME_ARABLE_CAP) + угодья вокруг.
+func home_score(cell: Vector2i) -> float:
+	var env := environment(cell)
+	var fields: float = (
+		(FARM_FERT_BASE + (1.0 - FARM_FERT_BASE) * env["fertility"]) * mini(env["arable"], HOME_ARABLE_CAP)
+	)
+	return fields + range_capacity(cell.x, cell.y) * 0.1
+
+
+## Разделение: SPLIT_SHARE людей общины c уходят в клетку cell — новый род того же народа с теми же
+## технологиями, долями культуры и веры; он сразу основывает поселение. Возвращает новую общину.
+func split(c, cell: Vector2i):
+	var d = Community.new()
+	d.id = _next_id
+	_next_id += 1
+	d.cell = cell
+	d.chunk = foraging.chunk_of(cell)
+	d.people_id = c.people_id
+	d.language_id = c.language_id
+	d.name = "род " + peoples[c.people_id]["names"].generate(Language.MALE)
+	d.children = c.children * SPLIT_SHARE
+	d.adults = c.adults * SPLIT_SHARE
+	d.elders = c.elders * SPLIT_SHARE
+	c.children -= d.children
+	c.adults -= d.adults
+	c.elders -= d.elders
+	d.satiety = c.satiety
+	d.strength = c.strength
+	d.last_year_satiety = c.last_year_satiety
+	d.last_year_strength = c.last_year_strength
+	d.techs = c.techs.duplicate()
+	d.tech_years = c.tech_years.duplicate()
+	d.culture = c.culture.duplicate()
+	d.faith = c.faith.duplicate()
+	d.professions = c.professions.duplicate()
+	d.founded_year = year
+	apply_techs(d)
+	communities.append(d)
+	var from_place: String = c.settlement.name if c.settlement != null else c.name
+	var s = null
+	if d.farms:
+		s = _settle(d, environment(cell), false)
+		if c.settlement != null:
+			s.parent_id = c.settlement.id
+	d.capacity = capacity_of(d)
+	c.capacity = capacity_of(c)
+	(
+		chronicle
+		. add(
+			year,
+			Chronicle.SPLIT,
+			c,
+			{
+				"other": d.id,
+				"other_name": d.name,
+				"from_place": from_place,
+				"place": s.name if s != null else "",
+				"size": d.headcount(),
+			}
+		)
+	)
+	return d

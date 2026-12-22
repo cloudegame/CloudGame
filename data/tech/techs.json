@@ -46,7 +46,7 @@
 			"near": ["fresh_water"],
 			"min_fertility": 0.45,
 			"need": ["hunger", "crowding"],
-			"chance": 0.05,
+			"chance": 0.12,
 			"effects": {"farm": true, "settle": true}
 		},
 		{

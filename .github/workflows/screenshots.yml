@@ -96,7 +96,10 @@ jobs:
           shoot world_people --seed=2 --days=40
           shoot world_people_card --seed=1 --days=3600 --zoom=1.2 --focus=people
           shoot world_nomads --seed=1 --days=3960 --zoom=2 --focus=nomads
-          shoot world_settlement --seed=1 --days=18000 --zoom=1.5 --focus=settlement
+          # Поселения (G4, #103): через 200 лет — несколько поселений, карточка с занятиями, культурой, верой,
+          # обменом и летописью; карта шире — соседние поселения и общины.
+          shoot world_settlement --seed=1 --days=72000 --zoom=1.5 --focus=settlement
+          shoot world_settlements --seed=1 --days=72000 --zoom=0.9 --focus=settlement
           shoot world_disaster --seed=1 --days=3600 --zoom=0.9 --focus=disaster
           shoot world_camp_close --seed=1 --days=3600 --zoom=4 --focus=people
           shoot world_camp_closer --seed=1 --days=3600 --zoom=8 --focus=people

@@ -37,6 +37,7 @@ const PeopleTests = preload("res://tests/test_people.gd")
 const LakesTests = preload("res://tests/test_lakes.gd")
 const FoodTests = preload("res://tests/test_food.gd")
 const TechTests = preload("res://tests/test_tech.gd")
+const SocietyTests = preload("res://tests/test_society.gd")
 const CampsTests = preload("res://tests/test_camps.gd")
 const DayCycleTests = preload("res://tests/test_day_cycle.gd")
 const Benchmark = preload("res://tests/benchmark.gd")
@@ -129,6 +130,7 @@ func _initialize() -> void:
 		"test_lakes",
 		"test_food",
 		"test_tech",
+		"test_society",
 		"test_camps",
 		"test_day_cycle",
 		"test_benchmark",
@@ -1057,6 +1059,12 @@ func test_food() -> void:
 ## Технологии, эпохи и оседание (этап G3, #102): tests/test_tech.gd.
 func test_tech() -> void:
 	TechTests.new(self).run_all()
+	_done()
+
+
+## Рост поселений, обмен, профессии, культура, вера, летопись (этап G4, #103): tests/test_society.gd.
+func test_society() -> void:
+	SocietyTests.new(self).run_all()
 	_done()
 
 

@@ -220,11 +220,23 @@ func feed(c, m: int, produced: float = 0.0) -> Dictionary:
 	var hunted := _hunt(c, chunk, rest - gathered)
 	gathered += clampf(rest - gathered - hunted, 0.0, cap - gathered)
 	if full > 0.0 and gathered > 0.0:
-		var wear := WEAR * gathered / full
-		for b in range_blocks(c.cell):
-			depletion[b] = minf(1.0, depletion[b] + wear)
-			_worn[b] = true
-	return {"need": need, "gathered": gathered, "hunted": hunted}
+		_wear(c.cell, WEAR * gathered / full)
+	# spare — сколько ещё можно было бы собрать (излишки для обмена, этап G4).
+	return {"need": need, "gathered": gathered, "hunted": hunted, "spare": maxf(0.0, cap - gathered)}
+
+
+## Дособрать amount еды в угодьях общины c в месяц m (для обмена с соседями, этап G4):
+## угодья истощаются так же, как от обычного сбора.
+func gather_extra(c, m: int, amount: float) -> void:
+	var full: float = range_food(c.cell, m, true) * c.gather_mult
+	if full > 0.0 and amount > 0.0:
+		_wear(c.cell, WEAR * amount / full)
+
+
+func _wear(cell: Vector2i, wear: float) -> void:
+	for b in range_blocks(cell):
+		depletion[b] = minf(1.0, depletion[b] + wear)
+		_worn[b] = true
 
 
 ## Сколько еды община могла бы добыть в угодьях клетки cell в месяц m (оценка места для кочевья):

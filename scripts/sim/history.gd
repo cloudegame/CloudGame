@@ -2,14 +2,17 @@ extends RefCounted
 ## История мира в 0.1 (docs/roadmap.md): снимок состояния раз в игровой год — основа для машины времени (0.2).
 ## Сейчас в снимке население: общины (место, численность, состав, сытость) и сумма людей мира,
 ## поселения (G3: имя, место, состояние полей), а также катаклизмы года (засуха, холодная зима).
-## Границы, культуры и религии добавятся в снимок с их этапами (G4–H).
+## G4: у общин — доли культур и вер, занятия, обмен; в снимке — культуры и веры мира и события летописи,
+## записанные с прошлого снимка. Границы добавятся с этапом H.
 ## Только простые типы (словари, массивы, числа, строки): снимок не меняется вместе с миром.
 
 ## Не больше стольких снимков в памяти (на долгих прогонах старые прореживаются вдвое).
 const MAX_SNAPSHOTS := 2000
 
-## {year, population, communities: [Community.snapshot()], settlements: [Settlement.snapshot()], events}
+## {year, population, communities: [Community.snapshot()], settlements: [Settlement.snapshot()], events,
+##  chronicle: [события летописи], cultures: [Culture.snapshot()], faiths: [Faith.snapshot()]}
 var snapshots: Array = []
+var _chronicle_cursor := 0  # сколько событий летописи уже попало в снимки
 
 
 ## Записать снимок на начало года year. disasters — катаклизмы мира (или null): в снимок идут события
@@ -27,7 +30,22 @@ func record(year: int, people, disasters = null) -> void:
 			if e["year"] == year - 1:
 				events.append(e.duplicate())
 	var pop := int(round(people.total()))
-	snapshots.append({"year": year, "population": pop, "communities": list, "settlements": towns, "events": events})
+	var snap := {"year": year, "population": pop, "communities": list, "settlements": towns, "events": events}
+	var chron: Array = []
+	var cultures: Array = []
+	var faiths: Array = []
+	if people.get("chronicle") != null:
+		for e in people.chronicle.since(_chronicle_cursor):
+			chron.append(e.duplicate())
+		_chronicle_cursor = people.chronicle.count()
+		for cu in people.cultures:
+			cultures.append(cu.snapshot())
+		for fa in people.faiths:
+			faiths.append(fa.snapshot())
+	snap["chronicle"] = chron
+	snap["cultures"] = cultures
+	snap["faiths"] = faiths
+	snapshots.append(snap)
 	if snapshots.size() > MAX_SNAPSHOTS:
 		_thin()
 

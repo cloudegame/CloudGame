@@ -399,6 +399,9 @@ func _update_hud(cell: Vector2i) -> void:
 			)
 		)
 	hud.set_info(lines)
+	# Карточка общины слева: панели сведений и подсказки — правее неё.
+	var card: Rect2 = people_layer.card_rect() if people_layer != null else Rect2()
+	hud.left_inset = card.end.x if card.has_area() else 0.0
 	hud.layout()
 
 
