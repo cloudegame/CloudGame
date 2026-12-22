@@ -308,10 +308,7 @@ func step_month(cal) -> void:
 	for pair in exchange.step(list):
 		chronicle.add(year, Chronicle.EXCHANGE, pair[0], {"other": pair[1].id, "other_name": pair[1].name})
 	for c in list:
-		if c.given > 0.0:
-			# Отданное сверх урожая собрано в угодьях — они истощаются.
-			var from_fields: float = c.surplus + c.given - c.spare  # излишки урожая и скота до обмена
-			foraging.gather_extra(c, month, clampf(c.given - from_fields, 0.0, c.spare))
+		_wear_given(c)
 	for c in list:
 		_consume(c)
 	for c in communities:
@@ -581,6 +578,15 @@ func _gather(c) -> void:
 	yf["hunted"] += c.food_hunted
 	yf["farmed"] += c.food_farmed - c.food_herded
 	yf["herded"] += c.food_herded
+
+
+## После обмена: отданное сверх урожая и скота собрано в угодьях дающего — они истощаются (своя еда
+## дающего не уменьшается: отдают только излишки).
+func _wear_given(c) -> void:
+	if c.given <= 0.0:
+		return
+	var from_fields: float = c.surplus + c.given - c.spare  # излишки урожая и скота до обмена
+	foraging.gather_extra(c, month, clampf(c.given - from_fields, 0.0, c.spare))
 
 
 ## Месяц еды одной общины без обмена с соседями: добыть и съесть (_gather, затем _consume).
@@ -918,6 +924,7 @@ func _settle(c, env: Dictionary, note := true):
 	s.arable = env["arable"]
 	settlements.append(s)
 	c.settlement = s
+	c.hungry_years = 0  # на новом месте голодные годы считаются заново
 	if note:
 		chronicle.add(year, Chronicle.SETTLED, c, {"place": s.name})
 	return s
@@ -1045,7 +1052,9 @@ func _close_year(c, y: int) -> void:
 	c.starved_mark = c.starved
 	if deaths >= FAMINE_DEATHS:
 		chronicle.add(y, Chronicle.FAMINE, c, {"deaths": int(round(deaths))})
-	if c.last_year_satiety < ABANDON_SATIETY:
+	# Голодные годы считаются только у осевших: кочевой род от голода просто кочует, а осев,
+	# начинает счёт заново (иначе он бросил бы новое поселение в тот же год).
+	if c.settlement != null and c.last_year_satiety < ABANDON_SATIETY:
 		c.hungry_years += 1
 	else:
 		c.hungry_years = 0

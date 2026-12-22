@@ -30,7 +30,9 @@ func run_all() -> void:
 	test_split_inherits()
 	test_split_by_crowding()
 	test_move_out()
+	test_hungry_nomad_settles()
 	test_exchange_food()
+	test_giver_keeps_food()
 	test_barter()
 	test_chronicle_and_history()
 	test_card_text()
@@ -214,6 +216,35 @@ func test_move_out() -> void:
 	runner._check(moved, "хотя бы одна голодная община нашла место лучше и ушла")
 
 
+## Голодавший кочевой род, осев, не бросает новое поселение в тот же год: голодные годы считаются
+## только у осевших и начинаются заново при оседании.
+func test_hungry_nomad_settles() -> void:
+	var w = _world(1)
+	var p = w.people
+	var c = p.alive_communities()[0]
+	c.settlement = null
+	c.hungry_years = 0
+	for i in People.ABANDON_YEARS + 1:
+		c.add_month(0.0, 1.0)  # голодный год
+		p._close_year(c, i + 1)
+	runner._check(c.hungry_years == 0, "у кочевого рода голодные годы не копятся: %d" % c.hungry_years)
+	# Даже если счётчик был (старое сохранение, переселение), оседание обнуляет его.
+	c.hungry_years = People.ABANDON_YEARS
+	if not c.techs.has("farming"):
+		c.techs.append("farming")
+	p.apply_techs(c)
+	var s = p._settle(c, p.environment(c.cell))
+	runner._check(c.hungry_years == 0, "при оседании голодные годы — заново")
+	p._maybe_move_out(c)
+	runner._check(c.settlement == s and s.alive, "в год оседания поселение не покинуто")
+	var kinds: Array = p.chronicle.of_community(c.id).map(func(e): return e["kind"])
+	runner._check(not kinds.has(Chronicle.ABANDONED), "в летописи нет ухода")
+	# Осевшие голодные годы считают.
+	c.add_month(0.0, 1.0)
+	p._close_year(c, 10)
+	runner._check(c.hungry_years == 1, "у осевших голодный год считается")
+
+
 ## Обмен месяца: излишки уходят соседу с нехваткой (ближнему первому), дальнему — нет; первая пара — одна.
 func test_exchange_food() -> void:
 	var w = _world(1)
@@ -273,6 +304,55 @@ func test_exchange_food() -> void:
 	runner._check(not p.chronicle.of_kind(Chronicle.EXCHANGE).is_empty(), "за 60 лет соседи начали обмен")
 
 
+## Дающий в обмене отдаёт только излишки: его сытость не падает, а угодья истощаются за отданное.
+func test_giver_keeps_food() -> void:
+	var w = _world(1)
+	var p = w.people
+	var ex = Exchange.new(w.map)
+	var checked := false
+	for m in [6, 7, 5, 8]:
+		p.month = m
+		for a in p.alive_communities():
+			if a.settlement != null:
+				continue
+			p._gather(a)
+			if a.spare <= Exchange.MIN_AMOUNT * 4.0 or a.shortage > 0.0:
+				continue
+			var b = null
+			for o in p.alive_communities():
+				if o != a and Vector2(o.cell - a.cell).length() <= Exchange.RADIUS:
+					var same: bool = (
+						w.map.continent[w.map.index(o.cell.x, o.cell.y)]
+						== w.map.continent[w.map.index(a.cell.x, a.cell.y)]
+					)
+					if same:
+						b = o
+						break
+			if b == null:
+				continue
+			b.surplus = 0.0
+			b.spare = 0.0
+			b.given = 0.0
+			b.food_received = 0.0
+			b.shortage = 1000.0
+			var own: float = a.food_gathered + a.food_hunted + a.food_farmed
+			var expect: float = clampf(own / a.food_need, 0.0, 1.0) if a.food_need > 0.0 else 1.0
+			ex.step([a, b])
+			runner._check(a.given > 0.0, "дающий отдал излишки: %.2f" % a.given)
+			runner._check(a.given <= a.spare + 0.001, "кочевник отдаёт не больше того, что можно ещё собрать")
+			var before: float = p.foraging.range_depletion(a.cell)
+			p._wear_given(a)
+			var after: float = p.foraging.range_depletion(a.cell)
+			runner._check(after > before, "угодья дающего истощаются: %.4f → %.4f" % [before, after])
+			p._consume(a)
+			runner._check(absf(a.satiety - expect) < 0.0001, "сытость дающего не упала: %.3f" % a.satiety)
+			checked = true
+			break
+		if checked:
+			break
+	runner._check(checked, "нашёлся кочевой род с излишками и сосед")
+
+
 ## Годовой обмен товарами: соседи с разными товарами (хотя бы один осевший) меняются, еды не прибавляется.
 func test_barter() -> void:
 	var w = _world(3)
@@ -309,10 +389,17 @@ func test_chronicle_and_history() -> void:
 	w.step_days(Calendar.DAYS_PER_YEAR * CHRONICLE_YEARS)
 	var techs: Array = p.chronicle.of_kind(Chronicle.TECH)
 	runner._check(not techs.is_empty(), "за %d лет открыты технологии (летопись)" % CHRONICLE_YEARS)
+	# Только исходные роды: отделившийся получает технологии родителя без событий TECH.
 	var opened := 0
-	for c in p.communities:
+	var first := {}
+	for c in p.communities.slice(0, start):
 		opened += c.techs.size() - 3
-	runner._check(techs.size() == opened, "каждая открытая технология — событие (%d из %d)" % [techs.size(), opened])
+		first[c.id] = true
+	var own := 0
+	for e in techs:
+		if first.has(e["community"]):
+			own += 1
+	runner._check(own == opened, "каждая открытая технология — событие (%d из %d)" % [own, opened])
 	for e in p.chronicle.events:
 		var t := Chronicle.text(e)
 		runner._check(t.begins_with("Год %d: " % e["year"]) and t.length() > 12, "строка летописи: %s" % t)

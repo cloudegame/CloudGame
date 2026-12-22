@@ -36,6 +36,9 @@ var time_panel: PanelContainer
 var mode_panel: PanelContainer
 var info_panel: PanelContainer
 var controls_panel: PanelContainer
+## Сдвиг панелей слева снизу вправо (пикселей): открыта карточка общины — сведения и подсказка встают
+## правее неё, а не прячутся под ней краешком.
+var left_inset := 0.0
 
 
 func _init(p_time = null) -> void:
@@ -64,8 +67,9 @@ func layout() -> void:
 	controls_panel.reset_size()
 	time_panel.position = Vector2(roundf((screen.x - time_panel.size.x) * 0.5), MARGIN)
 	mode_panel.position = Vector2(screen.x - mode_panel.size.x - MARGIN, MARGIN)
-	controls_panel.position = Vector2(MARGIN, screen.y - controls_panel.size.y - MARGIN)
-	info_panel.position = Vector2(MARGIN, controls_panel.position.y - info_panel.size.y - PANEL_GAP)
+	var left := MARGIN + left_inset
+	controls_panel.position = Vector2(left, screen.y - controls_panel.size.y - MARGIN)
+	info_panel.position = Vector2(left, controls_panel.position.y - info_panel.size.y - PANEL_GAP)
 
 
 ## Дата мира в панели времени.

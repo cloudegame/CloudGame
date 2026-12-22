@@ -18,7 +18,7 @@ const YEARS := 50
 const MIN_KEEP := 0.7
 const MAX_GROWTH := 3.0
 ## Община, перекочевавшая в этом или прошлом году, — не больше стольких ёмкостей новой стоянки.
-const MOVED_CAPACITY := 2.0
+const MOVED_CAPACITY := 1.5
 
 var runner
 
@@ -147,7 +147,8 @@ func test_long_run_stable() -> void:
 		runner._check(alive * 2 >= n0, "seed %d: живы не меньше половины общин (%d из %d)" % [seed_value, alive, n0])
 		for c in p.alive_communities():
 			# Только что перекочевавшая община выросла на прежних угодьях; на бедной стоянке её может
-			# подкормить обмен с соседями (G4) — для неё запас больше.
+			# подкормить обмен с соседями (G4) — для неё запас больше. Корень: _try_move выбирает стоянку
+			# без учёта численности рода (на 5 seed за 50 лет — до 1,31 ёмкости).
 			var keep := MOVED_CAPACITY if c.moved_year >= p.year - 1 else 1.1
 			runner._check(
 				c.size() <= c.capacity * keep, "%s: %d человек при ёмкости %d" % [c.name, c.size(), c.capacity]

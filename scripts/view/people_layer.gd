@@ -157,6 +157,13 @@ func largest():
 	return best
 
 
+## Прямоугольник карточки общины на экране (пустой, если карточка скрыта).
+func card_rect() -> Rect2:
+	if _card == null or not _card.visible:
+		return Rect2()
+	return Rect2(_card.position, _card.size)
+
+
 ## Выбрать общину (показать карточку) или снять выбор (null).
 func select(c) -> void:
 	selected = c
