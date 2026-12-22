@@ -41,8 +41,9 @@ const PEOPLE_COLORS := [
 	Color("a8792a"),
 	Color("2e6e6a"),
 ]
-## На местности (вблизи) значки чуть прозрачнее, чтобы не закрывать землю.
-const TERRAIN_ALPHA := 0.85
+## Вблизи значки гаснут, когда проступает местность: там видны сами стоянки (camp_layer.gd, #116).
+## С такой прозрачности значки занимают место, и подписи их обходят (#119).
+const RESERVE_ALPHA := 0.3
 const CARD_POS := Vector2(16, 96)  # карточка: левый верхний угол на экране
 const CARD_WIDTH := 300.0
 
@@ -71,7 +72,7 @@ func setup(w, world_cell_px: float) -> void:
 func update_view(view: Rect2, z: float, blend: float) -> void:
 	_view = view
 	_zoom = z
-	_alpha = lerpf(1.0, TERRAIN_ALPHA, blend)
+	_alpha = 1.0 - blend
 	if selected != null and not selected.alive:
 		select(null)  # община угасла: карточку закрываем
 	elif selected != null:
@@ -101,6 +102,8 @@ func community_at(pos: Vector2, z: float):
 ## их место занято для подписей карты (#119).
 func icon_rects(view: Transform2D, screen: Rect2) -> Array:
 	var out: Array = []
+	if _alpha < RESERVE_ALPHA:
+		return out  # значки погасли: на местности видны стоянки
 	var font := ThemeDB.fallback_font
 	var h := ICON_PX + font.get_height(ICON_FONT)
 	var area := screen.grow(ICON_PX * 2.0)
@@ -141,6 +144,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
+	if _alpha <= 0.0:
+		return
 	var k := 1.0 / maxf(_zoom, 0.001)  # пиксель экрана в пикселях мира
 	var font := ThemeDB.fallback_font
 	var area := _view.grow(ICON_PX * k * 2.0)

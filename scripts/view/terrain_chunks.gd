@@ -38,6 +38,7 @@ const TREE_JITTER := 5.0
 const GRASS_JITTER := 3.5
 const SINGLE_TREE := 0.05  # одиночные деревья среди степи (доля от лесистости)
 const SPRITE_SCALE := 1.0 / 3.0
+const CLEAR_GRASS := 0.55  # трава на поляне стоянки не растёт ближе этой доли радиуса (вытоптана)
 const GRASS_ZOOM := 0.75  # трава-спрайты строятся и видны с этого масштаба местности (вдали меньше пикселя)
 const SEA_DEPTH := 0.22  # перепад высоты поля до «глубокого» моря
 
@@ -175,7 +176,11 @@ var _river_pts := {}  # участок → Array[[точка, радиус]] (п
 var _ground_layer: Node2D
 var _water_layer: Node2D
 var _river_layer: Node2D
+var _decal_layer: Node2D  # следы на земле (площадки стоянок): над землёй и водой, под растениями
 var _plant_layer: Node2D
+## Поляны (пиксели местности): Vector3(x, y, радиус). Деревья, кусты и камни внутри радиуса не видны,
+## трава — внутри CLEAR_GRASS радиуса (стоянки общин, #116).
+var _clearings: Array = []
 var _wind: ShaderMaterial
 var _textures := {}
 var _white: ImageTexture
@@ -196,9 +201,10 @@ func setup(w, data, world_cell_px: float) -> void:
 	_ground_layer = Node2D.new()
 	_water_layer = Node2D.new()
 	_river_layer = Node2D.new()
+	_decal_layer = Node2D.new()
 	_plant_layer = Node2D.new()
 	_plant_layer.y_sort_enabled = true
-	for layer in [_ground_layer, _water_layer, _river_layer, _plant_layer]:
+	for layer in [_ground_layer, _water_layer, _river_layer, _decal_layer, _plant_layer]:
 		add_child(layer)
 	_wind = ShaderMaterial.new()
 	_wind.shader = SHADER_WIND
@@ -212,6 +218,44 @@ func setup(w, data, world_cell_px: float) -> void:
 ## Координаты узла — пиксели местности.
 func add_sorted(node: Node2D) -> void:
 	_plant_layer.add_child(node)
+
+
+## Добавить узел в слой следов на земле (над землёй, водой и реками, под растениями). Координаты — пиксели местности.
+func add_decal(node: Node2D) -> void:
+	_decal_layer.add_child(node)
+
+
+## Поляны: list — Vector3(x, y, радиус) в пикселях местности. Растения на полянах скрываются
+## (и в построенных участках, и в тех, что построятся потом); с ушедших полян — снова видны.
+func set_clearings(list: Array) -> void:
+	var touched: Array = _clearings + list
+	_clearings = list.duplicate()
+	for key in loaded:
+		var c: Dictionary = loaded[key]
+		var rect: Rect2 = c["rect"]
+		var hit := false
+		for v in touched:
+			if rect.grow(v.z).has_point(Vector2(v.x, v.y)):
+				hit = true
+				break
+		if not hit:
+			continue
+		var plants: Node2D = c["plants"]
+		var grass: Node2D = c["grass"]
+		for s in plants.get_children():
+			if s != grass:
+				s.visible = not cleared(s.position, false)
+		for s in grass.get_children():
+			s.visible = not cleared(s.position, true)
+
+
+## Попадает ли точка p (пиксели местности) на поляну; трава (is_grass) — только у самой середины.
+func cleared(p: Vector2, is_grass: bool) -> bool:
+	for v in _clearings:
+		var r: float = v.z * (CLEAR_GRASS if is_grass else 1.0)
+		if p.distance_squared_to(Vector2(v.x, v.y)) <= r * r:
+			return true
+	return false
 
 
 ## Поле параметров каждой клетки мира (то, что ест terrain.gdshader и Ecotone.describe).
@@ -635,6 +679,7 @@ func _build_ground(key: Vector2i) -> void:
 	var grass := Node2D.new()
 	grass.y_sort_enabled = true
 	grass.visible = detail_zoom >= GRASS_ZOOM
+	grass.set_meta("grass", true)
 	plants.add_child(grass)
 	(
 		c
@@ -1143,6 +1188,8 @@ func _put(
 	s.modulate = tint
 	if sway:
 		s.material = _wind
+	if not _clearings.is_empty() and cleared(pos, layer.has_meta("grass")):
+		s.visible = false  # на поляне стоянки
 	layer.add_child(s)
 	_placed += 1
 
