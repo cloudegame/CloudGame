@@ -4,6 +4,8 @@ extends RefCounted
 
 const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
+const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
+const WorldMap = preload("res://scripts/sim/world_map.gd")
 
 const AUDIO_ROOT := "res://assets/audio"
 const MIN_LOOP_SEC := 20.0
@@ -23,6 +25,10 @@ func run_all() -> void:
 	test_phase_for_hour()
 	test_targets()
 	test_crossfade()
+	test_world_sound_at()
+	test_world_zoom_gain()
+	test_world_no_flicker()
+	test_ambience_gain()
 
 
 ## Все аудиофайлы проекта загружаются, фоны природы — бесшовные циклы нужной длины.
@@ -127,3 +133,87 @@ func _audio_files(dir_path: String) -> Array:
 	for d in DirAccess.get_directories_at(dir_path):
 		result += _audio_files(dir_path + "/" + d)
 	return result
+
+
+## Карта 20×10 для звука мира: слева лес, справа степь, сверху море, озеро и река.
+func _sound_map() -> WorldMap:
+	var m := WorldMap.new(20, 10, 10)
+	for y in 10:
+		for x in 20:
+			m.biome[m.index(x, y)] = WorldMap.BIOME_MIXED_FOREST if x < 10 else WorldMap.BIOME_STEPPE
+	for x in 20:
+		m.water[m.index(x, 0)] = WorldMap.WATER_SEA
+		m.water[m.index(x, 1)] = WorldMap.WATER_SEA
+	for y in range(6, 10):
+		for x in range(0, 4):
+			m.water[m.index(x, y)] = WorldMap.WATER_LAKE
+	for y in range(2, 10):
+		m.water[m.index(16, y)] = WorldMap.WATER_RIVER
+	return m
+
+
+## Звук места в центре экрана: лес, степь, берег, озеро, река (#65).
+func test_world_sound_at() -> void:
+	var m := _sound_map()
+	runner._check(WorldAmbience.sound_at(m, Vector2i(6, 5)) == "forest", "в лесу слышен лес")
+	runner._check(WorldAmbience.sound_at(m, Vector2i(12, 5)) == "steppe", "в степи — степь")
+	runner._check(WorldAmbience.sound_at(m, Vector2i(6, 2)) == "coast", "у моря — прибой")
+	runner._check(WorldAmbience.sound_at(m, Vector2i(2, 8)) == "lake", "у озера — озеро")
+	runner._check(WorldAmbience.sound_at(m, Vector2i(15, 6)) == "river", "у реки — река")
+	runner._check(WorldAmbience.sound_at(m, Vector2i(13, 6)) == "steppe", "река в двух клетках не слышна")
+	m.biome[m.index(12, 5)] = 200  # биом без своего звука
+	runner._check(WorldAmbience.sound_at(m, Vector2i(12, 5)) == "steppe", "неизвестный биом не ломает выбор")
+	for b in WorldAmbience.LAND_SOUND.values():
+		runner._check(b in NatureAmbience.BIOMES, "звук суши %s есть в микшере" % b)
+
+
+## Громкость от масштаба: на всей карте тихо, вблизи полная, по дороге растёт.
+func test_world_zoom_gain() -> void:
+	runner._check(WorldAmbience.zoom_gain(0.4) == 0.0, "карта целиком — природы не слышно")
+	runner._check(WorldAmbience.zoom_gain(4.0) == 1.0, "вблизи — полная громкость")
+	var mid := WorldAmbience.zoom_gain(1.5)
+	runner._check(mid > 0.0 and mid < 1.0, "на среднем масштабе — тише (%.2f)" % mid)
+	runner._check(WorldAmbience.zoom_gain(2.0) > mid, "чем ближе, тем громче")
+
+
+## Без «дребезга»: камера качается на границе биомов каждый кадр — звук не переключается;
+## камера ушла на новый биом и стоит — звук сменился через HOLD_SECONDS.
+func test_world_no_flicker() -> void:
+	var pick := WorldAmbience.new()
+	var dt := 1.0 / 60.0
+	runner._check(pick.update("forest", dt) == "forest", "первый звук включается сразу")
+	var switches := 0
+	var last := "forest"
+	for i in 600:  # 10 секунд, каждый кадр — другой биом
+		var now := pick.update("steppe" if i % 2 == 0 else "forest", dt)
+		if now != last:
+			switches += 1
+			last = now
+	runner._check(switches == 0, "на границе биомов звук не переключается каждый кадр (%d)" % switches)
+	for i in 30:  # 4 кадра здесь, 1 там — тоже не переключается
+		for k in 4:
+			pick.update("steppe", dt)
+		pick.update("forest", dt)
+	runner._check(pick.current == "forest", "короткие заходы на соседний биом звук не меняют")
+	var t := 0.0
+	while pick.update("steppe", dt) != "steppe" and t < 10.0:
+		t += dt
+	runner._check(
+		t >= WorldAmbience.HOLD_SECONDS - 2.0 * dt and t <= WorldAmbience.HOLD_SECONDS + 2.0 * dt,
+		"новый биом включается через %.1f с (%.2f)" % [WorldAmbience.HOLD_SECONDS, t]
+	)
+
+
+## Общая громкость микшера: 0 — звуки остановлены, иначе громкость ниже на столько же.
+func test_ambience_gain() -> void:
+	var full := NatureAmbience.player_db("forest", 1.0, 1.0)
+	runner._check(full == NatureAmbience.volume_db_for("forest", 1.0), "полная громкость — как без общей громкости")
+	var half := NatureAmbience.player_db("forest", 1.0, 0.5)
+	runner._check(absf(half - (full + linear_to_db(0.5))) < 0.01, "вдвое тише — на 6 дБ ниже")
+	runner._check(NatureAmbience.player_db("forest", 1.0, 0.0) <= -80.0, "громкость 0 — звук остановлен")
+	runner._check(NatureAmbience.player_db("forest", 0.0, 1.0) <= -80.0, "уровень 0 — звук остановлен")
+	var amb := NatureAmbience.new()
+	amb.set_gain(0.3)
+	amb.set_gain(2.0)
+	runner._check(amb.gain == 1.0, "общая громкость не больше 1")
+	amb.free()

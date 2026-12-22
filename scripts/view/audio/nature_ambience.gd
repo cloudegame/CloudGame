@@ -64,6 +64,8 @@ const WEATHER_PHASE_GAIN := {"clear": 1.0, "rain": 0.4, "wind_strong": 0.5}
 var biome := "forest"
 var phase := "day"
 var weather := "clear"
+## Общая громкость микшера 0..1 (на карте мира — по масштабу камеры). 0 — все звуки остановлены.
+var gain := 1.0
 
 var _players := {}  # имя звука -> AudioStreamPlayer
 var _levels := {}  # имя звука -> текущий уровень 0..1
@@ -102,6 +104,14 @@ func set_phase(value: String) -> void:
 ## Время суток по игровому часу (0..24).
 func set_hour(hour: float) -> void:
 	set_phase(phase_for_hour(hour))
+
+
+## Общая громкость 0..1: звуки перевыставляются в следующем кадре.
+func set_gain(value: float) -> void:
+	value = clampf(value, 0.0, 1.0)
+	if value != gain:
+		gain = value
+		_applied.clear()
 
 
 func set_weather(value: String) -> void:
@@ -155,12 +165,20 @@ static func volume_db_for(sound: String, level: float) -> float:
 	return SOUND_DB.get(sound, 0.0) + linear_to_db(sin(level * PI * 0.5))
 
 
+## Громкость (дБ) звука на уровне level при общей громкости g; -80 — звук не нужен (остановить).
+static func player_db(sound: String, level: float, g: float) -> float:
+	if level <= SILENT_LEVEL or g <= SILENT_LEVEL:
+		return -80.0
+	return volume_db_for(sound, level) + linear_to_db(g)
+
+
 static func _all_sounds() -> Array:
 	return BIOMES + PHASES + WEATHERS.slice(1)
 
 
 func _apply(sound: String, level: float) -> void:
-	if level <= SILENT_LEVEL:
+	var db := player_db(sound, level, gain)
+	if db <= -80.0:
 		var silent: AudioStreamPlayer = _players.get(sound)
 		if silent != null and silent.playing:
 			silent.stop()
@@ -168,7 +186,7 @@ func _apply(sound: String, level: float) -> void:
 	var player := _player(sound)
 	if player == null:
 		return
-	player.volume_db = volume_db_for(sound, level)
+	player.volume_db = db
 	if not player.playing:
 		# Начинаем с случайного места цикла, чтобы повторные включения не звучали одинаково.
 		player.play(randf() * player.stream.get_length())
