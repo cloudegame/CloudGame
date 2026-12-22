@@ -1,0 +1,155 @@
+# Контроль скорости и памяти (задача #45): бенчмарк tests/benchmark.gd.
+# В pull request: замер main и ветки PR на одной машине, по очереди 3 раза (main, PR, main, PR, …),
+# сравнение медиан. Если что-то медленнее порога (20% и больше шума) — проверка красная,
+# таблица «было → стало» — в сводке запуска (Summary) и в логе шага «Compare».
+# На push в main — только замер main.
+# Результаты: ветка screenshots, pr-<номер>/bench.json и bench.md (или main/…), артефакт «bench».
+name: Bench
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Сколько раз по очереди запускаем бенчмарк на каждой стороне (итог — медиана).
+      ROUNDS: 3
+    steps:
+      # Для PR это служебный merge-коммит: ветка PR поверх свежего main — меряем ровно вклад PR.
+      # persist-credentials: false — в job с правом contents: write работает код из PR,
+      # токен не должен оставаться в .git/config (публикация берёт его явно из env).
+      - uses: actions/checkout@v4
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Checkout main
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Install Godot
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
+          sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
+          rm Godot_v4.4.1-stable_linux.x86_64.zip
+
+      # Обе стороны меряем одним и тем же скриптом — из ветки PR (на main его может ещё не быть,
+      # и так правка самого бенчмарка не исказит сравнение).
+      - name: Run benchmark
+        shell: bash
+        run: |
+          mkdir -p out
+          sides="head"
+          if [ -d base ]; then
+            sides="base head"
+            cp head/tests/benchmark.gd base/tests/benchmark_ci.gd
+          fi
+          cp head/tests/benchmark.gd head/tests/benchmark_ci.gd
+          for side in $sides; do godot --headless --path "$side" --import > "out/import-$side.log" 2>&1 || true; done
+          for i in $(seq 1 "$ROUNDS"); do
+            for side in $sides; do
+              log="out/$side-$i.log"
+              godot --headless --path "$side" -s res://tests/benchmark_ci.gd -- \
+                --out="$PWD/out/$side-$i.json" --repeats=1 > "$log" 2>&1 || echo "::warning::Бенчмарк $side-$i завершился с ошибкой"
+              if grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
+                echo "::warning::Ошибка скрипта в бенчмарке $side-$i"; grep -m 5 -E -A2 "SCRIPT ERROR|Parse Error" "$log"
+                rm -f "out/$side-$i.json"
+              fi
+              echo "$side-$i: $(ls out/$side-$i.json 2>/dev/null || echo 'нет результата')"
+            done
+          done
+
+      - name: Compare
+        id: compare
+        shell: bash
+        run: |
+          # Пути абсолютные: с --path Godot меряет относительные от папки проекта.
+          base=$(ls "$PWD"/out/base-*.json 2>/dev/null | paste -sd, -)
+          head=$(ls "$PWD"/out/head-*.json 2>/dev/null | paste -sd, -)
+          if [ -z "$head" ]; then
+            echo "::error::Бенчмарк ветки не дал результатов (логи — артефакт bench)"
+            echo "code=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          [ -n "$base" ] || echo "::warning::Нет замеров main — только цифры ветки"
+          set +e
+          godot --headless --path head -s res://tests/benchmark_ci.gd -- --compare \
+            --base="$base" --head="$head" --report="$PWD/out/bench.md" --out="$PWD/out/compare.json" 2>&1 | tee out/compare.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Скорость и память (было → стало)"
+            echo
+            cat out/bench.md 2>/dev/null || echo "Сравнение не сработало — см. лог шага Compare."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s out/compare.json ]; then echo "code=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Итоговый bench.json: сравнение и сырые замеры обеих сторон.
+          python3 - "$base" "$head" > out/bench.json <<'EOF'
+          import json, sys
+          load = lambda s: [json.load(open(p)) for p in s.split(",") if p]
+          compare = json.load(open("out/compare.json"))
+          compare["commit"] = "${{ github.event.pull_request.head.sha || github.sha }}"
+          compare["base_runs"] = load(sys.argv[1])
+          compare["head_runs"] = load(sys.argv[2])
+          print(json.dumps(compare, ensure_ascii=False, indent=1))
+          EOF
+
+      # Артефакт — только для разбора логов: если место под артефакты кончилось, проверку не валим.
+      - name: Upload results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: out/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # Рядом со скриншотами: pr-<номер>/bench.json и bench.md (или main/…). Остальные файлы папки не трогаем.
+      - name: Publish to screenshots branch
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          DEST: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+          TOKEN: ${{ github.token }}
+        run: |
+          [ -s out/bench.json ] || { echo "Нет bench.json"; exit 0; }
+          mkdir /tmp/pub && cd /tmp/pub
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          publish() {
+            if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
+              git checkout -q -B screenshots FETCH_HEAD
+            else
+              git checkout -q --orphan screenshots
+              git rm -rq --cached . 2>/dev/null || true
+            fi
+            mkdir -p "$DEST"
+            cp "$GITHUB_WORKSPACE"/out/bench.json "$GITHUB_WORKSPACE"/out/bench.md "$DEST"/
+            git add -A
+            git commit -q -m "Бенчмарк ${DEST}" || return 0
+            git push -q origin screenshots
+          }
+          for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
+          echo "Не удалось опубликовать замеры" && exit 1
+
+      - name: Result
+        run: |
+          if [ "${{ steps.compare.outputs.code }}" != "0" ]; then
+            echo "::error::Медленнее порога или бенчмарк не сработал — таблица в Summary запуска и в out/bench.md"
+            exit 1
+          fi
