@@ -12,6 +12,8 @@ extends RefCounted
 ## Только статические функции и кэш данных: без узлов Godot.
 
 const DATA_PATH := "res://data/tech/techs.json"
+## Неизвестная технология (нет в данных): без эффектов.
+const _NO_TECH := {"effects": {}}
 
 static var _data := {}
 static var _index := {}
@@ -84,8 +86,10 @@ static func best(have: Array, key: String) -> float:
 
 ## Даёт ли какая-нибудь технология флаг (farm, herd, settle).
 static func has_flag(have: Array, key: String) -> bool:
+	_load()
 	for id in have:
-		if by_id(id).get("effects", {}).get(key, false) == true:
+		var t: Dictionary = _index.get(id, _NO_TECH)
+		if t["effects"].get(key, false) == true:
 			return true
 	return false
 
@@ -93,20 +97,39 @@ static func has_flag(have: Array, key: String) -> bool:
 ## Шанс открыть технологию t за год (0 — нельзя): have — технологии общины,
 ## env — что рядом ({water: true, …, fertility: 0.6}), needs — силы потребностей ({hunger: 0.3, …}).
 static func chance(t: Dictionary, have: Array, env: Dictionary, needs: Dictionary) -> float:
-	if t["start"] or have.has(t["id"]):
+	if not possible(t, have, env):
 		return 0.0
+	return t["chance"] * push(t, needs)
+
+
+## Может ли технология t открыться при этих технологиях и том, что рядом (без учёта потребности).
+static func possible(t: Dictionary, have: Array, env: Dictionary) -> bool:
+	if t["start"] or have.has(t["id"]):
+		return false
 	for r in t["requires"]:
 		if not have.has(r):
-			return 0.0
+			return false
 	for n in t["near"]:
 		if not env.get(n, false):
-			return 0.0
-	if float(env.get("fertility", 0.0)) < t["min_fertility"]:
-		return 0.0
-	var push := 0.0
+			return false
+	return float(env.get("fertility", 0.0)) >= t["min_fertility"]
+
+
+## Сила потребности, которая подталкивает к технологии t (0…1).
+static func push(t: Dictionary, needs: Dictionary) -> float:
+	var v := 0.0
 	for n in t["need"]:
-		push = maxf(push, 1.0 if n == "none" else float(needs.get(n, 0.0)))
-	return t["chance"] * clampf(push, 0.0, 1.0)
+		v = maxf(v, 1.0 if n == "none" else float(needs.get(n, 0.0)))
+	return clampf(v, 0.0, 1.0)
+
+
+## Технологии, которые могут открыться (possible), в порядке файла.
+static func candidates(have: Array, env: Dictionary) -> Array:
+	var out: Array = []
+	for t in techs():
+		if possible(t, have, env):
+			out.append(t)
+	return out
 
 
 static func _load() -> void:
@@ -124,6 +147,8 @@ static func _load() -> void:
 		for key in ["requires", "near"]:
 			if not t.has(key):
 				t[key] = []
+		if not t.has("effects"):
+			t["effects"] = {}
 		if not t.has("need"):
 			t["need"] = ["none"]
 		t["start"] = bool(t.get("start", false))

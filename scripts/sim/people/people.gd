@@ -156,6 +156,7 @@ var year := 1  # текущий год модели (обновляется ка
 var _next_id := 1
 var _next_settlement_id := 1
 var _family_order: Array = []  # языковые семьи в порядке раздачи народам
+var _tech_candidates := {}  # id общины → [клетка, число технологий, Tech.candidates]
 var _env_cache := {}  # клетка → environment() (карта не меняется)
 var _biome_kind := PackedByteArray()  # биом → биты KIND_*
 var _camp_cache := {}  # квадрат угодий → лучшая клетка для стоянки в нём (-1 — нет)
@@ -759,17 +760,28 @@ func _develop(c) -> void:
 	if s != null and c.farms:
 		s.soil = maxf(SOIL_MIN, s.soil - FIELD_WEAR * c.field_wear)
 	var env := environment(c.cell)
-	var needs := needs_of(c)
-	for t in Tech.techs():
-		var p := Tech.chance(t, c.techs, env, needs)
+	# Какие технологии вообще могут открыться, зависит только от места и набора технологий —
+	# список пересчитывается, когда меняется одно из них (порядок и броски rng те же, что по всему списку).
+	var cand: Array = _tech_candidates.get(c.id, [])
+	if cand.is_empty() or cand[0] != c.cell or cand[1] != c.techs.size():
+		cand = [c.cell, c.techs.size(), Tech.candidates(c.techs, env)]
+		_tech_candidates[c.id] = cand
+	var needs := needs_of(c) if not cand[2].is_empty() else {}
+	var opened := false
+	for t in cand[2]:
+		var p: float = t["chance"] * Tech.push(t, needs)
 		if p > 0.0 and rng.randf() < p:
 			c.techs.append(t["id"])
 			c.tech_years[t["id"]] = year
 			apply_techs(c)
+			opened = true
 			break  # не больше одной технологии за год
 	if c.settlement == null and Tech.has_flag(c.techs, "settle"):
 		_settle(c, env)
-	c.capacity = capacity_of(c)
+	# Ёмкость меняется с полями (работники, истощение) и новой технологией; угодья кочевников — только
+	# при переходе (там она и пересчитывается).
+	if opened or c.farms:
+		c.capacity = capacity_of(c)
 
 
 ## Община оседает: основать поселение на месте стоянки (имя — на языке народа).
