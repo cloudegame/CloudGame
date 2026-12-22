@@ -162,6 +162,12 @@ func is_salt_lake(i: int) -> bool:
 	return lake_id[i] >= 0 and lakes[lake_id[i]]["salt"]
 
 
+## Пресная вода в клетке i: река или озеро, кроме солёного бессточного (#124). Из неё пьют и в ней рыба.
+func is_fresh_water(i: int) -> bool:
+	var w: int = water[i]
+	return (w & WATER_RIVER) != 0 or ((w & WATER_LAKE) != 0 and not is_salt_lake(i))
+
+
 func is_river(x: int, y: int) -> bool:
 	return (water[y * width + x] & WATER_RIVER) != 0
 
