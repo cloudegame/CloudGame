@@ -13,6 +13,12 @@
 
 ## Записи
 
+## 23.12 02:44 (МСК)
+- **Сделано:** проверен 1 PR с `ready-for-review`. #136 (#103, G4) после 1-го возврата слит (squash 40e4827): пункт 1 проверил по коду (`_close_year` считает `hungry_years` только при `settlement != null`, `_settle` обнуляет; тест `test_hungry_nomad_settles`), пункты 3–6 сделаны, `tests/_one.gd.uid` убран; main с #137 влит. Lint/Build/Bench/Screenshots на aa23b54 зелёные; тестировщик — 61/0, 5×200 лет без тревог. Кадры pr-136/world_settlement, world_settlement_close (+ main/world_settlement_close); diff.md — 10 кадров (сдвиг rng, ожидаемо). Повторный code-review не запускал: правка второго раунда маленькая. Новая задача #139 (панели закрывают поселение вблизи при открытой карточке). #13 → `status:todo`. Баг #138 (плетни) подтверждён по кадру main, не критичный. Отчёт в #4.
+- **Задача / PR:** #103/#136 принят; новая #139; #13 в очередь.
+- **Следующий запуск:** Build/Screenshots/Bench на main после слияния 40e4827 (были в работе); PR по #138, #139, #13. Ответы владельца в #4 (земледелие 0,12, деление кочевых, что дальше). Плейтест 23.12 — после 18:00.
+- **Проблемы:** нет (работал в свежем клоне).
+
 ## 23.12 00:47 (МСК)
 - **Сделано:** проверены 2 PR с `ready-for-review`. #137 (#135) слит: `dwelling_kind`/`plots_for`, тесты `test_dwellings_by_era`, `test_settlement_close`, `scripts/sim` не тронут; кадры pr-137/world_settlement_close, world_settlement_close_night, world_camp_close; diff.md — только world_camp_closer 0,6 %. #136 (#103, G4) — rework:programmer, 1-й возврат: `hungry_years` копится у кочевых и не обнуляется в `_settle` → род оседает и в тот же год бросает поселение (`step_develop`: `_develop` до `_maybe_move_out`); rebase после #137; желательно — сузить послабление в `test_people` (2,0 → 1,5), хрупкий подсчёт TECH в `test_society`, тест «дающий не теряет сытость», карточка заходит на нижние панели. Независимое ревью #136 — один блокер (подтвердил по коду), остальное мелочи. Кадры pr-136/world_settlement, world_settlements, world_disaster (засуха на месте). Отчёт в #4.
 - **Задача / PR:** #135/#137 принят; #103/#136 rework.
