@@ -37,6 +37,7 @@ const PeopleTests = preload("res://tests/test_people.gd")
 const LakesTests = preload("res://tests/test_lakes.gd")
 const FoodTests = preload("res://tests/test_food.gd")
 const TechTests = preload("res://tests/test_tech.gd")
+const Benchmark = preload("res://tests/benchmark.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
 const SMALL_WORLD := {"seed": 77, "width": 128, "height": 64, "chunk_size": 32}
@@ -126,6 +127,7 @@ func _initialize() -> void:
 		"test_lakes",
 		"test_food",
 		"test_tech",
+		"test_benchmark",
 	]
 	for t in tests:
 		_current = t
@@ -1421,7 +1423,62 @@ func test_history_alarms() -> void:
 	_check(lines.size() == 4, "CSV: заголовок и строка на каждый год (0…2): %d" % lines.size())
 	_check(lines[0].begins_with("year,temperature") and lines[0].contains("deer"), "в CSV есть климат и звери")
 	_check(lines[0].contains("people") and lines[0].contains("satiety"), "в CSV есть люди и сытость (G2)")
+	_check(lines[0].contains("crowding"), "в CSV есть теснота общин")
+	var cols: PackedStringArray = lines[0].split(",")
+	var crowd0 := float(lines[1].split(",")[cols.find("crowding")])
+	_check(crowd0 > 0.0 and crowd0 < HistoryRun.CROWD_MAX, "теснота в начале — в пределах: %.2f" % crowd0)
+	var crowded: Dictionary = hr.run_world(1, 1, 1, "crowding")
+	_check(crowded["alarms"].size() == 1, "сломанная теснота даёт тревогу: %s" % str(crowded["alarms"]))
 	var broken: Dictionary = hr.run_world(1, 1, 1, "wolf")
 	_check(broken["alarms"].size() == 1, "сломанная метрика даёт одну тревогу: %s" % str(broken["alarms"]))
 	hr.free()
 	_done()
+
+
+## Бенчмарк скорости и памяти (#45): замер даёт все числа, сравнение ловит замедление и не шумит.
+func test_benchmark() -> void:
+	var small := {"width": 128, "height": 64, "chunk_size": 32}
+	var r: Dictionary = Benchmark.measure([77], 1, 1, small)
+	var ms: Dictionary = r["measures"]
+	for key in Benchmark.MEASURES:
+		_check(ms.has(key), "в замере есть %s" % key)
+		if ms.has(key):
+			_check(float(ms[key]["value"]) >= 0.0, "%s не отрицательный" % key)
+	_check(ms.has("worldgen_ms") and float(ms["worldgen_ms"]["value"]) > 0.0, "генерация мира заняла время")
+	_check(ms.has("peak_memory_mb") and float(ms["peak_memory_mb"]["value"]) > 0.0, "пиковая память больше нуля")
+	_check(is_equal_approx(Benchmark.median([5, 1, 3]), 3.0), "медиана нечётного списка")
+	_check(is_equal_approx(Benchmark.median([4, 1, 3, 2]), 2.5), "медиана чётного списка")
+	# Сравнение на подставных числах: медиана по запускам, порог, шум, состав систем.
+	var base := [
+		_bench({"worldgen_ms": 2000.0, "step_day_us": 1.0}), _bench({"worldgen_ms": 2100.0, "step_day_us": 1.0})
+	]
+	base.append(_bench({"worldgen_ms": 9000.0, "step_day_us": 1.0}))  # один выброс не решает
+	var same: Dictionary = Benchmark.compare(base, [_bench({"worldgen_ms": 2150.0, "step_day_us": 3.0})])
+	_check(same["regressions"] == 0, "+2% генерации и +2 мкс шага (шум) — не замедление")
+	var slow: Dictionary = Benchmark.compare(base, [_bench({"worldgen_ms": 2700.0, "step_day_us": 1.0})])
+	_check(slow["regressions"] == 1, "+29% генерации — замедление")
+	_check(_bench_status(slow, "worldgen_ms") == "slower", "медленнее помечена генерация")
+	var fast: Dictionary = Benchmark.compare(base, [_bench({"worldgen_ms": 1000.0, "step_day_us": 1.0})])
+	_check(_bench_status(fast, "worldgen_ms") == "faster", "вдвое быстрее — «быстрее»")
+	var other := _bench({"worldgen_ms": 2100.0, "step_day_us": 500.0, "system_animals_us": 800.0})
+	other["measures"]["step_day_us"]["signature"] = "другие системы"
+	var changed: Dictionary = Benchmark.compare(base, [other])
+	_check(changed["regressions"] == 0, "новая система — не замедление")
+	_check(_bench_status(changed, "step_day_us") == "systems_changed", "шаг с другим составом систем не сравнивается")
+	_check(_bench_status(changed, "system_animals_us") == "new", "замер новой системы — «новый»")
+	_check(Benchmark.report(base, [other]).contains("| Генерация мира"), "таблица было → стало")
+	_done()
+
+
+func _bench(values: Dictionary) -> Dictionary:
+	var ms := {}
+	for key in values:
+		ms[key] = {"value": values[key], "signature": "день 0, месяц 0, год 0"}
+	return {"measures": ms}
+
+
+func _bench_status(c: Dictionary, key: String) -> String:
+	for row in c["rows"]:
+		if row["key"] == key:
+			return row["status"]
+	return ""

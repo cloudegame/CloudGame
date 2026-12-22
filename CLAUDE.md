@@ -44,6 +44,18 @@ godot --headless -s res://tests/history_run.gd   # ночной прогон и�
 godot --path .                                 # запустить игру
 ```
 
+## Скорость и память (бенчмарк)
+`tests/benchmark.gd` меряет генерацию мира 512×256, средний шаг дня / первого дня месяца / первого дня года через планировщик (seed 1–3, по 3 года) и память (один мир, пик процесса):
+```
+godot --headless -s res://tests/benchmark.gd -- --out=/tmp/bench.json            # замер (3 повтора, медиана)
+godot --headless -s res://tests/benchmark.gd -- --compare --base=/tmp/main.json --head=/tmp/bench.json   # сравнение
+```
+Workflow «Bench» на каждый PR меряет main и ветку PR на одной машине (по очереди 3 раза, медиана) и красный, если что-то медленнее больше чем на 20% (и больше шума замера). Таблица «было → стало» — в Summary запуска; цифры — в ветке `screenshots`: `pr-<номер>/bench.md`, `pr-<номер>/bench.json` (`main/…` для main):
+```
+git fetch --depth 1 origin screenshots && git show FETCH_HEAD:pr-6/bench.md
+```
+Пороги, шум и список замеров — константы `MEASURES` вверху `tests/benchmark.gd`. Новая система мира (животные, люди) добавляется строкой в `SYSTEMS` — получит свой замер. Если PR добавляет систему в планировщик, шаги дня/месяца/года с main не сравниваются (другой состав систем) — смотри замер самой системы.
+
 ## Стиль кода
 Код GDScript проверяют линтер `gdlint` и форматировщик `gdformat` (пакет `gdtoolkit` 4.x). В CI это workflow «Lint» на каждый push в `main` и pull request: если он красный, код не прошёл проверку стиля.
 ```

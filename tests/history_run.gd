@@ -29,6 +29,9 @@ const METRICS := [
 	# Люди (этап G2): численность, живые общины, сытость, умершие от голода за год, кочевья за год.
 	{"id": "people", "title": "люди: численность", "min": 0.0, "max": 1.0e6, "population": true},
 	{"id": "communities", "title": "люди: живых общин", "min": 1.0, "max": 1000.0},
+	# Теснота: самая тесная община — людей на ёмкость её угодий (Community.capacity, кормят без охоты).
+	# Рост сдерживает еда; больше CROWD_MAX ёмкостей — община живёт не по средствам (рост без предела).
+	{"id": "crowding", "title": "люди: теснота (людей на ёмкость угодий, макс.)", "min": 0.0, "max": CROWD_MAX},
 	{"id": "satiety", "title": "люди: средняя сытость", "min": 0.5, "max": 1.0},
 	{"id": "starved", "title": "люди: умерло от голода за год", "min": 0.0, "max": 1.0e5},
 	{"id": "moves", "title": "люди: кочевий за год", "min": 0.0, "max": 1.0e4},
@@ -41,6 +44,7 @@ const METRICS := [
 ## Правила тревог.
 const BOOM_FACTOR := 10.0  # численность выросла во столько раз (от начала прогона) — тревога
 const SPECIES_MAX_PER_CELL := 50.0  # зверей одного вида на клетку суши в среднем — больше быть не может
+const CROWD_MAX := 3.0  # людей в общине на ёмкость её угодий — больше быть не должно
 
 
 func _initialize() -> void:
@@ -205,7 +209,11 @@ static func _measure_people(w) -> Dictionary:
 	var starved: float = p.starved_total()
 	var prev: Dictionary = w.get_meta("history_run_prev", {"starved": 0.0, "moves": 0})
 	w.set_meta("history_run_prev", {"starved": starved, "moves": moves})
+	var crowd := 0.0
+	for c in p.alive_communities():
+		crowd = maxf(crowd, c.size() / maxf(c.capacity, 1.0))
 	return {
+		"crowding": crowd,
 		"people": p.total(),
 		"communities": float(p.alive_communities().size()),
 		"satiety": p.mean_last_year_satiety(),

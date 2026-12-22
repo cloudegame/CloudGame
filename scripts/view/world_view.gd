@@ -16,6 +16,8 @@ const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
+const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
+const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -71,6 +73,8 @@ var disaster_layer: DisasterLayer  # засуха и холодная зима �
 var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
 var hud: WorldHud  # панель времени, режим карты, сведения о клетке (стиль наблюдателя, #62)
+var ambience: NatureAmbience  # фон природы (#65): звук биома под камерой, громкость по масштабу
+var ambience_pick := WorldAmbience.new()  # какой звук биома играть (без «дребезга» на границах биомов)
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
@@ -217,8 +221,21 @@ func _process(delta: float) -> void:
 		mouse_cell = Vector2i(-1, -1)  # в кадре нет строки про клетку под мышью: кадр не зависит от мыши (#26)
 	else:
 		_update_terrain(TERRAIN_BUDGET_MS)
+		_update_ambience(delta)
 	_update_hud(mouse_cell)
 	_redraw()
+
+
+## Фон природы: звук места в центре экрана, громкость по масштабу, слой времени суток.
+## В кадре скриншота звука нет (кадр снимается без него).
+func _update_ambience(delta: float) -> void:
+	if ambience == null:
+		ambience = NatureAmbience.new()
+		add_child(ambience)
+	var c := camera.position / CELL_PX
+	ambience.set_biome(ambience_pick.update(WorldAmbience.sound_at(world.map, Vector2i(c.floor())), delta))
+	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x))
+	ambience.set_hour(WorldAmbience.WORLD_HOUR)
 
 
 ## Сколько местности видно на этом масштабе: 0 — только карта, 1 — только местность.
