@@ -30,6 +30,7 @@ func run_all() -> void:
 	test_salt_flat_cells()
 	test_evaporation()
 	test_fullness_by_year()
+	test_drought_lowers_lake()
 	test_map_colors()
 	test_deterministic()
 
@@ -236,6 +237,50 @@ func test_fullness_by_year() -> void:
 	w.step_days(365 * 5)
 	var f: float = lake["fullness"]
 	runner._check(f != before and f >= 0.0 and f <= 1.0, "ежегодный шаг меняет наполненность (%.2f)" % f)
+
+
+## Засуха (G2, #101): в засушливый год солёное озеро в зоне засухи мелеет сильнее, чем без засухи
+## (при той же случайной влажности года); озеро вне зоны засухи и пресное — не чувствуют её.
+func test_drought_lowers_lake() -> void:
+	var w = _salt_world()
+	runner._check(w != null, "есть мир с солёным озером для засухи")
+	if w == null:
+		return
+	runner._check(w.lakes.disasters == w.disasters, "озёра знают о катаклизмах мира")
+	var id := -1
+	for k in w.map.lakes.size():
+		if w.map.lakes[k]["salt"]:
+			id = k
+			break
+	var chunk: int = w.lakes.lake_chunk(id)
+	var lake: Dictionary = w.map.lakes[id]
+	var start := 0.8
+	var results := []
+	for sev in [0.0, 0.8]:
+		w.disasters.drought.fill(0.0)
+		w.disasters.drought[chunk] = sev
+		for k in w.map.lakes.size():
+			w.map.lakes[k]["fullness"] = start
+		var r := RandomNumberGenerator.new()
+		r.seed = 5
+		var lk = Lakes.new(w.map, r, w.disasters)
+		runner._check(is_equal_approx(lk.drought_at(id), sev), "засуха у озера — сила засухи его участка")
+		lk.step_year()
+		results.append(lake["fullness"])
+	runner._check(
+		results[1] < results[0] - 0.1,
+		"в засуху озеро мелеет сильнее (%.2f против %.2f без засухи)" % [results[1], results[0]]
+	)
+	# Без катаклизмов (disasters = null) — как раньше, засухи нет.
+	var lk0 = Lakes.new(w.map, w.rng)
+	runner._check(lk0.drought_at(id) == 0.0, "без катаклизмов засухи у озера нет")
+	# Засуха в другом участке озеро не трогает.
+	w.disasters.drought.fill(0.0)
+	w.disasters.drought[(chunk + 1) % w.map.chunk_count()] = 1.0
+	runner._check(w.lakes.drought_at(id) == 0.0, "засуха в соседнем участке не у этого озера")
+	w.disasters.drought.fill(0.0)
+	for k in w.map.lakes.size():
+		w.map.lakes[k]["fullness"] = 1.0
 
 
 func _salt_world():

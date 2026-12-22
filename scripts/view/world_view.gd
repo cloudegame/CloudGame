@@ -632,17 +632,22 @@ func _focus_cell(kind: String) -> Vector2i:
 			var b: int = {"jungle": m.BIOME_JUNGLE, "savanna": m.BIOME_SAVANNA, "hot_desert": m.BIOME_HOT_DESERT}[kind]
 			return biome_heart(m, b)
 		"salt_lake":
-			# Самое большое солёное озеро (#55); если их нет — первая клетка солончака.
-			var best := -1
-			for id in m.lakes.size():
-				var lake: Dictionary = m.lakes[id]
-				if lake["salt"] and (best < 0 or lake["cells"].size() > m.lakes[best]["cells"].size()):
-					best = id
-			if best >= 0:
-				return Vector2i(RegionCenter.deepest_cell(m.lakes[best]["cells"], m.width))
-			for i in m.cell_count():
-				if m.salt_flat[i] == 1:
-					return Vector2i(i % m.width, i / m.width)
+			return _salt_lake_cell(m)
+	return Vector2i(-1, -1)
+
+
+## Самое большое солёное озеро (#55); если их нет — первая клетка солончака; нет и его — (-1, -1).
+static func _salt_lake_cell(m) -> Vector2i:
+	var best := -1
+	for id in m.lakes.size():
+		var lake: Dictionary = m.lakes[id]
+		if lake["salt"] and (best < 0 or lake["cells"].size() > m.lakes[best]["cells"].size()):
+			best = id
+	if best >= 0:
+		return Vector2i(RegionCenter.deepest_cell(m.lakes[best]["cells"], m.width))
+	for i in m.cell_count():
+		if m.salt_flat[i] == 1:
+			return Vector2i(i % m.width, i / m.width)
 	return Vector2i(-1, -1)
 
 

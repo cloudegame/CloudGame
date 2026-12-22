@@ -51,7 +51,7 @@ func _init(p = null) -> void:
 	history = History.new()
 	history.record(calendar.year(), people, disasters)
 	scheduler.subscribe(Scheduler.Period.YEARLY, _record_history)
-	lakes = Lakes.new(map, rng)
+	lakes = Lakes.new(map, rng, disasters)
 	scheduler.subscribe(Scheduler.Period.YEARLY, lakes.step_year)
 
 
