@@ -40,7 +40,8 @@ const WINTER_MIN := 0.1
 ## Вес зимы по месяцам северного полушария (1 — полная зима, 0 — лето). Январь — первый. Как у зверей.
 ## В южном полушарии месяц сдвинут на полгода (Climate.season_month, по середине участка).
 const WINTER_WEIGHT := [1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0]
-## Рыба в клетке воды за месяц: река и озеро, море у берега. Зимой — × FISH_WINTER.
+## Рыба в клетке воды за месяц: река и пресное озеро, море у берега; в солёном озере рыбы нет (#124).
+## Зимой — × FISH_WINTER.
 const FISH_FRESH := 1.0
 const FISH_SEA := 0.5
 const FISH_WINTER := 0.6
@@ -278,7 +279,7 @@ func _ensure(b: int) -> void:
 			var w: int = map.water[i]
 			var t: float = map.temperature[i]
 			var cold := clampf((t - WINTER_COLD_T) / (WINTER_WARM_T - WINTER_COLD_T), WINTER_MIN, 1.0)
-			if w & (map.WATER_RIVER | map.WATER_LAKE):
+			if map.is_fresh_water(i):
 				summer += FISH_FRESH
 				winter += FISH_FRESH * FISH_WINTER
 			elif w & map.WATER_SEA:
