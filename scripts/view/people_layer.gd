@@ -89,6 +89,23 @@ func community_at(pos: Vector2, z: float):
 	return best
 
 
+## Прямоугольники значков общин с числом под ними на экране (view — преобразование камеры) —
+## их место занято для подписей карты (#119).
+func icon_rects(view: Transform2D, screen: Rect2) -> Array:
+	var out: Array = []
+	var font := ThemeDB.fallback_font
+	var h := ICON_PX + font.get_height(ICON_FONT)
+	var area := screen.grow(ICON_PX * 2.0)
+	for c in world.people.alive_communities():
+		var p: Vector2 = view * icon_center(c)
+		if not area.has_point(p):
+			continue
+		var tw := font.get_string_size(str(c.headcount()), HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x
+		var w := maxf(ICON_PX, tw)
+		out.append(Rect2(p.x - w * 0.5, p.y - ICON_PX * 0.5, w, h))
+	return out
+
+
 ## Самая большая живая община (для кадра --focus=people).
 func largest():
 	var best = null

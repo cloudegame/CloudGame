@@ -26,6 +26,7 @@ const ICON_OUTLINE_PX := 3
 ## с ICONS_FROM они появляются, к ICONS_FULL видны полностью (масштаб камеры).
 const ICONS_FROM := 0.5
 const ICONS_FULL := 0.7
+const RESERVE_ALPHA := 0.3  # с такой прозрачности значки занимают место, и подписи их обходят (#119)
 
 ## Звери вблизи. Спрайты — как у растений местности: SVG в 3 раза крупнее, привязка — точка под ногами.
 const SPRITE_SCALE := 1.0 / 3.0
@@ -160,15 +161,9 @@ func _draw() -> void:
 				icons.append([ICON_HERD, herd])
 			if pack > 0:
 				icons.append([ICON_PACK, pack])
-			# Место под значок — по ширине значка или числа под ним (большие числа шире значка).
 			var texts: PackedStringArray = []
 			var slots := PackedFloat32Array()
-			var w := -ICON_GAP_PX
-			for icon in icons:
-				var text := short_number(icon[1])
-				texts.append(text)
-				slots.append(maxf(ICON_PX, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x))
-				w += slots[slots.size() - 1] + ICON_GAP_PX
+			var w := _icon_slots(icons, font, texts, slots)
 			draw_set_transform(center, 0.0, Vector2(k, k))
 			var x := -w * 0.5
 			for j in icons.size():
@@ -184,6 +179,48 @@ func _draw() -> void:
 				draw_string(font, base, texts[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, text_color)
 				x += slot + ICON_GAP_PX
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Место под значки участка: по ширине значка или числа под ним (большие числа шире значка).
+## Заполняет texts (числа) и slots (ширина места каждого значка), возвращает общую ширину в пикселях экрана.
+func _icon_slots(icons: Array, font: Font, texts: PackedStringArray, slots: PackedFloat32Array) -> float:
+	var w := -ICON_GAP_PX
+	for icon in icons:
+		var text := short_number(icon[1])
+		texts.append(text)
+		slots.append(maxf(ICON_PX, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x))
+		w += slots[slots.size() - 1] + ICON_GAP_PX
+	return w
+
+
+## Прямоугольники значков с числами на экране (view — преобразование камеры) — их место занято
+## для подписей карты (#119). Пока значки едва проступают (icon_alpha < RESERVE_ALPHA), места не занимают.
+func icon_rects(view: Transform2D, screen: Rect2) -> Array:
+	var out: Array = []
+	if icon_alpha < RESERVE_ALPHA:
+		return out
+	var a = world.animals
+	var m = world.map
+	var font := ThemeDB.fallback_font
+	var h := ICON_PX + font.get_height(ICON_FONT)
+	var area := screen.grow(ICON_PX * 2.0)
+	for cy in m.chunks_y:
+		for cx in m.chunks_x:
+			var herd: int = a.count(Animals.DEER, cx, cy) + a.count(Animals.HARE, cx, cy)
+			var pack: int = a.count(Animals.WOLF, cx, cy) + a.count(Animals.BEAR, cx, cy)
+			if herd <= 0 and pack <= 0:
+				continue
+			var p: Vector2 = view * (icon_cell(Vector2i(cx, cy)) * cell_px)
+			if not area.has_point(p):
+				continue
+			var icons := []
+			if herd > 0:
+				icons.append([ICON_HERD, herd])
+			if pack > 0:
+				icons.append([ICON_PACK, pack])
+			var w := _icon_slots(icons, font, PackedStringArray(), PackedFloat32Array())
+			out.append(Rect2(p.x - w * 0.5, p.y - ICON_PX * 0.5, w, h))
+	return out
 
 
 ## Где стоит значок участка (в клетках мира, середина клетки): самая глубокая клетка суши участка —

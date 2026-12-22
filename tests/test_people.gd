@@ -8,6 +8,7 @@ const GameWorld = preload("res://scripts/sim/game_world.gd")
 const People = preload("res://scripts/sim/people/people.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const LabelLayout = preload("res://scripts/view/label_layout.gd")
 
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
 const MEDIUM := {"width": 256, "height": 128}
@@ -201,4 +202,30 @@ func test_view_helpers() -> void:
 	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
 	runner._check(layer.selected == null, "угасшая община — выбор снят")
 	runner._check(not layer._card.visible, "угасшая община — карточка закрыта")
+	_check_icon_rects(w, layer)
 	layer.free()
+
+
+## #119: значки общин с числом под ними занимают место на экране — подписи карты их обходят.
+func _check_icon_rects(w, layer) -> void:
+	var view := Transform2D(0.0, Vector2(2.0, 2.0), 0.0, Vector2(-30, 10))  # масштаб 2 и сдвиг камеры
+	var screen := Rect2(-1e5, -1e5, 2e5, 2e5)
+	var rects: Array = layer.icon_rects(view, screen)
+	var alive: Array = w.people.alive_communities()
+	runner._check(rects.size() == alive.size(), "у каждой общины своё место значка (%d)" % rects.size())
+	if alive.is_empty():
+		return
+	var c = alive[0]
+	var p: Vector2 = view * layer.icon_center(c)
+	var r: Rect2 = rects[0]
+	runner._check(r.has_point(p), "место значка — вокруг значка на экране")
+	runner._check(r.has_point(p + Vector2(0, PeopleLayer.ICON_PX * 0.5 + 4.0)), "и число под значком")
+	runner._check(layer.icon_rects(view, Rect2(p + Vector2(1e4, 1e4), Vector2(10, 10))).is_empty(), "вне экрана — нет")
+	# Подпись, которая легла бы на значок, сдвигается или прячется.
+	var label := {"center": p, "angle": 0.0, "size": Vector2(90, 14), "kind": "lake", "weight": 10.0}
+	var shown: Array = LabelLayout.place([label], Rect2(p - Vector2(400, 300), Vector2(800, 600)), [r], 2.0)
+	if not shown.is_empty():
+		var placed: Vector2 = label["placed"]
+		runner._check(
+			not Rect2(placed - label["size"] * 0.5, label["size"]).intersects(r), "подпись не лежит на значке общины"
+		)

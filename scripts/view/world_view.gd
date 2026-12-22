@@ -74,7 +74,7 @@ var fit_zoom := 1.0
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
-var _label_hud: Array = []  # места панелей интерфейса, для которых посчитаны _shown (размер меняется)
+var _label_hud: Array = []  # места панелей интерфейса и значков, для которых посчитаны _shown
 var _shot_mode := false  # снимаем кадр: подсказка не зависит от мыши, местность строится целиком без бюджета кадра
 
 
@@ -376,6 +376,10 @@ func _draw_labels() -> void:
 	var view := get_viewport().get_canvas_transform()
 	var screen := get_viewport_rect().size
 	var hud_rect: Array = hud.reserved_rects() if hud != null else []
+	# Значки общин и стад тоже занимают место (#119): подписи их обходят, а не ложатся под них.
+	var screen_rect := Rect2(Vector2.ZERO, screen)
+	hud_rect.append_array(people_layer.icon_rects(view, screen_rect))
+	hud_rect.append_array(animal_layer.icon_rects(view, screen_rect))
 	if view != _label_view or screen != _label_screen or hud_rect != _label_hud:
 		_label_view = view
 		_label_screen = screen
