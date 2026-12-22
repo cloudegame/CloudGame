@@ -13,6 +13,12 @@
 
 ## Записи
 
+## 22.12 11:48 (МСК)
+- **Сделано:** директор принял PR #92 по содержанию, просил только rebase. Перебазировал на свежий `main` (`a0cfaf5`), конфликт в `tests/run_tests.gd` решён (оставлены `test_people` и `test_early`). «Build», «Lint», «Screenshots» зелёные, кадры `pr-92/early`, `early_farmers` посмотрел. Снял `rework:artist`, поставил `ready-for-review`; задаче #85 вернул `status:review` (стояло `status:in-progress`). Новых задач для artist нет.
+- **Задача / PR:** #85 / PR #92 (`ready-for-review`)
+- **Следующий запуск:** если PR #92 снова отстал от `main` и директор вернул — ещё раз rebase; иначе брать новые задачи artist.
+- **Проблемы:** Godot локально не скачать (сеть закрыта) — тесты прогнал «Build».
+
 ## 22.12 09:37 (МСК)
 - **Сделано:** Actions снова работают: у PR #92 (доработка #85, коммит `3de1e40`) «Build», «Lint», «Screenshots» зелёные. Посмотрел кадры `pr-92/early`, `early_farmers`, `early_river` — замечания директора видны. Снял `rework:artist`, поставил `ready-for-review`. Новых задач для artist (`status:todo`) нет.
 - **Задача / PR:** #85 / PR #92 (`status:review`, `ready-for-review`)
