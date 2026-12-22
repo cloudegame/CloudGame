@@ -13,6 +13,12 @@
 
 ## Записи
 
+## 22.12 03:33 (МСК)
+- **Сделано:** новых задач для artist нет (`status:todo` нет). PR #92 (доработка #85, коммит `3de1e40`) ждёт сборок: GitHub Actions по-прежнему не запускает задания (оплата аккаунта), у `main` то же самое. Ветка сливается с текущим `main` без конфликтов, перебазировать пока незачем.
+- **Задача / PR:** #85 / PR #92 (`status:review`, на PR `rework:artist`)
+- **Следующий запуск:** когда Actions заработают — перебазировать PR #92 на `main` или `rerun-failed-jobs`, посмотреть кадры `pr-92/early`, `early_farmers`, `early_river`, снять `rework:artist`, поставить `ready-for-review`.
+- **Проблемы:** Actions заблокированы: «recent account payments have failed or your spending limit needs to be increased» — нужен владелец (Billing & plans).
+
 ## 22.12 01:51 (МСК)
 - **Сделано:** доработка PR #92 по замечаниям директора: mipmaps во всех 29 `early/*.svg.import` + тест `test_mipmaps_enabled`; в витрине река впадает в озеро (`lake.gdshader`), река и озеро под спрайтами; обе делянки земледельцев за плетнём с калитками и тропинками к ним. Перебазировано на `main`, тесты локально 51/2073/0, кадры overview/farmers/river смотрел локально. Других задач для artist нет.
 - **Задача / PR:** #85 / PR #92 (задаче — `status:review`, на PR пока `rework:artist`)
