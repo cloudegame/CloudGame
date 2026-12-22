@@ -52,6 +52,26 @@ static func label_text(e: Dictionary) -> String:
 	return "%s, год %d" % [Disasters.TITLES.get(e["kind"], e["kind"]), e["year"]]
 
 
+## Строка панели сведений: события года сгруппированы по виду, год один раз
+## («Катаклизмы года 3: засуха ×2, холодная зима»). Пустая строка, если событий нет.
+static func hud_text(events: Array) -> String:
+	if events.is_empty():
+		return ""
+	var order: Array = []  # виды в порядке первого появления
+	var counts := {}
+	for e in events:
+		var kind = e["kind"]
+		if not counts.has(kind):
+			order.append(kind)
+			counts[kind] = 0
+		counts[kind] += 1
+	var parts: Array = []
+	for kind in order:
+		var title: String = str(Disasters.TITLES.get(kind, kind)).to_lower()
+		parts.append(title if counts[kind] == 1 else "%s ×%d" % [title, counts[kind]])
+	return "Катаклизмы года %d: %s" % [events[0]["year"], ", ".join(parts)]
+
+
 ## Центр и радиус события в пикселях мира.
 func event_circle(e: Dictionary) -> Rect2:
 	var center := (Vector2(e["x"], e["y"]) + Vector2(0.5, 0.5)) * cell_px
