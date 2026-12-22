@@ -63,7 +63,8 @@ const COMFORT_SPREAD := 13.0  # на столько градусов от неё
 const FOOD_BASE := 0.3  # пригодность бесплодной земли (дичь, рыба) относительно плодородной
 const ROUGH := 0.15  # горы и снега
 const SWAMP := 0.5  # болота
-## Вода рядом: пресная (река, озеро) или море в пределах WATER_RADIUS клеток. Без воды — × NO_WATER.
+## Вода рядом: пресная (река, пресное озеро; солёное не в счёт) или море в пределах WATER_RADIUS клеток.
+## Без воды — × NO_WATER.
 const WATER_RADIUS := 2
 const SEA_ONLY := 0.8  # только море рядом (нет пресной воды)
 const NO_WATER := 0.3
@@ -302,10 +303,10 @@ func water_factor(x: int, y: int) -> float:
 			var ny := y + dy
 			if not map.in_bounds(nx, ny):
 				continue
-			var w: int = map.water[map.index(nx, ny)]
-			if w & (map.WATER_RIVER | map.WATER_LAKE):
-				return 1.0
-			if w & map.WATER_SEA:
+			var i: int = map.index(nx, ny)
+			if map.is_fresh_water(i):
+				return 1.0  # солёное озеро — не питьевая вода и в счёт не идёт (#124)
+			if map.water[i] & map.WATER_SEA:
 				sea = true
 	return SEA_ONLY if sea else NO_WATER
 
@@ -707,7 +708,7 @@ func environment(cell: Vector2i) -> Dictionary:
 			var i: int = y * width + x
 			var w: int = water[i]
 			# Пресная вода: река или озеро, но не солёное бессточное (#124).
-			if w & WorldMap.WATER_RIVER or (w & WorldMap.WATER_LAKE and not map.is_salt_lake(i)):
+			if w & (WorldMap.WATER_RIVER | WorldMap.WATER_LAKE) and map.is_fresh_water(i):
 				fresh = true
 			if w & WorldMap.WATER_SEA:
 				sea = true

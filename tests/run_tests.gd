@@ -37,6 +37,7 @@ const PeopleTests = preload("res://tests/test_people.gd")
 const LakesTests = preload("res://tests/test_lakes.gd")
 const FoodTests = preload("res://tests/test_food.gd")
 const TechTests = preload("res://tests/test_tech.gd")
+const CampsTests = preload("res://tests/test_camps.gd")
 const Benchmark = preload("res://tests/benchmark.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
@@ -127,6 +128,7 @@ func _initialize() -> void:
 		"test_lakes",
 		"test_food",
 		"test_tech",
+		"test_camps",
 		"test_benchmark",
 	]
 	for t in tests:
@@ -1024,6 +1026,12 @@ func test_animals() -> void:
 
 func test_people() -> void:
 	PeopleTests.new(self).run_all()
+	_done()
+
+
+## Стоянки общин вблизи (#116): tests/test_camps.gd.
+func test_camps() -> void:
+	CampsTests.new(self).run_all()
 	_done()
 
 

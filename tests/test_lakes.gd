@@ -8,6 +8,8 @@ const GameWorld = preload("res://scripts/sim/game_world.gd")
 const Hydrology = preload("res://scripts/sim/hydrology.gd")
 const Lakes = preload("res://scripts/sim/lakes.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
+const Foraging = preload("res://scripts/sim/people/foraging.gd")
+const People = preload("res://scripts/sim/people/people.gd")
 
 const SEEDS := [1, 2, 3, 4, 5]
 const ARID_MOISTURE := 0.2  # котловина суше этого (средняя влажность) …
@@ -33,6 +35,7 @@ func run_all() -> void:
 	test_drought_lowers_lake()
 	test_map_colors()
 	test_deterministic()
+	test_salt_lake_not_fresh_water()
 
 
 ## Котловины озёр (озеро вместе с солончаком вокруг) с климатом: [{cells, moisture, temp, kind}],
@@ -321,3 +324,60 @@ func test_deterministic() -> void:
 	var a = _worlds[0].map
 	var b = GameWorld.new({"seed": SEEDS[0]}).map
 	runner._check(a.salt_flat == b.salt_flat and a.lake_id == b.lake_id, "солончаки и озёра одинаковые при одном seed")
+
+
+## Солёное озеро — не пресная вода (#124): в нём не пьют (место у него без реки и пресного озера —
+## не «пресная вода рядом») и нет рыбы (угодья у солёного озера не богаче, чем были бы без рыбы).
+func test_salt_lake_not_fresh_water() -> void:
+	var checked := 0
+	for k in _worlds.size():
+		var w = _worlds[k]
+		var sd: int = SEEDS[k]
+		var m = w.map
+		var salt := -1
+		for i in m.cell_count():
+			if m.water[i] & m.WATER_LAKE and m.is_salt_lake(i) and not (m.water[i] & m.WATER_RIVER):
+				salt = i
+				break
+		if salt < 0:
+			continue
+		checked += 1
+		runner._check(not m.is_fresh_water(salt), "seed %d: солёное озеро — не пресная вода" % sd)
+		# Места вокруг солёного озера: «пресная вода рядом» только если рядом есть река или пресное озеро.
+		var sx: int = salt % m.width
+		var sy: int = salt / m.width
+		var r: int = People.WATER_RADIUS
+		var wrong := 0
+		for y in range(sy - r, sy + r + 1):
+			for x in range(sx - r, sx + r + 1):
+				if m.in_bounds(x, y) and m.water[m.index(x, y)] == m.WATER_NONE:
+					var fresh := _fresh_near(m, x, y, r)
+					if (w.people.water_factor(x, y) == 1.0) != fresh:
+						wrong += 1
+		runner._check(wrong == 0, "seed %d: у солёного озера «пресная вода» только при реке рядом (%d)" % [sd, wrong])
+		# Рыба: если бы озеро было пресным, угодья квадрата были бы богаче.
+		var cell := Vector2i(sx, sy)
+		var real: float = Foraging.new(m).range_food_year(cell)
+		var id: int = m.lake_id[salt]
+		m.lakes[id]["salt"] = false
+		var as_fresh: float = Foraging.new(m).range_food_year(cell)
+		m.lakes[id]["salt"] = true
+		runner._check(as_fresh > real, "seed %d: в солёном озере нет рыбы (%.1f < %.1f)" % [sd, real, as_fresh])
+	for w in _worlds:
+		var m = w.map
+		for i in m.cell_count():
+			if m.water[i] & m.WATER_LAKE and m.lake_id[i] >= 0 and not m.is_salt_lake(i):
+				runner._check(m.is_fresh_water(i), "пресное озеро — пресная вода")
+				break
+	runner._check(checked > 0, "нашлись солёные озёра для проверки (%d)" % checked)
+
+
+static func _fresh_near(m, x: int, y: int, r: int) -> bool:
+	for ny in range(y - r, y + r + 1):
+		for nx in range(x - r, x + r + 1):
+			if not m.in_bounds(nx, ny):
+				continue
+			var w: int = m.water[m.index(nx, ny)]
+			if w & m.WATER_RIVER or (w & m.WATER_LAKE and not m.is_salt_lake(m.index(nx, ny))):
+				return true
+	return false

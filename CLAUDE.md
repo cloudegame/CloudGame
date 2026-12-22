@@ -80,6 +80,7 @@ godot --path . -- --screenshot=res://shots/salt.png --seed=2 --zoom=1.5 --focus=
 godot --path . -- --screenshot=res://shots/settlement.png --seed=1 --days=18000 --zoom=1.5 --focus=settlement  # самое большое поселение земледельцев и карточка общины
 godot --path . -- --screenshot=res://shots/nomads.png --seed=1 --days=3960 --zoom=2 --focus=nomads  # последнее кочевье: пунктир от старой стоянки
 godot --path . -- --screenshot=res://shots/disaster.png --seed=1 --days=3600 --zoom=0.9 --focus=disaster  # засуха / холодная зима этого года
+godot --path . -- --screenshot=res://shots/camp.png --seed=1 --days=3600 --zoom=8 --focus=people [--night]  # стоянка общины вблизи; --night — ночь (клавиша N)
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess
