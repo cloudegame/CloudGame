@@ -54,7 +54,7 @@ func test_all_audio_files_load() -> void:
 ## Каждый звук, который включает микшер природы, есть на диске.
 func test_ambience_sounds_exist() -> void:
 	for sound in NatureAmbience.BIOMES + NatureAmbience.PHASES + NatureAmbience.WEATHERS.slice(1):
-		var path: String = NatureAmbience.NATURE_DIR + sound + ".ogg"
+		var path: String = NatureAmbience.file_of(sound)
 		runner._check(ResourceLoader.exists(path), "есть звук " + path)
 		runner._check(NatureAmbience.SOUND_DB.has(sound), "у звука %s задана громкость" % sound)
 

@@ -2,7 +2,7 @@ extends RefCounted
 ## Фон природы на карте мира (#65): какой звук биома играть и насколько громко.
 ## Только читает мир. Сам звук играет микшер NatureAmbience (scripts/view/audio/nature_ambience.gd).
 ##
-## 1. Звук — по месту в центре экрана: берег моря, озеро, река или биом суши вокруг (sound_at).
+## 1. Звук — по месту в центре экрана: открытое море, берег моря, озеро, река или биом суши вокруг (sound_at).
 ## 2. Без «дребезга»: новый звук включается, только если он держится под камерой HOLD_SECONDS
 ##    (update); на границе биомов камера может качаться туда-сюда, а звук не переключается каждый кадр.
 ## 3. Громкость — по масштабу камеры (zoom_gain): на всей карте тихо, вблизи — в полную силу.
@@ -18,9 +18,9 @@ const SAMPLE_RADIUS := 2  # клеток вокруг центра экрана,
 const RIVER_RADIUS := 1  # река слышна, если она не дальше стольких клеток от центра
 const COAST_SHARE := 0.2  # доля моря вокруг, с которой слышен прибой
 const LAKE_SHARE := 0.3  # доля озера вокруг, с которой слышно озеро
-## Час суток для слоя времени суток. В мире пока нет часов: день идёт целиком за секунду (1x),
-## поэтому слой времени суток — дневной. Как показывать утро и ночь на карте мира — вопрос владельцу (#65).
-const WORLD_HOUR := 12.0
+## Открытое море (#105): суши нет ближе стольких клеток — слышно море и ветер, а не прибой.
+const OPEN_SEA_CELLS := 6
+## Час суток для слоя времени суток даёт декоративный цикл дня и ночи карты (scripts/view/day_cycle.gd).
 
 ## Звук суши по биому генератора. Для пустыни и гор своих звуков нет:
 ## пустыня звучит как степь (сухой ветер), горы и снега — как тундра (холодный ветер).
@@ -43,7 +43,7 @@ var _candidate := ""  # звук под камерой, который ждёт 
 var _held := 0.0  # сколько секунд кандидат держится
 
 
-## Звук места вокруг клетки c карты map: "coast", "lake", "river" или звук биома суши.
+## Звук места вокруг клетки c карты map: "ocean", "coast", "lake", "river" или звук биома суши.
 static func sound_at(map, c: Vector2i) -> String:
 	var sea := 0
 	var lake := 0
@@ -70,6 +70,8 @@ static func sound_at(map, c: Vector2i) -> String:
 				land[s] = land.get(s, 0) + 1
 	if total == 0:
 		return "coast"
+	if sea == total and _open_sea(map, c):
+		return "ocean"
 	if sea >= COAST_SHARE * total:
 		return "coast"
 	if lake >= LAKE_SHARE * total:
@@ -82,6 +84,16 @@ static func sound_at(map, c: Vector2i) -> String:
 		if best == "" or land[s] > land[best] or (land[s] == land[best] and s < best):
 			best = s
 	return best if best != "" else "coast"
+
+
+## Вокруг клетки c (квадрат OPEN_SEA_CELLS) только море: берега не слышно.
+## Край карты — тоже море (за ним суши нет).
+static func _open_sea(map, c: Vector2i) -> bool:
+	for y in range(c.y - OPEN_SEA_CELLS, c.y + OPEN_SEA_CELLS + 1):
+		for x in range(c.x - OPEN_SEA_CELLS, c.x + OPEN_SEA_CELLS + 1):
+			if map.in_bounds(x, y) and not (map.water[map.index(x, y)] & map.WATER_SEA):
+				return false
+	return true
 
 
 ## Громкость природы на масштабе камеры z: 0 — не слышно, 1 — полная.

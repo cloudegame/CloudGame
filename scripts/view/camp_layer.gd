@@ -91,6 +91,7 @@ var cell_px := 8.0  # клетка мира в пикселях мира
 var lab_cell_px := 32.0  # клетка мира в пикселях местности
 var animate := true  # в кадре скриншота огонь не мерцает и люди стоят (кадр не зависит от времени)
 var night := false  # ночь: люди у огня и спят, костёр светится
+var glow_gain := 1.0  # сила света костров 0..1 (разгорается в сумерках по циклу дня и ночи, #105)
 var sprite_count := 0  # спрайтов стоянок сейчас (жилища, огонь, люди, вещи)
 
 var _close: Node2D  # спрайты стоянок (в слое растений местности)
@@ -136,6 +137,18 @@ static func people_for(n: int) -> int:
 func set_night(on: bool) -> void:
 	night = on
 	_glow_layer.visible = on
+
+
+## Сила света костров 0..1: меняет яркость уже горящих огней.
+func set_glow(gain: float) -> void:
+	gain = clampf(gain, 0.0, 1.0)
+	if is_equal_approx(gain, glow_gain):
+		return
+	glow_gain = gain
+	for camp in _camps.values():
+		for f in camp["fires"]:
+			if f["glow"] != null:
+				(f["glow"] as Sprite2D).modulate.a = FIRE_GLOW_ALPHA * glow_gain
 
 
 ## Камера сдвинулась или прошёл день: какие стоянки держать вблизи.
@@ -193,7 +206,7 @@ func _process(delta: float) -> void:
 				f["timer"] = FIRE_FRAME_TIME * _anim_rng.randf_range(0.8, 1.25)  # костры не мигают хором
 			if f["glow"] != null:
 				var g: Sprite2D = f["glow"]
-				g.modulate.a = FIRE_GLOW_ALPHA * (0.88 + 0.12 * sin(_time * 8.0 + f["phase"]))
+				g.modulate.a = FIRE_GLOW_ALPHA * glow_gain * (0.88 + 0.12 * sin(_time * 8.0 + f["phase"]))
 		for w in camp["walkers"]:
 			_walk_step(w, delta)
 
@@ -457,7 +470,7 @@ func _glow(pos: Vector2) -> Sprite2D:
 	var k: float = terrain.scale.x
 	g.position = pos * k
 	g.scale = Vector2.ONE * FIRE_GLOW_PX * k / TEX_GLOW.get_size().x
-	g.modulate = Color(COLOR_FIRE, FIRE_GLOW_ALPHA)
+	g.modulate = Color(COLOR_FIRE, FIRE_GLOW_ALPHA * glow_gain)
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	g.material = m

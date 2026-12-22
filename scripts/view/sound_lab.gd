@@ -18,6 +18,7 @@ const BIOME_NAMES := {
 	"coast": "Побережье",
 	"river": "Река",
 	"lake": "Озеро",
+	"ocean": "Открытое море",
 }
 const PHASE_NAMES := {"morning": "Утро", "day": "День", "evening": "Вечер", "night": "Ночь"}
 const PHASE_HOURS := {"morning": 6.0, "day": 13.0, "evening": 20.0, "night": 1.0}
@@ -118,7 +119,7 @@ func _build_ui() -> void:
 	panel.add_child(box)
 
 	box.add_child(_label("Звуковая лаборатория — природа", 24))
-	var hint := "1–8 — биом, T — время суток, W — погода. Переходы плавные (%d с)." % NatureAmbience.FADE_SECONDS
+	var hint := "1–9 — биом, T — время суток, W — погода. Переходы плавные (%d с)." % NatureAmbience.FADE_SECONDS
 	box.add_child(_label(hint, 14))
 
 	box.add_child(_label("Биом", 16))

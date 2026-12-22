@@ -12,13 +12,20 @@ extends Node
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
 
 const NATURE_DIR := "res://assets/audio/nature/"
-const BIOMES := ["forest", "taiga", "steppe", "tundra", "swamp", "coast", "river", "lake"]
+const BIOMES := ["forest", "taiga", "steppe", "tundra", "swamp", "coast", "river", "lake", "ocean"]
 const PHASES := ["morning", "day", "evening", "night"]
 ## «clear» — ясно, без звука погоды.
 const WEATHERS := ["clear", "rain", "wind_strong"]
 
 const FADE_SECONDS := 3.0  # длительность перехода между фонами
 const SILENT_LEVEL := 0.001  # уровень, ниже которого звук останавливается
+
+## Звуки без своего файла: играют файл другого звука с другой высотой (pitch_scale).
+## Открытое море (#105) — прибой coast.ogg, замедленный и пониженный: вместо наката и шипения пены
+## у берега — глухие длинные волны. Своей записи открытого моря пока нет.
+const SOURCES := {"ocean": {"file": "coast", "pitch": 0.62}}
+## Над открытым морем всегда дует ветер: уровень слоя сильного ветра (0..1).
+const OCEAN_WIND := 0.55
 
 ## Часы начала времени суток (игровые часы 0..24).
 const MORNING_HOUR := 5.0
@@ -36,6 +43,7 @@ const SOUND_DB := {
 	"coast": -2.0,
 	"river": -3.0,
 	"lake": -3.0,
+	"ocean": -5.0,
 	"morning": -2.0,
 	"day": -4.0,
 	"evening": -3.0,
@@ -55,6 +63,7 @@ const PHASE_GAIN_BY_BIOME := {
 	"coast": 0.5,
 	"river": 0.85,
 	"lake": 0.9,
+	"ocean": 0.0,  # вдали от берега ни птиц, ни сверчков
 }
 ## Ночью сверчков не слышно в холоде: отдельный множитель ночного слоя.
 const NIGHT_GAIN_BY_BIOME := {"tundra": 0.1, "taiga": 0.5}
@@ -125,6 +134,12 @@ func level_of(sound: String) -> float:
 	return _levels.get(sound, 0.0)
 
 
+## Файл, который играет звук (у звуков из SOURCES — чужой файл).
+static func file_of(sound: String) -> String:
+	var src: Dictionary = SOURCES.get(sound, {})
+	return NATURE_DIR + str(src.get("file", sound)) + ".ogg"
+
+
 ## Время суток для игрового часа.
 static func phase_for_hour(hour: float) -> String:
 	var h := fposmod(hour, 24.0)
@@ -149,6 +164,8 @@ static func targets_for(p_biome: String, p_phase: String, p_weather: String) -> 
 	result[p_phase] = gain
 	if p_weather != "clear":
 		result[p_weather] = 1.0
+	if p_biome == "ocean":
+		result["wind_strong"] = maxf(result["wind_strong"], OCEAN_WIND)
 	return result
 
 
@@ -195,7 +212,7 @@ func _apply(sound: String, level: float) -> void:
 func _player(sound: String) -> AudioStreamPlayer:
 	if _players.has(sound):
 		return _players[sound]
-	var stream = load(NATURE_DIR + sound + ".ogg")
+	var stream = load(file_of(sound))
 	if stream == null:
 		push_warning("Нет звука природы: " + sound)
 		_players[sound] = null
@@ -206,6 +223,7 @@ func _player(sound: String) -> AudioStreamPlayer:
 	player.stream = stream
 	player.bus = AudioBuses.NATURE
 	player.volume_db = -80.0
+	player.pitch_scale = float(SOURCES.get(sound, {}).get("pitch", 1.0))
 	add_child(player)
 	_players[sound] = player
 	return player
