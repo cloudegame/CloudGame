@@ -19,6 +19,7 @@ const CampLayer = preload("res://scripts/view/camp_layer.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
+const DayCycle = preload("res://scripts/view/day_cycle.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -61,9 +62,13 @@ const SEA_LABEL_LAND_MAX := 0.02
 const SEA_LABEL_CORE := 0.6  # какая часть высоты строки — сами буквы (выше и ниже — пустое место строки)
 const SEA_LABEL_SAMPLE_PX := 4.0  # шаг проверки суши под подписью, пиксели экрана
 const PEAK_MARK_PX := 3.0  # значок вершины на экране
-## Ночь на карте мира (--night, клавиша N): затемнение, как в витрине первых эпох; костры стоянок светятся.
-## Смены дня и ночи на карте мира пока нет (день мира — секунда на скорости 1x).
+## Ночь на карте мира: затемнение, как в витрине первых эпох; костры стоянок светятся.
+## День и ночь сменяются сами по декоративному циклу (#105, scripts/view/day_cycle.gd): --night и --hour=Ч
+## ставят час для кадра, клавиша N — перейти к ночи или к дню.
 const COLOR_NIGHT := Color(0.3, 0.34, 0.56)
+## Издалека (карта без местности) ночью карта темнеет слегка — на такую долю ночного затемнения;
+## вблизи, на местности со стоянками, — полностью.
+const MAP_NIGHT_STRENGTH := 0.45
 
 var world
 var time := TimeControl.new()
@@ -74,7 +79,8 @@ var terrain: TerrainChunks  # детальная местность вблизи
 var animal_layer: AnimalLayer  # животные: значки на карте, звери вблизи
 var people_layer: PeopleLayer  # люди: значки родовых общин и карточка общины
 var camp_layer: CampLayer  # стоянки общин вблизи (#116)
-var night_modulate: CanvasModulate  # ночное затемнение (только --night и клавиша N)
+var night_modulate: CanvasModulate  # ночное затемнение по циклу дня и ночи
+var day_cycle := DayCycle.new()  # декоративный цикл дня и ночи карты (#105)
 var disaster_layer: DisasterLayer  # засуха и холодная зима этого года: круги с подписью
 var map_fade_rect: ColorRect  # карта поверх местности, растворяется при приближении (параметр fade шейдера)
 var label_layer: Node2D  # подписи (в координатах экрана)
@@ -99,7 +105,6 @@ func _ready() -> void:
 	var continents := 1
 	var focus := ""
 	var measure := false
-	var night := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -114,7 +119,9 @@ func _ready() -> void:
 		elif arg == "--measure":
 			measure = true
 		elif arg == "--night":
-			night = true
+			day_cycle.hour = DayCycle.MIDNIGHT
+		elif arg.begins_with("--hour="):
+			day_cycle.hour = fposmod(arg.get_slice("=", 1).to_float(), 24.0)
 		elif arg.begins_with("--zoom="):
 			shot_zoom = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--center="):
@@ -137,7 +144,6 @@ func _ready() -> void:
 	labels = _build_labels()
 	night_modulate = CanvasModulate.new()
 	add_child(night_modulate)
-	set_night(night)
 
 	var map_size := _map_size_px()
 	camera = CameraController.new()
@@ -150,6 +156,7 @@ func _ready() -> void:
 	camera.zoom_min = fit * ZOOM_OUT_LIMIT
 	camera.zoom_max = ZOOM_IN_MAX
 	camera.zoom = Vector2(fit, fit)
+	_apply_daylight(terrain_blend(camera.zoom.x))
 
 	# Подписи — в координатах экрана (постоянный размер), под строкой подсказки.
 	var labels_canvas := CanvasLayer.new()
@@ -233,6 +240,7 @@ func _process(delta: float) -> void:
 	if _shot_mode:
 		mouse_cell = Vector2i(-1, -1)  # в кадре нет строки про клетку под мышью: кадр не зависит от мыши (#26)
 	else:
+		day_cycle.advance(delta)
 		_update_terrain(TERRAIN_BUDGET_MS)
 		_update_ambience(delta)
 	_update_hud(mouse_cell)
@@ -248,7 +256,7 @@ func _update_ambience(delta: float) -> void:
 	var c := camera.position / CELL_PX
 	ambience.set_biome(ambience_pick.update(WorldAmbience.sound_at(world.map, Vector2i(c.floor())), delta))
 	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x))
-	ambience.set_hour(WorldAmbience.WORLD_HOUR)
+	ambience.set_hour(day_cycle.hour)
 
 
 ## Сколько местности видно на этом масштабе: 0 — только карта, 1 — только местность.
@@ -268,6 +276,7 @@ func _update_terrain(budget_ms: float) -> void:
 		(map_fade_rect.material as ShaderMaterial).set_shader_parameter("fade", 1.0 - t)
 	# Местность закрыла кадр целиком — дорогую карту под ней не рисуем.
 	map_rect.visible = not (t > 0.0 and terrain.ground_ready())
+	_apply_daylight(t)
 	disaster_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	animal_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	camp_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
@@ -292,13 +301,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3:
 				time.set_speed_index(2)
 			KEY_N:
-				set_night(not camp_layer.night)
+				day_cycle.toggle()
 
 
-## Ночь на карте мира: затемнение и свет костров у стоянок (смены дня и ночи на карте пока нет).
-func set_night(on: bool) -> void:
-	night_modulate.color = COLOR_NIGHT if on else Color.WHITE
-	camp_layer.set_night(on)
+## Свет по циклу дня и ночи: затемнение карты (издалека слабее, вблизи полностью — по blend местности),
+## ночь на стоянках и сила света костров (разгорается, пока темнеет после NIGHT_AT).
+func _apply_daylight(blend: float) -> void:
+	var d := day_cycle.darkness()
+	night_modulate.color = Color.WHITE.lerp(COLOR_NIGHT, d * lerpf(MAP_NIGHT_STRENGTH, 1.0, blend))
+	if day_cycle.is_night() != camp_layer.night:
+		camp_layer.set_night(day_cycle.is_night())
+	camp_layer.set_glow(night_glow(d))
+
+
+## Сила света костров при темноте d: 0 до наступления ночи, 1 — глубокой ночью.
+static func night_glow(d: float) -> float:
+	return clampf((d - DayCycle.NIGHT_AT) / (1.0 - DayCycle.NIGHT_AT), 0.0, 1.0)
 
 
 func _map_size_px() -> Vector2:
