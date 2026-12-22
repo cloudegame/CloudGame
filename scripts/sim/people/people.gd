@@ -36,6 +36,7 @@ const Families = preload("res://scripts/sim/names/families.gd")
 const Foraging = preload("res://scripts/sim/people/foraging.gd")
 const Tech = preload("res://scripts/sim/people/tech.gd")
 const Settlement = preload("res://scripts/sim/people/settlement.gd")
+const WorldMap = preload("res://scripts/sim/world_map.gd")
 
 # --- Старт мира ---
 const START_COMMUNITIES := Vector2i(5, 15)  # сколько общин в начале (от и до)
@@ -112,8 +113,14 @@ const FARM_WINTER := 0.2
 ## Истощение полей: состояние −FIELD_WEAR в год (× field_wear технологий), но не ниже SOIL_MIN.
 const FIELD_WEAR := 0.02
 const SOIL_MIN := 0.25
-## Биомы, где полей нет (по именам WorldMap.BIOME_*): горы, снега, пустыни, болота.
-const NO_FIELDS := [8, 9, 6, 13, 7]
+## Биомы, где полей нет: горы, снега, пустыни, болота.
+const NO_FIELDS := [
+	WorldMap.BIOME_MOUNTAIN,
+	WorldMap.BIOME_SNOW,
+	WorldMap.BIOME_DESERT,
+	WorldMap.BIOME_SWAMP,
+	WorldMap.BIOME_HOT_DESERT,
+]
 ## Скот: пасут HERD_WORKERS взрослых, пастух даёт HERD_YIELD еды в месяц круглый год.
 const HERD_WORKERS := 0.2
 const HERD_YIELD := 1.5
@@ -638,11 +645,11 @@ func capacity_of(c) -> float:
 	var cap: float = range_capacity(c.cell.x, c.cell.y)
 	var s = c.settlement
 	if c.farms and s != null:
+		# Поля — по тем же правилам, что урожай: работают не больше adults × FARM_WORKERS клеток.
 		var year_food := 0.0
 		for m in range(1, 13):
-			year_food += _farm_season(c, m)
-		var farm: float = s.arable * FARM_YIELD * _farm_fert(s) * s.soil * c.farm_yield * year_food / 12.0
-		cap += farm / Foraging.NEED_AVERAGE
+			year_food += _farm_food(c, m)
+		cap += year_food / 12.0 / Foraging.NEED_AVERAGE
 	return cap
 
 
@@ -651,8 +658,7 @@ func produced_food(c, m: int) -> float:
 	var food := 0.0
 	var s = c.settlement
 	if c.farms and s != null:
-		var farmers: float = minf(c.adults * FARM_WORKERS, float(s.arable))
-		food += farmers * FARM_YIELD * _farm_fert(s) * s.soil * c.farm_yield * _farm_season(c, m)
+		food += _farm_food(c, m)
 	if c.herds:
 		food += c.adults * HERD_WORKERS * HERD_YIELD
 	if food > 0.0 and disasters != null:
@@ -675,7 +681,8 @@ func environment(cell: Vector2i) -> Dictionary:
 				continue
 			var i: int = map.index(x, y)
 			var w: int = map.water[i]
-			if w & (map.WATER_RIVER | map.WATER_LAKE):
+			# Пресная вода: река или озеро, но не солёное бессточное (#124).
+			if w & map.WATER_RIVER or (w & map.WATER_LAKE and not map.is_salt_lake(i)):
 				fresh = true
 			if w & map.WATER_SEA:
 				sea = true
@@ -755,6 +762,13 @@ func _die(c) -> void:
 	c.alive = false
 	if c.settlement != null:
 		c.settlement.alive = false
+
+
+## Урожай полей за месяц m без катаклизмов: работников adults × FARM_WORKERS, но не больше пахотных клеток.
+func _farm_food(c, m: int) -> float:
+	var s = c.settlement
+	var farmers: float = minf(c.adults * FARM_WORKERS, float(s.arable))
+	return farmers * FARM_YIELD * _farm_fert(s) * s.soil * c.farm_yield * _farm_season(c, m)
 
 
 func _farm_fert(s) -> float:

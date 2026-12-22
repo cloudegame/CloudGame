@@ -25,6 +25,7 @@ func run_all() -> void:
 	test_tech_only_where_possible()
 	test_need_pushes_farming()
 	test_settle_and_fields()
+	test_capacity_matches_fields()
 	test_communities_differ()
 	test_view_and_history()
 
@@ -171,6 +172,36 @@ func test_settle_and_fields() -> void:
 	runner._check(c.food_farmed > 0.0 or not c.alive, "община ест урожай (%.1f)" % c.food_farmed)
 	p._die(c)
 	runner._check(not s.alive, "угасла община — поселение покинуто")
+
+
+## Ёмкость осевшей общины = угодья + сколько людей кормят её поля: работников adults × FARM_WORKERS,
+## не больше пахотных клеток (как урожай в produced_food). Лишняя пашня без рук ёмкость не растит.
+func test_capacity_matches_fields() -> void:
+	var w = _world(3)
+	var p = w.people
+	var c = p.alive_communities()[0]
+	c.techs.append("farming")
+	p.apply_techs(c)
+	p._develop(c)
+	var s = c.settlement
+	runner._check(s != null, "община осела")
+	if s == null:
+		return
+	c.herds = false
+	p.disasters = null
+	s.arable = maxi(s.arable, int(c.adults * People.FARM_WORKERS) * 4)  # пашни больше, чем рук
+	c.capacity = p.capacity_of(c)
+	var year_food := 0.0
+	for m in range(1, 13):
+		year_food += p.produced_food(c, m)
+	var fed: float = year_food / 12.0 / People.Foraging.NEED_AVERAGE
+	var farm_cap: float = c.capacity - p.range_capacity(c.cell.x, c.cell.y)
+	runner._check(absf(farm_cap - fed) < 0.01, "ёмкость от полей = сколько кормят поля: %.1f и %.1f" % [farm_cap, fed])
+	var cap: float = c.capacity
+	s.arable *= 2
+	runner._check(is_equal_approx(p.capacity_of(c), cap), "пашня без работников ёмкость не растит")
+	c.adults *= 1.5
+	runner._check(p.capacity_of(c) > cap, "больше работников — поля кормят больше")
 
 
 ## Каждая община развивается сама: за 80 лет у общин разные наборы технологий; тот же seed — та же история.
