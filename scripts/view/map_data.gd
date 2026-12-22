@@ -34,6 +34,9 @@ const SEA_DEPTH_RANGE := 0.5  # перепад высот дна, который
 const SEA_BLUR := 8  # во сколько раз уменьшать карту глубины для размытия
 const DIAG := 1.41421356  # шаг по диагонали в фаске расстояний
 const MEADOW_FOREST := 0.4  # лесистость, ниже которой лес рисуется лугом
+# Жаркая пустыня выше этой высоты над морем (0…1) — каменистая (хамада), ниже — пески.
+# Та же граница, что у местности вблизи: середина Ecotone.HAMADA_ALT (пески в низинах, щебень на плато).
+const ROCK_DESERT_ALT := 0.17
 
 var world
 var biomes := PackedByteArray()  # номер биома карты в каждой клетке
@@ -97,6 +100,7 @@ func sea_depth_texture() -> ImageTexture:
 ## Редкий лес (лесистость ниже MEADOW_FOREST) рисуем лугом, чтобы на карте были поляны и опушки.
 func _build_biomes() -> void:
 	var m = world.map
+	var sea_level: float = world.params.sea_level
 	biomes.resize(m.cell_count())
 	for i in m.cell_count():
 		var b: int = m.biome[i]
@@ -110,8 +114,10 @@ func _build_biomes() -> void:
 				out = Biome.FOREST if m.forest[i] >= MEADOW_FOREST else Biome.MEADOW
 			m.BIOME_STEPPE:
 				out = Biome.STEPPE
-			m.BIOME_DESERT, m.BIOME_HOT_DESERT:
+			m.BIOME_DESERT:
 				out = Biome.DESERT
+			m.BIOME_HOT_DESERT:
+				out = Biome.ROCK_DESERT if is_rocky_desert(m.heights[i], sea_level) else Biome.DESERT
 			m.BIOME_JUNGLE:
 				out = Biome.JUNGLE
 			m.BIOME_SAVANNA:
@@ -125,6 +131,11 @@ func _build_biomes() -> void:
 		if (m.water[i] & m.WATER_LAKE) != 0:
 			out = Biome.MEADOW  # под озером — луг: у берега озера не должно быть полосы песка
 		biomes[i] = out
+
+
+## Каменистая ли жаркая пустыня на такой высоте: пески — в низинах, щебень (хамада) — на плато.
+static func is_rocky_desert(height: float, sea_level: float) -> bool:
+	return (height - sea_level) / (1.0 - sea_level) >= ROCK_DESERT_ALT
 
 
 ## Реки и озёра генератора: каждая река — от истока по flow_to до моря, озера или другой реки.

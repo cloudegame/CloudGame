@@ -17,6 +17,7 @@ const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
+const FOCUS_BIOME_MAX_R := 7  # --focus=jungle|savanna|hot_desert: ищем квадрат суши биома до 15×15 клеток
 const FIT_MARGIN := 0.96  # карта целиком занимает 96% экрана
 const ZOOM_OUT_LIMIT := 0.8  # насколько можно отдалиться сильнее, чем «карта целиком»
 const ZOOM_IN_MAX := 8.0  # максимальное приближение (клетка = 64 пикселя экрана, местность вдвое крупнее лаборатории)
@@ -535,7 +536,8 @@ func _coast_near_center() -> Vector2i:
 
 ## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
 ## animals — стая волков в участке, где больше всего хищников (звери вблизи);
-## people — самая большая родовая община, её карточка открыта.
+## people — самая большая родовая община, её карточка открыта;
+## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77).
 func _focus_cell(kind: String) -> Vector2i:
 	var m = world.map
 	match kind:
@@ -577,4 +579,34 @@ func _focus_cell(kind: String) -> Vector2i:
 					cell = c
 			if cell.x >= 0:
 				return cell
+		"jungle", "savanna", "hot_desert":
+			# Тропики вблизи (#77): середина самого большого квадрата суши одного биома.
+			var b: int = {"jungle": m.BIOME_JUNGLE, "savanna": m.BIOME_SAVANNA, "hot_desert": m.BIOME_HOT_DESERT}[kind]
+			return biome_heart(m, b)
 	return Vector2i(-1, -1)
+
+
+## Клетка в глубине массива биома b: центр самого большого квадрата (до 15×15), где весь квадрат — суша
+## этого биома. Нет такой клетки — (-1, -1).
+static func biome_heart(m, b: int) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var best_r := -1
+	for y in m.height:
+		for x in m.width:
+			# Квадрат побольше найденного: если он весь из биома, меньшие — тоже.
+			while best_r < FOCUS_BIOME_MAX_R and _square_is(m, b, x, y, best_r + 1):
+				best_r += 1
+				best = Vector2i(x, y)
+	return best
+
+
+## Весь квадрат радиуса r вокруг (x, y) — суша биома b.
+static func _square_is(m, b: int, x: int, y: int, r: int) -> bool:
+	if x - r < 0 or y - r < 0 or x + r >= m.width or y + r >= m.height:
+		return false
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var j: int = m.index(x + dx, y + dy)
+			if m.biome[j] != b or m.water[j] != m.WATER_NONE:
+				return false
+	return true

@@ -9,10 +9,14 @@ const MapData = preload("res://scripts/view/map_data.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const TerrainField = preload("res://scripts/view/terrain_field.gd")
 const Ecotone = preload("res://scripts/view/ecotone.gd")
+const WorldView = preload("res://scripts/view/world_view.gd")
 
 const WORLD := {"seed": 5, "width": 128, "height": 64}  # 16 × 8 участков местности
 const CELL_PX := 8.0  # клетка мира в пикселях мира, как в world_view.gd
 const ZOOM := 4.0  # масштаб камеры: местность с травой
+# Мир с тропиками для проверок #77: полюс — экватор — полюс, 256×128.
+const TROPICS_WORLD := {"seed": 1, "width": 256, "height": 128}
+const JUNGLE_EDGE_CELLS := 12  # сколько краевых клеток джунглей проверять (каждая — своя подгрузка местности)
 
 var runner
 var _world
@@ -36,6 +40,10 @@ func run_all() -> void:
 	test_no_seam_between_chunks()
 	test_field_follows_biomes()
 	test_lakes_one_piece()
+	test_tropics_map_biomes()
+	test_tropics_field()
+	test_tropics_plants()
+	test_jungle_edge_no_birch()
 
 
 func _make_terrain() -> TerrainChunks:
@@ -202,7 +210,8 @@ func test_no_seam_between_chunks() -> void:
 	_free(t)
 
 
-## Местность по данным генератора: лес генератора — лес, пустыня — песок, море — ниже уровня моря, снега — снег.
+## Местность по данным генератора: лес — лес, пустыня — песок (жаркая на плато — щебень), море — ниже уровня моря,
+## снега — снег.
 func test_field_follows_biomes() -> void:
 	var m = _world.map
 	var sea: float = _world.params.sea_level
@@ -223,8 +232,14 @@ func test_field_follows_biomes() -> void:
 				if m.forest[i] < 0.6:
 					continue
 				ok = d.forest > 0.4
-			m.BIOME_DESERT, m.BIOME_HOT_DESERT:
+			m.BIOME_DESERT:
 				ok = d.sand > 0.5 and d.forest < 0.05
+			m.BIOME_HOT_DESERT:
+				# Жаркая пустыня: в низинах — пески, на плато — каменистая (хамада), как на карте (#77, #111).
+				if MapData.is_rocky_desert(m.heights[i], sea):
+					ok = d.hamada > 0.5 and d.sand < 0.5 and d.forest < 0.05
+				else:
+					ok = d.sand > 0.5 and d.forest < 0.05
 			m.BIOME_STEPPE:
 				ok = d.forest < 0.2
 			m.BIOME_SNOW:
@@ -302,3 +317,185 @@ func test_lakes_one_piece() -> void:
 					mask_ok = false
 	runner._check(mask_ok, "растения не встают в озёра (маска как прямым расчётом)")
 	_free(t)
+
+
+## Карта мира (#77): биомы генератора переводятся в номера карты; жаркая пустыня — пески в низинах,
+## каменистая (хамада) на плато.
+func test_tropics_map_biomes() -> void:
+	var counts := {}
+	for seed_value in [1, 2, 3]:
+		var w = GameWorld.new({"seed": seed_value, "width": 256, "height": 128})
+		var m = w.map
+		var sea: float = w.params.sea_level
+		var d := MapData.new()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1
+		d.build(w, rng)
+		var wrong := 0
+		for i in m.cell_count():
+			if (m.water[i] & m.WATER_LAKE) != 0:
+				continue
+			var want := -1
+			match m.biome[i]:
+				m.BIOME_JUNGLE:
+					want = MapData.Biome.JUNGLE
+				m.BIOME_SAVANNA:
+					want = MapData.Biome.SAVANNA
+				m.BIOME_HOT_DESERT:
+					var rocky := MapData.is_rocky_desert(m.heights[i], sea)
+					want = MapData.Biome.ROCK_DESERT if rocky else MapData.Biome.DESERT
+				m.BIOME_DESERT:
+					want = MapData.Biome.DESERT
+			if want < 0:
+				continue
+			counts[want] = counts.get(want, 0) + 1
+			if d.biomes[i] != want:
+				wrong += 1
+		runner._check(
+			wrong == 0, "seed %d: тропические биомы на карте под своими номерами (ошибок %d)" % [seed_value, wrong]
+		)
+	for b in [MapData.Biome.JUNGLE, MapData.Biome.SAVANNA, MapData.Biome.DESERT, MapData.Biome.ROCK_DESERT]:
+		runner._check(counts.get(b, 0) > 0, "на картах seed 1–3 есть биом карты %d (%d клеток)" % [b, counts.get(b, 0)])
+	runner._check(
+		MapData.is_rocky_desert(0.9, 0.4) and not MapData.is_rocky_desert(0.42, 0.4), "плато — щебень, низина — пески"
+	)
+
+
+## Местность вблизи (#77): джунгли генератора — сплошной тропический лес (не болото), саванна — открытая
+## с акациями, жаркая пустыня без леса, широколиственный лес умеренных широт — не джунгли.
+func test_tropics_field() -> void:
+	var w = GameWorld.new(TROPICS_WORLD)
+	var m = w.map
+	var sea: float = w.params.sea_level
+	var stats := {}  # биом → [клеток, совпало]
+	for i in m.cell_count():
+		if (m.water[i] & (m.WATER_SEA | m.WATER_LAKE)) != 0:
+			continue
+		var b: int = m.biome[i]
+		var v := TerrainChunks.cell_field(m, i, sea)
+		var d := Ecotone.describe(v, 0.0, Vector2.ZERO)
+		var ok := true
+		match b:
+			m.BIOME_JUNGLE:
+				if m.temperature[i] < 21.0 or d.beach > 0.5:
+					continue  # у границы тропиков (20 °C) переход постепенный; у моря — пляж
+				ok = d.jungle > 0.5 and d.forest > 0.5 and d.swamp < 0.3
+			m.BIOME_SAVANNA:
+				ok = d.savanna > 0.5 and d.forest < 0.3 and d.grass > 0.3
+			m.BIOME_HOT_DESERT:
+				ok = d.forest < 0.05 and d.jungle < 0.05 and d.tropic > 0.9 and d.sand + d.hamada > 0.5
+			m.BIOME_BROADLEAF_FOREST, m.BIOME_MIXED_FOREST:
+				if m.temperature[i] > 18.0:
+					continue  # у самой границы тропиков переход постепенный
+				ok = d.tropic < 0.1
+			_:
+				continue
+		if not stats.has(b):
+			stats[b] = [0, 0]
+		stats[b][0] += 1
+		stats[b][1] += 1 if ok else 0
+	for b in [m.BIOME_JUNGLE, m.BIOME_SAVANNA, m.BIOME_HOT_DESERT, m.BIOME_BROADLEAF_FOREST]:
+		runner._check(stats.has(b), "в мире есть биом %s" % m.BIOME_NAMES[b])
+	for b in stats:
+		var share := float(stats[b][1]) / float(stats[b][0])
+		runner._check(share >= 0.9, "тропики: биом %s совпадает в %.0f%% клеток" % [m.BIOME_NAMES[b], share * 100.0])
+
+
+## Растения вблизи (#77): в джунглях — деревья джунглей и пальмы, без берёз и хвойных (замечание директора),
+## в саванне — акации, в жаркой пустыне — кактусы или колючие кусты.
+func test_tropics_plants() -> void:
+	var w = GameWorld.new(TROPICS_WORLD)
+	var m = w.map
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var data := MapData.new()
+	data.build(w, rng)
+	var checks := {
+		m.BIOME_JUNGLE: [["jungle", "jungle_low"], ["birch", "fir", "pine"]],
+		m.BIOME_SAVANNA: [["acacia"], ["birch", "fir", "pine"]],
+		m.BIOME_HOT_DESERT: [["cactus", "thorn"], ["birch", "fir", "pine", "oak"]],
+	}
+	for b in checks:
+		var cell := WorldView.biome_heart(m, b)
+		runner._check(cell.x >= 0, "есть участок биома %s" % m.BIOME_NAMES[b])
+		if cell.x < 0:
+			continue
+		var t := TerrainChunks.new()
+		t.setup(w, data, CELL_PX)
+		runner.root.add_child(t)
+		t.update_view(_view(Vector2(cell) + Vector2(0.5, 0.5)), ZOOM, true)
+		t.process_jobs(INF)
+		var kinds := _sprite_kinds(t, Rect2(Vector2(cell - Vector2i(2, 2)) * CELL_PX, Vector2(5, 5) * CELL_PX))
+		var want := false
+		for k in checks[b][0]:
+			want = want or kinds.has(k)
+		var banned: Array = []
+		for k in checks[b][1]:
+			if kinds.has(k):
+				banned.append("%s %d" % [k, kinds[k]])
+		var name: String = m.BIOME_NAMES[b]
+		runner._check(want, "%s: растут %s (%s)" % [name, "/".join(checks[b][0]), str(kinds)])
+		runner._check(banned.is_empty(), "%s: нет %s" % [name, ", ".join(banned)])
+		_free(t)
+
+
+## Край джунглей (#107, замечание директора): в клетках джунглей, которые граничат с другой сушей
+## (лес умеренных широт, горы, степь), тоже нет берёз и хвойных.
+func test_jungle_edge_no_birch() -> void:
+	var w = GameWorld.new(TROPICS_WORLD)
+	var m = w.map
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var data := MapData.new()
+	data.build(w, rng)
+	var edges: Array = []
+	for i in m.cell_count():
+		if edges.size() >= JUNGLE_EDGE_CELLS:
+			break
+		if m.biome[i] != m.BIOME_JUNGLE or m.water[i] != m.WATER_NONE:
+			continue
+		var x: int = i % m.width
+		var y: int = i / m.width
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if not m.in_bounds(x + d.x, y + d.y):
+				continue
+			var j: int = m.index(x + d.x, y + d.y)
+			var other: int = m.biome[j]
+			if m.water[j] == m.WATER_NONE and other != m.BIOME_JUNGLE and other != m.BIOME_SAVANNA:
+				edges.append(Vector2i(x, y))
+				break
+	runner._check(edges.size() > 0, "есть клетки джунглей на краю с другой сушей (%d)" % edges.size())
+	var banned := {}
+	var trees := 0
+	for cell in edges:
+		var t := TerrainChunks.new()
+		t.setup(w, data, CELL_PX)
+		runner.root.add_child(t)
+		t.update_view(_view(Vector2(cell) + Vector2(0.5, 0.5)), ZOOM, true)
+		t.process_jobs(INF)
+		var kinds := _sprite_kinds(t, Rect2(Vector2(cell) * CELL_PX, Vector2.ONE * CELL_PX))
+		for k in kinds:
+			if k in ["birch", "fir", "pine"]:
+				banned[k] = banned.get(k, 0) + kinds[k]
+			elif k in ["jungle", "jungle_low", "palm", "oak"]:
+				trees += kinds[k]
+		_free(t)
+	runner._check(trees > 0, "в краевых клетках джунглей растут деревья (%d)" % trees)
+	runner._check(banned.is_empty(), "на краю джунглей нет берёз и хвойных (%s)" % str(banned))
+
+
+## Сколько спрайтов каждого вида (по имени файла) стоит в прямоугольнике (пиксели мира).
+static func _sprite_kinds(t: TerrainChunks, rect_world: Rect2) -> Dictionary:
+	var k := TerrainChunks.LAB_CELL_PX / CELL_PX  # пиксели местности на пиксель мира
+	var rect := Rect2(rect_world.position * k, rect_world.size * k)
+	var files := {}
+	for kind in TerrainChunks.SPRITES:
+		files[TerrainChunks.SPRITES[kind][0]] = kind
+	var out := {}
+	for key in t.loaded:
+		for layer in [t.loaded[key]["plants"], t.loaded[key]["grass"]]:
+			for n in layer.get_children():
+				if n is Sprite2D and rect.has_point(n.position):
+					var kind: String = files.get(n.texture.resource_path, "?")
+					out[kind] = out.get(kind, 0) + 1
+	return out

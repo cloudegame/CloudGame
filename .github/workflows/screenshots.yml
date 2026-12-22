@@ -78,6 +78,10 @@ jobs:
           shoot world_terrain --seed=1 --zoom=4
           shoot world_river_close --seed=1 --zoom=8 --focus=river
           shoot world_mountains_close --seed=1 --zoom=8 --focus=mountain
+          # Тропики вблизи (#77): джунгли, саванна, жаркая пустыня — растения и земля без берёз и хвойных.
+          shoot world_jungle_close --seed=1 --zoom=4 --focus=jungle
+          shoot world_savanna_close --seed=1 --zoom=4 --focus=savanna
+          shoot world_hot_desert_close --seed=1 --zoom=4 --focus=hot_desert
           # Животные (#35): значки стад и стай на среднем масштабе, звери вблизи (летом и зимой — медведи спят).
           shoot world_animals_icons --seed=1 --days=150 --zoom=0.9 --center=260,130
           shoot world_animals --seed=1 --days=150 --zoom=3 --focus=animals
