@@ -15,6 +15,9 @@ const UI_THEME := preload("res://assets/ui/observer_theme.tres")
 const Tech = preload("res://scripts/sim/people/tech.gd")
 const Society = preload("res://scripts/sim/people/society.gd")
 const Chronicle = preload("res://scripts/sim/chronicle.gd")
+const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
+const State = preload("res://scripts/sim/people/state.gd")
+const StateLayer = preload("res://scripts/view/state_layer.gd")
 
 ## Слой карточки общины: выше подписей и значков карты (у них слой 1, #114).
 const CARD_LAYER := 2
@@ -33,6 +36,10 @@ const FIRE := Color("e0702a")
 const FIRE_CORE := Color("ffd27a")
 const SHADOW := Color(0.11, 0.16, 0.25, 0.35)
 const SELECT_RING := Color("ffd98a")
+## Политическая карта (MapMarks): кольцо выбранной общины, название поселения под значком / над столицей.
+const MARK_SELECT_R := 11.0
+const MARK_NAME_BELOW := 14.0
+const MARK_CAPITAL_NAME := Vector2(0, -18)
 const HUNGRY_RING := Color("d8342a")  # голодная община (сытость ниже HUNGRY_SATIETY)
 const HUNGRY_SATIETY := 0.9
 const TRAIL := Color(1.0, 0.96, 0.84, 0.85)  # пунктир кочевья
@@ -65,6 +72,9 @@ const CARD_CHRONICLE := 3  # в карточке — столько послед
 
 var world
 var cell_px := 8.0
+## Политическая карта (#154): общины — значками MapMarks художника: столицы — частокол (раннее государство)
+## или шатёр вождя (союз племён) цвета государства, остальные — по численности (стоянка, деревня, село, город).
+var political := false
 var selected = null  # выбранная община (Community) или null
 ## Рисует ли кольцо выбранной общины слой стоянок под постройками (CampLayer.ring_drawn): тогда здесь — нет.
 var ring_below := Callable()
@@ -195,6 +205,10 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var area := _view.grow(ICON_PX * k * 2.0)
+	if political:
+		_draw_marks(k, area)
+		return
+	self_modulate = Color.WHITE
 	for c in world.people.alive_communities():
 		if has_trail(c) and not (_blend > 0.0 and c == selected):
 			_draw_trail(c, k, _alpha)
@@ -216,6 +230,42 @@ func _draw() -> void:
 			var nbase := base + Vector2((size.x - nsize.x) * 0.5, font.get_height(ICON_FONT))
 			draw_string_outline(font, nbase, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
 			draw_string(font, nbase, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, Color(ICON_TEXT, _alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Значки политической карты (MapMarks): столица — значок государства и название поселения над ним
+## (MARK_CAPITAL_NAME), остальные — по численности, название поселения под значком. Прозрачность — self_modulate.
+func _draw_marks(k: float, area: Rect2) -> void:
+	self_modulate = Color(1, 1, 1, _alpha)
+	var capitals := {}  # id рода → государство, чья это столица
+	var st = world.get("states")
+	if st != null:
+		for s in st.alive_states():
+			capitals[s.capital_id] = s
+	var font := ThemeDB.fallback_font
+	var outline := Color(MapMarks.COLOR_PAPER, 0.85)
+	for c in world.people.alive_communities():
+		var center := icon_center(c)
+		if not area.has_point(center):
+			continue
+		draw_set_transform(center, 0.0, Vector2(k, k))
+		if c == selected:
+			draw_circle(Vector2.ZERO, MARK_SELECT_R, SELECT_RING)
+		var s = capitals.get(c.id)
+		var base := Vector2(0, MARK_NAME_BELOW)
+		if s != null:
+			var kind := MapMarks.Capital.STATE if s.kind == State.KIND_EARLY else MapMarks.Capital.CHIEFDOM
+			MapMarks.draw_capital(self, StateLayer.color_of(s), kind)
+			base = MARK_CAPITAL_NAME
+		else:
+			MapMarks.draw_settlement(self, MapMarks.settlement_tier(c.headcount()))
+		if c.settlement == null:
+			continue
+		var sname: String = c.settlement.name
+		var nsize := font.get_string_size(sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
+		var nb := base + Vector2(-nsize.x * 0.5, font.get_ascent(ICON_FONT) * 0.5)
+		draw_string_outline(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
+		draw_string(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, MapMarks.COLOR_INK)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

@@ -6,6 +6,10 @@ extends RefCounted
 ## Режим early (params.early, #143) — поселение первых эпох на карте мира вблизи: жилища кругом костра,
 ## тропинки, рабочие места по занятиям общины (см. раздел «Поселение первых эпох» ниже).
 ## Точки рабочих мест раздаёт take_spot(): на одной точке — один работник, пока есть свободные.
+## Столица (params.capital, #154): «state» — столица раннего государства: дом правителя в глубине за костром,
+## знамя у крыльца, капище с идолом и огнями за кругом жилищ, частокол вокруг жилищ с воротами там, где его
+## пересекают тропы; «chiefdom» — ставка вождя союза племён: шатёр вождя, тотем и знамя у входа, поодаль
+## круг менгиров с огнём. Всё — в словаре capital (см. _early_capital_core).
 ##
 ## Схема (поля с одной стороны, лес с другой; сторону выбирает seed):
 ##   поля с межами | избы вдоль главной улицы и задних улиц, рынок и площадь с колодцем | места лесорубов, лес
@@ -173,6 +177,36 @@ const HUNT_APART := 1.0  # тропы собирателей и охотнико
 const FOREST_SPOTS := [Vector2(-9, 3), Vector2(9, -2), Vector2(0, 9)]
 const FOREST_RECT := Rect2(-14, -8, 28, 20)  # место работы у леса (от его середины)
 # Размер на экране и точка привязки спрайтов первых эпох, пиксели местности (README набора early, /3).
+## Столица (#154): размер на экране и привязка спрайтов набора state (README набора, /3), пиксели местности.
+const CAPITAL_FOOT := {
+	"chief_house": [Vector2(68, 54), Vector2(34, 50.7)],
+	"chief_hut": [Vector2(50, 48), Vector2(25, 45.3)],
+	"banner_pole": [Vector2(18, 52), Vector2(9, 50)],
+	"totem": [Vector2(22, 52), Vector2(11, 50)],
+	"shrine_ground": [Vector2(64, 43), Vector2(32, 21.3)],
+	"menhir": [Vector2(12, 22), Vector2(6, 20)],
+}
+const CHIEF_HOUSE_SCALE := 1.15  # дом правителя чуть крупнее (главное здание, как в витрине)
+const CAPITAL_HOUSE_R := 40.0  # дом правителя / шатёр вождя — на столько за костром (по сплюснутому кругу)…
+const CAPITAL_HOUSE_TRIES := 16  # …направления: сначала прямо за костром, затем в стороны по PI/8
+const CAPITAL_SIDE_GAP := 8.0  # знамя и тотем — на столько сбоку от дома…
+const CAPITAL_SIDE_TRIES := 4  # …не встали — пробуем столько раз дальше вбок на CAPITAL_SIDE_STEP…
+const CAPITAL_SIDE_STEP := 8.0
+const CAPITAL_SIDE_DY := [4.0, -12.0, -26.0]  # …и выше вдоль стены дома (от его основания)
+## Запасные места знамени и тотема перед домом (от его основания).
+const CAPITAL_FRONT := [Vector2(26, 26), Vector2(40, 34), Vector2(14, 44)]
+const SHRINE_OUT := 30.0  # капище — за кругом жилищ на столько (не вышло — ещё на столько же дальше)…
+const SHRINE_RINGS := 3  # …и так до стольких кругов
+const CHIEFDOM_SHRINE_SCALE := 0.9  # площадка круга менгиров
+const SHRINE_IDOL := Vector2(0, 1.3)  # идол — от середины площадки
+const SHRINE_FIRES := [Vector2(-11.3, 2.7), Vector2(11.3, 2.7)]  # огни в ямах капища — от середины
+const MENHIRS := [Vector2(-17, -6), Vector2(-6, -11), Vector2(7, -11), Vector2(18, -5), Vector2(-15, 7), Vector2(16, 8)]
+const MENHIR_FIRE := Vector2(0, 3)
+const PALISADE_MARGIN := 12.0  # частокол — на столько за жилищами и вещами
+const PALISADE_MIN := Vector2i(4, 3)  # частокол не меньше стольких секций
+## Секция частокола на земле (от точки секции): горизонтальная — без концов (там углы с вертикальными).
+const PALISADE_H_FOOT := Rect2(5, -10, 14, 12)
+const PALISADE_V_FOOT := Rect2(-4, 0, 8, 24)
 const EARLY_FOOT := {
 	"hearth": [Vector2(16, 18), Vector2(8, 15)],
 	"drying_rack": [Vector2(36, 28), Vector2(18, 26)],
@@ -213,6 +247,12 @@ var plants: Array = []
 ## Деревья: {kind, pos, scale, flip}.
 var trees: Array = []
 var early := false  # поселение первых эпох (карта мира вблизи, #143)
+## Столица (#154): {} — не столица; иначе {kind: "state" | "chiefdom", house: {kind, base, rect, scale},
+## banner: {pos, rect}, totem: {pos, rect} (у союза), shrine: {center, rect, scale, idol (у государства),
+## fires: [точки огня], menhirs: [точки камней] (у союза)}, palisade (у государства): {rect, sections:
+## [{kind: palisade_h | palisade_v | palisade_gate, pos, foot}]}}. Точки — от костра; shrine и palisade
+## могут отсутствовать, если места не нашлось.
+var capital := {}
 
 ## Граф дорожек: узлы и соседи (индексы). Рабочие места на поле — узлы без нарисованной тропы.
 var nodes := PackedVector2Array()
@@ -849,9 +889,17 @@ func _generate_early(params: Dictionary) -> void:
 	center = Vector2.ZERO
 	market_spot = center
 	_solids.append(_early_foot("hearth", Vector2.ZERO))
+	var cap_kind: String = params.get("capital", "")
+	if cap_kind != "":
+		_early_capital_core(cap_kind)
 	_early_dwellings(maxi(int(params.get("dwellings", 1)), 0), params.get("dwelling_size", Vector2(36, 34)))
+	if capital.has("house"):
+		_early_trail(capital["house"]["door"], Vector2.ZERO)
 	for h in houses:
 		_early_trail(h.door, Vector2.ZERO)
+	# Капище — сразу за кругом жилищ, пока рядом есть место (делянкам и загону хватит и дальше).
+	if cap_kind != "":
+		_early_shrine()
 	var plots: int = maxi(int(params.get("plots", 0)), 0)
 	if plots > 0:
 		_early_plots(plots)
@@ -862,7 +910,11 @@ func _generate_early(params: Dictionary) -> void:
 	var gather := _early_forest_work("gatherer", clear - GATHER_IN, OPEN_REACH.x, INF)
 	if profs.has("hunter"):
 		_early_forest_work("hunter", clear + HUNT_OUT, OPEN_REACH.y, gather)
+	if cap_kind != "" and not capital.has("shrine"):
+		_early_shrine()  # не встало до рабочих мест — ищем место после них
 	_early_things(houses.size(), params.get("steppe", false))
+	if cap_kind == "state":
+		_early_palisade()
 
 
 ## Точка на сплюснутом круге: направление ang, радиус r.
@@ -1227,6 +1279,155 @@ func _early_things(nd: int, steppe: bool) -> void:
 			objects.append({"kind": kind, "pos": pos, "rect": rect, "flip": flip, "flip_v": false})
 			_solids.append(rect)
 			break
+
+
+## --- Столица (#154) ---
+
+
+## Прямоугольник спрайта набора state kind с основанием pos и масштабом k (от костра).
+static func capital_foot(kind: String, pos: Vector2, k := 1.0) -> Rect2:
+	var foot: Array = CAPITAL_FOOT[kind]
+	return Rect2(pos - foot[1] * k, foot[0] * k)
+
+
+## Дом правителя (или шатёр вождя) за костром, знамя у крыльца (и тотем у шатра) — до жилищ, чтобы им
+## досталось место в глубине стоянки.
+func _early_capital_core(kind: String) -> void:
+	capital = {"kind": kind}
+	var house := "chief_house" if kind == "state" else "chief_hut"
+	var k := CHIEF_HOUSE_SCALE if kind == "state" else 1.0
+	for t in CAPITAL_HOUSE_TRIES:
+		var ang := -PI * 0.5 + PI / 8.0 * ceili(t / 2.0) * (1.0 if t % 2 == 1 else -1.0)
+		var base := ring_point(ang, CAPITAL_HOUSE_R).round()
+		var rect := capital_foot(house, base, k)
+		if not _dry_rect(rect) or not _fits_solids(rect.grow(EARLY_GAP)):
+			continue
+		var door := (base * EARLY_DOOR).round()
+		capital["house"] = {"kind": house, "base": base, "rect": rect, "scale": k, "door": door}
+		_solids.append(rect)
+		break
+	if not capital.has("house"):
+		return
+	var h: Dictionary = capital["house"]
+	var half: float = h["rect"].size.x * 0.5
+	var b: Vector2 = h["base"]
+	# Знамя у крыльца (у дома — справа, у шатра — слева), тотем — с другой стороны входа.
+	var sides := [1.0, -1.0] if kind == "state" else [-1.0, 1.0]
+	var banner := _side_thing("banner_pole", b, half, sides)
+	if not banner.is_empty():
+		capital["banner"] = banner
+	if kind == "chiefdom":
+		var totem := _side_thing("totem", b, half, [-sides[0], sides[0]])
+		if not totem.is_empty():
+			capital["totem"] = totem
+
+
+## Вещь kind сбоку от дома с основанием b и полушириной half: пробует стороны sides (1 — справа, −1 — слева).
+func _side_thing(kind: String, b: Vector2, half: float, sides: Array) -> Dictionary:
+	var w: float = CAPITAL_FOOT[kind][0].x
+	for dy in CAPITAL_SIDE_DY:
+		for t in CAPITAL_SIDE_TRIES:
+			for sd in sides:
+				var off := Vector2(sd * (half + CAPITAL_SIDE_GAP + w * 0.5 + CAPITAL_SIDE_STEP * t), dy)
+				var pos := (b + off).round()
+				var rect := capital_foot(kind, pos)
+				if _dry_rect(rect) and _fits_solids(rect.grow(1.0)):
+					_solids.append(rect)
+					return {"pos": pos, "rect": rect}
+	# По бокам места нет (вода, знамя) — перед домом, у входа, по бокам от костра.
+	for off in CAPITAL_FRONT:
+		for sd in sides:
+			var pos := (b + Vector2(sd * off.x, off.y)).round()
+			var rect := capital_foot(kind, pos)
+			if _dry_rect(rect) and _fits_solids(rect.grow(1.0)):
+				_solids.append(rect)
+				return {"pos": pos, "rect": rect}
+	return {}
+
+
+## Капище (у государства — идол и два огня, у союза — круг менгиров с огнём) за кругом жилищ, тропа к нему.
+func _early_shrine() -> void:
+	var state: bool = capital.get("kind", "") == "state"
+	var k := 1.0 if state else CHIEFDOM_SHRINE_SCALE
+	var a0 := _rng.randf() * TAU
+	for t in EXIT_ANGLES * SHRINE_RINGS:
+		var out := SHRINE_OUT * (1 + t / EXIT_ANGLES)
+		var pos := ring_point(a0 + TAU * t / EXIT_ANGLES, _ring_out + out).round()
+		var rect := capital_foot("shrine_ground", pos, k)
+		var front := pos + Vector2(0, rect.size.y * 0.5 + 2.0)
+		if not _free_rect(rect):
+			continue
+		var e := _reachable(front)
+		if e < -1:
+			continue
+		_solids.append(rect)
+		_trail_via_exit(e, front)
+		var sh := {"center": pos, "rect": rect, "scale": k, "fires": [], "menhirs": []}
+		if state:
+			sh["idol"] = pos + SHRINE_IDOL
+			for f in SHRINE_FIRES:
+				sh["fires"].append(pos + f * k)
+		else:
+			for m in MENHIRS:
+				sh["menhirs"].append(pos + m)
+			sh["fires"].append(pos + MENHIR_FIRE)
+		capital["shrine"] = sh
+		return
+
+
+## Частокол столицы раннего государства: прямоугольник секций по FENCE_STEP вокруг жилищ, дома правителя и
+## вещей у костра. Секция не ставится в воду, на постройки и рабочие места; где секцию пересекает тропа —
+## ворота (на горизонтальной стене, одни на несколько секций подряд) или проход (на вертикальной).
+func _early_palisade() -> void:
+	var box := _early_foot("hearth", Vector2.ZERO)
+	for hh in houses:
+		box = box.merge(hh.rect)
+	for o in objects:
+		box = box.merge(o.rect)
+	for key in ["house", "banner"]:
+		if capital.has(key):
+			box = box.merge(capital[key]["rect"])
+	box = box.grow(PALISADE_MARGIN)
+	var nx := maxi(ceili(box.size.x / FENCE_STEP), PALISADE_MIN.x)
+	var ny := maxi(ceili(box.size.y / FENCE_STEP), PALISADE_MIN.y)
+	var tl := (box.get_center() - Vector2(nx, ny) * FENCE_STEP * 0.5).round()
+	var sections: Array = []
+	var gates := 0
+	for row in [0, ny]:
+		var prev_gate := false
+		for i in nx:
+			var pos := tl + Vector2(i * FENCE_STEP, row * FENCE_STEP)
+			var foot := Rect2(pos + PALISADE_H_FOOT.position, PALISADE_H_FOOT.size)
+			if not _dry_rect(foot) or not _fits_solids(foot):
+				prev_gate = false
+				continue
+			if _hits_trails(foot):
+				if not prev_gate:
+					sections.append({"kind": "palisade_gate", "pos": pos, "foot": foot})
+					gates += 1
+				prev_gate = true
+				continue
+			prev_gate = false
+			sections.append({"kind": "palisade_h", "pos": pos, "foot": foot})
+	for col in [0, nx]:
+		for j in ny:
+			var pos := tl + Vector2(col * FENCE_STEP, j * FENCE_STEP)
+			var foot := Rect2(pos + PALISADE_V_FOOT.position, PALISADE_V_FOOT.size)
+			if _dry_rect(foot) and _fits_solids(foot) and not _hits_trails(foot):
+				sections.append({"kind": "palisade_v", "pos": pos, "foot": foot})
+	# Ни одна тропа не пересекла стену — ворота в нижней стене, ближе к середине.
+	if gates == 0:
+		var best := -1
+		for k in sections.size():
+			var sc: Dictionary = sections[k]
+			if sc["kind"] == "palisade_h" and sc["pos"].y > 0.0:
+				if best < 0 or absf(sc["pos"].x + FENCE_STEP * 0.5) < absf(sections[best]["pos"].x + FENCE_STEP * 0.5):
+					best = k
+		if best >= 0:
+			sections[best]["kind"] = "palisade_gate"
+	for sc in sections:
+		_solids.append(sc["foot"])
+	capital["palisade"] = {"rect": Rect2(tl, Vector2(nx, ny) * FENCE_STEP), "sections": sections}
 
 
 func _early_foot(kind: String, pos: Vector2) -> Rect2:
