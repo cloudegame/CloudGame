@@ -85,6 +85,10 @@ const STEP_LAKE := 4
 const TERRITORY_YEARS := 5
 ## Сглаживание границ: столько проходов «большинства соседей» (3×3).
 const SMOOTH_PASSES := 1
+## Пересчёт территории идёт по дням (#162): за день — столько клеток поиска по цене пути (~0,5–1 мс)
+## и столько строк сглаживания. Границы на карте обновляются через несколько игровых дней после шага года.
+const TERRITORY_CELLS_PER_DAY := 500
+const TERRITORY_ROWS_PER_DAY := 16
 const COLORS := 8  # цветов государств на карте (палитра художника)
 const COLOR_NEAR := 160.0  # государства ближе стольких клеток (столицы) не берут один цвет
 
@@ -145,12 +149,14 @@ var _member_of := {}  # id рода → id государства
 var _next_id := 1
 var _era_rank := {}  # id эпохи → номер по порядку
 var _step_cost := PackedByteArray()  # клетка → цена шага (0 — море)
+var _diag_cost := PackedByteArray()  # клетка → цена шага по диагонали (в ~1.5 раза дороже: области без ромбов)
 var _cells := {}  # id рода → клетка его стоянки при последнем пересчёте территории (род перешёл — пересчитать)
 var _by_id := {}  # id рода → род: составляется раз за шаг года (people.community_by_id — линейный поиск)
 var _left := {}  # id рода → [id государства, год]: род вышел из государства (возврат — не раньше REJOIN_YEARS)
 var _box := Rect2i()  # рамка занятых клеток при последнем пересчёте территории
 var _borders := {}  # снимок границ для версии _borders_version (одинаковые снимки — общий словарь)
 var _borders_version := -1
+var _job := {}  # незаконченный пересчёт территории (доделывается по дням, см. step_day)
 
 
 func _init(world_map, world_rng: RandomNumberGenerator, world_people) -> void:
@@ -218,7 +224,7 @@ func step_year(cal) -> void:
 			summarize(s)
 			_maybe_decree(s)
 	if _dirty or year - territory_year >= TERRITORY_YEARS:
-		compute_territory()
+		_begin_territory()  # доделают шаги дней (step_day)
 
 
 ## Словарь id → род на этот шаг (рода не появляются и не исчезают внутри шага государств).
@@ -956,15 +962,37 @@ func reach_of(s, c) -> int:
 
 ## Зоны влияния: поиск по цене пути от всех родов всех государств сразу. Клетка достаётся роду, у которого
 ## «запас» (досягаемость − цена пути) больше; без запаса — ничья. Затем границы сглаживаются.
+## Здесь — сразу целиком (тесты, отладка); в игре шаг года начинает пересчёт, а дни его доделывают (#162).
 func compute_territory() -> void:
+	_begin_territory()
+	while not _job.is_empty():
+		_advance_territory(1 << 30, 1 << 30)
+
+
+## Шаг дня (подписка на планировщик): доделать начатый пересчёт территории понемногу — шаг года не подвисает.
+## Сколько работы за день — константы TERRITORY_*_PER_DAY (не время: мир детерминирован).
+func step_day(_cal = null) -> void:
+	if not _job.is_empty():
+		_advance_territory(TERRITORY_CELLS_PER_DAY, TERRITORY_ROWS_PER_DAY)
+
+
+## Идёт ли пересчёт территории (границы на карте — ещё прежние).
+func territory_pending() -> bool:
+	return not _job.is_empty()
+
+
+## Начать пересчёт территории: снять источники (стоянки родов и их досягаемость) на этот момент.
+## Прежняя территория остаётся, пока новая не готова; начатый раньше пересчёт отменяется.
+func _begin_territory() -> void:
 	_dirty = false
 	territory_year = year
-	regions.fill(NONE)
 	_cells = {}
-	_box = Rect2i()
+	_job = {}
 	var live := alive_states()
-	version += 1
 	if live.is_empty():
+		regions.fill(NONE)
+		_box = Rect2i()
+		version += 1
 		return
 	var top := int(TERR_MAX * CAPITAL_REACH * EARLY_REACH * STEP_FLAT) + 1
 	# Цена в очереди — «потрачено от запаса»: старт рода = top − досягаемость, клетка доступна до top.
@@ -973,6 +1001,9 @@ func compute_territory() -> void:
 	cost.fill(1 << 30)
 	var source := PackedByteArray()  # клетки стоянок родов: сглаживание их не трогает
 	source.resize(map.cell_count())
+	var reg := PackedInt32Array()
+	reg.resize(map.cell_count())
+	reg.fill(NONE)
 	var buckets: Array = []
 	for i in top + 1:
 		buckets.append([])
@@ -987,79 +1018,200 @@ func compute_territory() -> void:
 			_cells[id] = c.cell
 			if start < cost[i]:
 				cost[i] = start
-				regions[i] = s.id
+				reg[i] = s.id
 				buckets[start].append(i)
+	_job = {
+		"top": top,
+		"cost": cost,
+		"source": source,
+		"reg": reg,
+		"buckets": buckets,
+		"b": 0,  # текущая корзина (цена)
+		"j": 0,  # место в ней
+		"lo": Vector2i(map.width, map.height),  # рамка занятых клеток
+		"hi": Vector2i(-1, -1),
+		"pass": -1,  # проход сглаживания (-1 — ещё поиск)
+		"row": 0,
+		"out": PackedInt32Array(),
+	}
+
+
+## Продолжить пересчёт: не больше cells клеток поиска и rows строк сглаживания. Готово — новая территория.
+func _advance_territory(cells: int, rows: int) -> void:
+	var job := _job
+	if job["pass"] < 0:
+		_search(job, cells)
+		if job["b"] <= job["top"]:
+			return
+		var lo: Vector2i = job["lo"]
+		var hi: Vector2i = job["hi"]
+		# Рамка занятых клеток (с полем в клетку): сглаживание только в ней.
+		job["box"] = Rect2i(lo - Vector2i.ONE, hi - lo + Vector2i(3, 3)) if hi.x >= 0 else Rect2i()
+		job["pass"] = 0
+		job["row"] = 0
+		job["out"] = (job["reg"] as PackedInt32Array).duplicate()
+		job["buckets"] = []
+		job["cost"] = PackedInt32Array()
+	var box: Rect2i = job["box"]
+	var y0 := maxi(1, box.position.y)
+	var y1 := mini(map.height - 1, box.end.y)
+	while job["pass"] < SMOOTH_PASSES:
+		var from: int = maxi(y0, job["row"])
+		var to := mini(y1, from + rows)
+		if from < to:
+			_smooth_rows(job, box, from, to)
+			rows -= to - from
+		job["row"] = to
+		if to < y1:
+			return
+		# Проход закончен: следующий читает его итог.
+		job["reg"] = job["out"]
+		job["pass"] += 1
+		job["row"] = 0
+		if job["pass"] < SMOOTH_PASSES:
+			job["out"] = (job["reg"] as PackedInt32Array).duplicate()
+		if rows <= 0 and job["pass"] < SMOOTH_PASSES:
+			return
+	regions = job["reg"]
+	_box = box.intersection(Rect2i(0, 0, map.width, map.height)) if box.size.x > 0 else Rect2i()
+	version += 1
+	_job = {}
+
+
+## Поиск по цене пути (корзины по цене): разобрать не больше budget клеток. Возвращает, сколько разобрано.
+## Порядок обхода тот же, что за один раз: итог не зависит от того, по скольку клеток в день.
+func _search(job: Dictionary, budget: int) -> int:
 	var w: int = map.width
 	var h: int = map.height
-	var box := Rect2i()  # рамка занятых клеток: сглаживание только в ней
-	var lo := Vector2i(w, h)
-	var hi := Vector2i(-1, -1)
-	for b in top + 1:
+	var top: int = job["top"]
+	var cost: PackedInt32Array = job["cost"]
+	var source: PackedByteArray = job["source"]
+	var reg: PackedInt32Array = job["reg"]
+	var buckets: Array = job["buckets"]
+	# Массивы забираются из задания на время поиска: иначе первая запись копировала бы их целиком.
+	job["cost"] = null
+	job["reg"] = null
+	# Локальные ссылки и смещения соседей: внутренний цикл — самое дорогое место пересчёта (#162).
+	var step_cost := _step_cost
+	var diag_cost := _diag_cost
+	var off := PackedInt32Array([1, -1, w, -w, w + 1, w - 1, -w + 1, -w - 1])
+	var lo: Vector2i = job["lo"]
+	var hi: Vector2i = job["hi"]
+	var lo_x := lo.x
+	var lo_y := lo.y
+	var hi_x := hi.x
+	var hi_y := hi.y
+	var b: int = job["b"]
+	var j: int = job["j"]
+	var done := 0
+	while b <= top and done < budget:
 		var bucket: Array = buckets[b]
-		var j := 0
-		while j < bucket.size():
+		while j < bucket.size() and done < budget:
 			var i: int = bucket[j]
 			j += 1
 			if cost[i] != b:
 				continue
+			done += 1
 			var x: int = i % w
 			var y: int = i / w
-			lo = Vector2i(mini(lo.x, x), mini(lo.y, y))
-			hi = Vector2i(maxi(hi.x, x), maxi(hi.y, y))
+			if x < lo_x:
+				lo_x = x
+			if x > hi_x:
+				hi_x = x
+			if y < lo_y:
+				lo_y = y
+			if y > hi_y:
+				hi_y = y
+			var id: int = reg[i]
+			if x > 0 and y > 0 and x < w - 1 and y < h - 1:
+				# Внутри карты: все 8 соседей есть, без проверок края.
+				for d in 8:
+					var ni: int = i + off[d]
+					var step: int = step_cost[ni] if d < 4 else diag_cost[ni]
+					if step == 0:
+						continue
+					var nc: int = b + step
+					# Стоянку рода не забирает соседнее государство, даже если его путь туда дешевле.
+					if nc <= top and nc < cost[ni] and source[ni] == 0:
+						cost[ni] = nc
+						reg[ni] = id
+						buckets[nc].append(ni)
+				continue
 			for d in 8:
 				var nx: int = x + DX8[d]
 				var ny: int = y + DY8[d]
 				if nx < 0 or ny < 0 or nx >= w or ny >= h:
 					continue
 				var ni: int = ny * w + nx
-				var step: int = _step_cost[ni]
+				var step: int = step_cost[ni] if d < 4 else diag_cost[ni]
 				if step == 0:
 					continue
-				if d >= 4:
-					step = (step * 3) >> 1  # по диагонали дороже в ~1.5 раза (почти √2): области без ромбов
 				var nc: int = b + step
-				# Стоянку рода не забирает соседнее государство, даже если его путь туда дешевле.
 				if nc <= top and nc < cost[ni] and source[ni] == 0:
 					cost[ni] = nc
-					regions[ni] = regions[i]
+					reg[ni] = id
 					buckets[nc].append(ni)
-		buckets[b] = []
-	box = Rect2i(lo - Vector2i.ONE, hi - lo + Vector2i(3, 3))
-	_box = box.intersection(Rect2i(0, 0, w, h)) if hi.x >= 0 else Rect2i()
-	for k in SMOOTH_PASSES:
-		_smooth(source, box)
+		if j >= bucket.size():
+			buckets[b] = []
+			b += 1
+			j = 0
+	job["b"] = b
+	job["j"] = j
+	job["lo"] = Vector2i(lo_x, lo_y)
+	job["hi"] = Vector2i(hi_x, hi_y)
+	job["cost"] = cost
+	job["reg"] = reg
+	return done
 
 
-## Сглаживание в рамке box: клетка суши берёт значение большинства (≥ 5 из 8) её соседей;
-## клетки стоянок родов не меняются.
-func _smooth(source: PackedByteArray, box: Rect2i) -> void:
+## Сглаживание строк [from, to) рамки box: клетка суши берёт значение большинства (≥ 5 из 8) её соседей
+## (читается job.reg, пишется job.out); клетки стоянок родов не меняются.
+func _smooth_rows(job: Dictionary, box: Rect2i, from: int, to: int) -> void:
 	var w: int = map.width
-	var h: int = map.height
-	var out := regions.duplicate()
-	for y in range(maxi(1, box.position.y), mini(h - 1, box.end.y)):
+	var reg: PackedInt32Array = job["reg"]
+	var out: PackedInt32Array = job["out"]
+	job["out"] = null  # забрать на время записи (без копии)
+	var source: PackedByteArray = job["source"]
+	var step_cost := _step_cost
+	var off := PackedInt32Array([-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1])
+	var x0 := maxi(1, box.position.x)
+	var x1 := mini(w - 1, box.end.x)
+	for y in range(from, to):
 		var row := y * w
-		for x in range(maxi(1, box.position.x), mini(w - 1, box.end.x)):
+		for x in range(x0, x1):
 			var i := row + x
-			var a := regions[i]
+			var a := reg[i]
 			# Внутри области (все 4 соседа те же) менять нечего — быстрый выход для большинства клеток.
-			if regions[i - 1] == a and regions[i + 1] == a and regions[i - w] == a and regions[i + w] == a:
+			if reg[i - 1] == a and reg[i + 1] == a and reg[i - w] == a and reg[i + w] == a:
 				continue
-			if _step_cost[i] == 0 or source[i] == 1:
+			if step_cost[i] == 0 or source[i] == 1:
 				continue
-			var counts := {}
-			for dy in range(-1, 2):
-				for dx in range(-1, 2):
-					if dx == 0 and dy == 0:
-						continue
-					var j := i + dy * w + dx
-					if _step_cost[j] == 0:
-						continue
-					var v := regions[j]
-					counts[v] = counts.get(v, 0) + 1
-			for v in counts:
-				if counts[v] >= 5 and v != a:
-					out[i] = v
-	regions = out
+			# Большинство ≥ 5 из 8 может быть только у одного значения: кандидат — голосованием
+			# Бойера — Мура, затем подсчёт (без словаря на каждую клетку).
+			var cand := 0
+			var votes := 0
+			for d in 8:
+				var j := i + off[d]
+				if step_cost[j] == 0:
+					continue
+				var v := reg[j]
+				if votes == 0:
+					cand = v
+					votes = 1
+				elif v == cand:
+					votes += 1
+				else:
+					votes -= 1
+			if votes == 0 or cand == a:
+				continue
+			var n := 0
+			for d in 8:
+				var j := i + off[d]
+				if step_cost[j] != 0 and reg[j] == cand:
+					n += 1
+			if n >= 5:
+				out[i] = cand
+	job["out"] = out
 
 
 ## Цена шага по каждой клетке (карта не меняется): 0 — море, дальше по биому, реке и озеру.
@@ -1084,6 +1236,9 @@ func _init_costs() -> void:
 		if (wf & WorldMap.WATER_LAKE) != 0:
 			c += STEP_LAKE
 		_step_cost[i] = c
+	_diag_cost.resize(n)
+	for i in n:
+		_diag_cost[i] = (_step_cost[i] * 3) >> 1
 
 
 ## Клеток у государства s (по последнему пересчёту территории).

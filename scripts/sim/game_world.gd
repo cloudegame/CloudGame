@@ -52,8 +52,10 @@ func _init(p = null) -> void:
 	scheduler.subscribe(Scheduler.Period.MONTHLY, people.step_month)
 	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_year)
 	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_develop)  # технологии, оседание, рост (G3–G4)
+	scheduler.subscribe(Scheduler.Period.DAILY, people.step_day)  # места для новых поселений — заранее (#162)
 	states = States.new(map, rng, people)
 	scheduler.subscribe(Scheduler.Period.YEARLY, states.step_year)  # государства (H1), после развития общин
+	scheduler.subscribe(Scheduler.Period.DAILY, _step_states_day)  # пересчёт территории — понемногу по дням (#162)
 	chronicle = people.chronicle
 	history = History.new()
 	history.record(calendar.year(), people, disasters, states)
@@ -71,6 +73,16 @@ func step_day() -> void:
 func step_days(n: int) -> void:
 	for i in n:
 		scheduler.step_day()
+
+
+## Шаг дня государств: доделать начатый в шаге года пересчёт территории. Готово — новые границы идут
+## и в снимок истории этого года (он записан 1 января, пока границы были прежние).
+func _step_states_day(cal) -> void:
+	if not states.territory_pending():
+		return
+	states.step_day(cal)
+	if not states.territory_pending():
+		history.refresh_borders(cal.year(), states)
 
 
 ## Снимок истории на начало нового года (после шага всех годовых систем).

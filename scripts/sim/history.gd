@@ -55,6 +55,12 @@ func record(year: int, people, disasters = null, states = null) -> void:
 		_thin()
 
 
+## Границы государств пересчитаны (по дням, после шага года): обновить их в снимке года year, если он последний.
+func refresh_borders(year: int, states) -> void:
+	if not snapshots.is_empty() and snapshots[-1]["year"] == year:
+		snapshots[-1]["borders"] = states.borders_snapshot()
+
+
 func last() -> Dictionary:
 	return snapshots[-1] if not snapshots.is_empty() else {}
 
