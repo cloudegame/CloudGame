@@ -182,6 +182,10 @@ func _ready() -> void:
 	# Подписи — в координатах экрана (постоянный размер), под строкой подсказки.
 	var labels_canvas := CanvasLayer.new()
 	add_child(labels_canvas)
+	# Подписи катаклизмов — тоже на слое экрана, под подписями карты: ночное затемнение их не гасит (#164).
+	var disaster_labels := Node2D.new()
+	labels_canvas.add_child(disaster_labels)
+	disaster_layer.set_label_node(disaster_labels)
 	label_layer = Node2D.new()
 	labels_canvas.add_child(label_layer)
 	label_layer.draw.connect(_draw_labels)

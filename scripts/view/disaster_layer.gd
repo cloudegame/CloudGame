@@ -3,7 +3,8 @@ extends Node2D
 ##
 ## Засуха и холодная зима этого года — полупрозрачный круг над областью события с пунктирным краем
 ## и подписью («Засуха, год 12»). Подпись всегда одного размера на экране. Пока событий нет — пусто.
-## Под значками общин и зверей, над картой.
+## Круги — под значками общин и зверей, над картой. Подписи — в узле label_node на слое экрана (если он задан),
+## чтобы ночное затемнение карты их не гасило (#164).
 
 const Disasters = preload("res://scripts/sim/disasters.gd")
 
@@ -31,6 +32,14 @@ var _view := Rect2()
 var _zoom := 1.0
 var _alpha := 1.0
 var _shown_year := -1
+## Узел подписей в координатах экрана (на CanvasLayer, вне ночного затемнения). Без него подписи — в слое мира.
+var label_node: Node2D
+
+
+## Подписи рисовать в узле node (координаты экрана) вместо слоя мира.
+func set_label_node(node: Node2D) -> void:
+	label_node = node
+	label_node.draw.connect(_draw_screen_labels)
 
 
 func setup(w, world_cell_px: float) -> void:
@@ -45,6 +54,8 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	_alpha = lerpf(1.0, TERRAIN_ALPHA, blend)
 	_shown_year = world.disasters.year
 	queue_redraw()
+	if label_node != null:
+		label_node.queue_redraw()
 
 
 ## Текст подписи события.
@@ -95,15 +106,40 @@ func _draw() -> void:
 		var rim: Color = COLD_RIM if cold else DROUGHT_RIM
 		draw_circle(center, r, Color(fill, fill.a * _alpha))
 		_draw_dashed_circle(center, r, Color(rim, rim.a * _alpha), RIM_PX * k, DASH_PX * k)
-		# Подпись над верхним краем круга, постоянного размера на экране.
+		if label_node == null:
+			# Подпись над верхним краем круга, постоянного размера на экране.
+			var text := label_text(e)
+			var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT)
+			draw_set_transform(label_anchor(center, r, size * k), 0.0, Vector2(k, k))
+			_draw_label(self, font, text, size)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Подписи событий в узле экрана: те же места, что в слое мира, но вне ночного затемнения.
+func _draw_screen_labels() -> void:
+	if world == null:
+		return
+	var view := label_node.get_viewport().get_canvas_transform()
+	var k := 1.0 / maxf(_zoom, 0.001)
+	var font := ThemeDB.fallback_font
+	for e in world.disasters.current():
+		var box := event_circle(e)
+		if not box.intersects(_view):
+			continue
 		var text := label_text(e)
 		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT)
-		draw_set_transform(label_anchor(center, r, size * k), 0.0, Vector2(k, k))
-		var base := Vector2(-size.x * 0.5, -4.0)
-		var outline := Color(LABEL_OUTLINE, LABEL_OUTLINE.a * _alpha)
-		draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT, LABEL_OUTLINE_PX, outline)
-		draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT, Color(LABEL_TEXT, _alpha))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var anchor: Vector2 = view * label_anchor(box.get_center(), box.size.x * 0.5, size * k)
+		label_node.draw_set_transform(anchor.round(), 0.0, Vector2.ONE)
+		_draw_label(label_node, font, text, size)
+	label_node.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Строка подписи с обводкой: низ середины строки — в начале координат узла (с учётом его преобразования).
+func _draw_label(node: CanvasItem, font: Font, text: String, size: Vector2) -> void:
+	var base := Vector2(-size.x * 0.5, -4.0)
+	var outline := Color(LABEL_OUTLINE, LABEL_OUTLINE.a * _alpha)
+	node.draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT, LABEL_OUTLINE_PX, outline)
+	node.draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT, Color(LABEL_TEXT, _alpha))
 
 
 ## Места подписей событий на экране (view — преобразование мира в экран): названия государств их обходят.
