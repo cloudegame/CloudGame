@@ -43,7 +43,8 @@ const STATE_PALETTE := [
 	Color("5c6fc2"),
 	Color("9c7a4a"),
 ]
-const MARK_CELL := Vector2(64, 34)
+const MARK_CELL := Vector2(72, 44)
+const MARK_SHEET_SCALE := 2.0  # значки карты на листе — вдвое крупнее, чем на карте
 const CONTROL_ICON := 24
 const BACKDROP_SIZE := Vector2i(640, 360)  # картинка «карты» под интерфейсом, растягивается на экран
 const BACKDROP_SEED := 7
@@ -798,7 +799,7 @@ func _arms_early_sheet() -> void:
 		f.custom_minimum_size = Vector2(84, 118)
 		banners.add_child(f)
 	col.add_child(banners)
-	col.add_child(_section("", "Мелкий размер (рядом с названием) и значки карты"))
+	col.add_child(_section("", "Мелкий размер (рядом с названием) и значки карты (×2)"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	for i in 8:
@@ -831,7 +832,7 @@ func _arms_early_sheet() -> void:
 
 ## Значок карты в середине ячейки (MapMarks): spec — ["state"|"chiefdom", цвет] или [размер поселения].
 func _draw_mark(m: Control, spec: Array) -> void:
-	m.draw_set_transform(m.size * 0.5)
+	m.draw_set_transform(m.size * 0.5, 0.0, Vector2.ONE * MARK_SHEET_SCALE)
 	if spec[0] is String:
 		var kind := MapMarks.Capital.STATE if spec[0] == "state" else MapMarks.Capital.CHIEFDOM
 		MapMarks.draw_capital(m, spec[1], kind)

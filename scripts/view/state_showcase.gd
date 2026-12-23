@@ -37,6 +37,7 @@ const SHRINE_FIRES := [Vector2(62, 72), Vector2(130, 72)]  # ямы для ог�
 const SHRINE_IDOL := Vector2(96, 68)  # где стоит идол на площадке капища в SVG
 const WINDOW_GLOW_SIZE := 18.0
 const SHRINE_FIRE_SCALE := 0.75
+const CHIEF_HOUSE_SCALE := 1.15  # дом правителя в столице чуть крупнее: главное здание
 
 # Цвета государств — как на политической карте (docs/art-style.md).
 const COLOR_CAPITAL_STATE := Color("c8553d")
@@ -49,7 +50,7 @@ const STATE_VIEWS := {
 	"chiefdom": [Vector2(900, 150), 2.6],
 	"close": [Vector2(322, 250), 5.0],
 	"shrine": [Vector2(410, 258), 6.0],
-	"catalog": [Vector2(896, 486), 2.4],
+	"catalog": [Vector2(882, 486), 2.4],
 }
 
 var banners: Array = []  # [{sprite, step, timer}]
@@ -207,8 +208,8 @@ func _build_capital() -> void:
 	_path([square + Vector2(-20, 4), Vector2(232, 300), Vector2(212, 268)], PATH_WIDTH * 0.8)
 	_palisade(tl, nx, ny, gate)
 	# Дом правителя в глубине, знамя у крыльца, капище справа.
-	_chief_house(Vector2(300, 272), 1.0)
-	_banner(Vector2(344, 284), COLOR_CAPITAL_STATE)
+	_chief_house(Vector2(298, 274), CHIEF_HOUSE_SCALE)
+	_banner(Vector2(348, 286), COLOR_CAPITAL_STATE)
 	_shrine(Vector2(412, 256), 1.0)
 	# Площадь с костром, люди.
 	_camp_core(square, Vector2(2.4, 1.7), 2)
@@ -348,7 +349,9 @@ func _build_chiefdom(o: Vector2) -> void:
 		_sput("menhir", sc + p, rng.randf_range(0.85, 1.0), rng.randf() < 0.5)
 	_shrine_fire(sc + Vector2(0, 3))
 	for i in 9:
-		_put("rock", o + Vector2(rng.randf_range(10, 500), rng.randf_range(10, 310)), rng.randf_range(0.6, 1.0))
+		var rp := o + Vector2(rng.randf_range(10, 500), rng.randf_range(10, 310))
+		if _is_free(rp) and rp.distance_to(c) > 110.0:
+			_put("rock", rp, rng.randf_range(0.6, 1.0))
 	for i in 150:
 		var p := o + Vector2(rng.randf() * 512.0, rng.randf() * 320.0)
 		if _is_free(p):
@@ -368,8 +371,8 @@ func _build_state_catalog(o: Vector2) -> void:
 		["banner", "знамя", 20],
 		["totem", "тотем", 24],
 		["palisade_gate", "ворота", 30],
-		["palisade_h", "частокол", 30],
-		["palisade_v", "вдоль стены", 14],
+		["palisade_h", "частокол", 34],
+		["palisade_v", "вдоль стены", 26],
 	]
 	var x := 14.0
 	for it in row1:
