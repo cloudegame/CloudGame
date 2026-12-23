@@ -11,5 +11,5 @@
 
 | Кадр | Площадь | Сдвиг цвета | Разница |
 |---|---|---|---|
-| `early_fire_night` | 0,00 % | 1,1 | `diff_early_fire_night.png` |
+| `early_fire_night` | 0,00 % | 1,0 | `diff_early_fire_night.png` |
 
