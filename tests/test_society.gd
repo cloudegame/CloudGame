@@ -444,7 +444,11 @@ func test_chronicle_and_history() -> void:
 ## у технологий без title_acc — именительный («освоил гончарство»).
 func test_tech_accusative() -> void:
 	var expect := {
-		"copper": "обработку меди", "hunting": "охоту", "hides": "обработку шкур", "pottery": "гончарство", "fire": "огонь"
+		"copper": "обработку меди",
+		"hunting": "охоту",
+		"hides": "обработку шкур",
+		"pottery": "гончарство",
+		"fire": "огонь"
 	}
 	for id in expect:
 		runner._check(Tech.title_acc(id) == expect[id], "винительный %s: %s" % [id, Tech.title_acc(id)])
