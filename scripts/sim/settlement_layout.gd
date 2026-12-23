@@ -230,6 +230,7 @@ var _cy := 0.0
 # Поселение первых эпох (early):
 var _dry := Callable()  # точка (от костра) на суше: стоять можно
 var _forest := Callable()  # лесистость в точке (от костра), 0..1
+var _shore := Callable()  # точка (от костра) не в реке и не на самой кромке (реки рисуются не по клеткам)
 var _ring_out := 0.0  # куда выходят тропы из круга жилищ (от костра)
 var _ring_in := EARLY_RING.x  # ближний к костру край круга жилищ (вещи — ближе)
 var _exits := {}  # номер направления выхода → нарисована ли спица от костра
@@ -832,13 +833,15 @@ func _seg_rect(a: Vector2, b: Vector2, width: float) -> Rect2:
 # скотоводов, к обжиговой яме гончаров у жилищ, к краю леса (собиратели) и в лес (охотники). Вещи —
 # между жилищами и костром, не на тропах. Ничего не ставится в воду (params.dry) и не перекрывается.
 # params: dwellings, dwelling_size, plots (делянок; 0 — нет), professions (id занятий общины), dry, forest, clear,
-# cell и origin (клетка мира в пикселях и где на её сетке костёр — суша проверяется по клеткам)
+# cell и origin (клетка мира в пикселях и где на её сетке костёр — суша проверяется по клеткам),
+# shore (точка не в реке: русло идёт и через клетки суши — проверяется по точкам не реже DRY_STEP, #145)
 # (радиус поляны: край леса), steppe (стоянка в степи — лишняя распорка со шкурой).
 
 
 func _generate_early(params: Dictionary) -> void:
 	_dry = params.get("dry", Callable())
 	_forest = params.get("forest", Callable())
+	_shore = params.get("shore", Callable())
 	_cell = float(params.get("cell", 0.0))
 	_origin = params.get("origin", Vector2.ZERO)
 	var profs: Array = params.get("professions", [])
@@ -1293,7 +1296,7 @@ func _dry_rect(r: Rect2) -> bool:
 			for y in range(int(a.y), int(b.y) + 1):
 				if not _dry_point((Vector2(x, y) + Vector2(0.5, 0.5)) * _cell - _origin):
 					return false
-		return true
+		return _shore_rect(r)
 	var nx := ceili(r.size.x / DRY_STEP)
 	var ny := ceili(r.size.y / DRY_STEP)
 	for i in nx + 1:
@@ -1303,12 +1306,38 @@ func _dry_rect(r: Rect2) -> bool:
 	return true
 
 
+## Прямоугольник не задевает реку (params.shore): точки сеткой не реже DRY_STEP, с краями.
+func _shore_rect(r: Rect2) -> bool:
+	if not _shore.is_valid():
+		return true
+	var nx := maxi(ceili(r.size.x / DRY_STEP), 1)
+	var ny := maxi(ceili(r.size.y / DRY_STEP), 1)
+	for i in nx + 1:
+		for j in ny + 1:
+			if not _shore.call(r.position + Vector2(r.size.x * i / nx, r.size.y * j / ny)):
+				return false
+	return true
+
+
+## Тропа a → b (середина и оба края) не задевает реку (params.shore): точки не реже DRY_STEP.
+func _shore_seg(a: Vector2, b: Vector2) -> bool:
+	if not _shore.is_valid():
+		return true
+	var side := (b - a).orthogonal().normalized() * TRAIL_WIDTH * 0.5
+	var n := maxi(ceili(a.distance_to(b) / DRY_STEP), 1)
+	for i in n + 1:
+		var p := a.lerp(b, float(i) / n)
+		if not _shore.call(p) or not _shore.call(p + side) or not _shore.call(p - side):
+			return false
+	return true
+
+
 ## Вся тропа a → b (с её шириной) на суше: каждая клетка мира, через которую она идёт.
 func _dry_seg(a: Vector2, b: Vector2) -> bool:
 	if not _dry.is_valid():
 		return true
 	if _cell > 0.0:
-		return _dry_cells_on(a, b)
+		return _dry_cells_on(a, b) and _shore_seg(a, b)
 	var n := maxi(ceili(a.distance_to(b) / DRY_STEP), 1)
 	for i in n + 1:
 		if not _dry_point(a.lerp(b, float(i) / n)):

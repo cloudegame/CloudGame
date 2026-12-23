@@ -34,6 +34,7 @@ func run_all() -> void:
 	test_plot_fences_apart()
 	test_settlement_trails()
 	test_worker_professions()
+	test_camp_off_river()
 
 
 ## Жилища по эпохе (#135): родовая община — шалаши (в степи — чумы), племя — хижины, дальше —
@@ -183,7 +184,7 @@ func test_clearings() -> void:
 	terrain.update_view(view, 4.0, true)
 	layer.update_view(view, 4.0, 1.0)
 	terrain.process_jobs(INF)
-	var near := Vector2(c.cell) * TerrainChunks.LAB_CELL_PX + Vector2(16, 16)
+	var near := layer.hearth_point(c.cell)
 	var inside := 0
 	var inside_visible := 0
 	var outside_visible := 0
@@ -362,7 +363,7 @@ func test_settlement_close() -> void:
 	# Поляна поселения шире, чем у стоянки.
 	layer._sync_clearings()
 	var radius := 0.0
-	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+	var center := layer.hearth_point(c.cell)
 	var by_layout := {}
 	for v in layer._clearings:
 		if v is Vector3 and Vector2(v.x, v.y).distance_to(center) < 1.0:
@@ -384,7 +385,7 @@ func _check_layout_clearing(nodes: Array, c, v: Dictionary) -> void:
 	runner._check(not v.is_empty(), "у построенного поселения поляна по планировке")
 	if v.is_empty():
 		return
-	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+	var center := layer.hearth_point(c.cell)
 	var bad := 0
 	for w in lay.workplaces:
 		var r: Rect2 = Rect2(w.rect.position + center, w.rect.size)
@@ -427,8 +428,8 @@ func _check_ring_and_bounds(layer: CampLayer, c) -> void:
 	layer._update_ring(4.0)
 	runner._check(not layer.ring_drawn(c), "выбор снят — кольца нет")
 	var box: Rect2 = layer.layout_bounds(c)
-	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * CELL_PX
 	var k := CELL_PX / TerrainChunks.LAB_CELL_PX
+	var center := layer.hearth_point(c.cell) * k
 	var missed := 0
 	for w in lay.workplaces:
 		if w.kind == "forest":
@@ -494,7 +495,7 @@ func test_settlement_trails() -> void:
 	runner._check(camp["dwellings"] == lay.houses.size(), "жилищ столько же, сколько в планировке")
 	for prof in ["farmer", "gatherer", "hunter", "herder", "potter"]:
 		runner._check(not lay.workplaces_for(prof).is_empty(), "есть место работы «%s»" % prof)
-	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+	var center := layer.hearth_point(c.cell)
 	var doors: Array = lay.houses.map(func(h): return center + h.door)
 	var spots := {}
 	var shared := 0
@@ -550,3 +551,102 @@ func test_worker_professions() -> void:
 	runner._check(two == ["farmer", "gatherer"], "двое — из двух главных занятий: %s" % str(two))
 	var none := CampLayer.worker_professions({"herder": 1.0}, 3, ["gatherer"])
 	runner._check(none == ["gatherer", "gatherer", "gatherer"], "занятия без места — собиратели")
+
+
+## Поселение и стоянка у реки (#145): река рисуется по сглаженному руслу и заходит в клетки суши, поэтому
+## воду проверяем по руслу (TerrainChunks.river_gap). Община на клетке суши, через которую идёт река:
+## костёр отодвинут от воды, жилища, вещи, рабочие места и тропы не в реке и не на кромке.
+func test_camp_off_river() -> void:
+	for seed_value in [1, 2, 3]:
+		var w = GameWorld.new({"seed": seed_value}.merged(SMALL))
+		var nodes := _setup(w)
+		var terrain: TerrainChunks = nodes[0]
+		var layer: CampLayer = nodes[1]
+		var p = w.people
+		var m = w.map
+		# Клетка суши, середина которой ближе всего к воде реки (река идёт через клетку суши).
+		var cell := Vector2i(-1, -1)
+		var low := INF
+		for y in m.height:
+			for x in m.width:
+				var q := (Vector2(x, y) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+				if m.water[m.index(x, y)] != m.WATER_NONE or m.heights[m.index(x, y)] < w.params.sea_level:
+					continue
+				var gap: float = terrain.river_gap(q)
+				if gap < low:
+					low = gap
+					cell = Vector2i(x, y)
+		runner._check(
+			low < CampLayer.RIVER_KEEP_PX, "seed %d: река заходит в клетку суши (%.1f px)" % [seed_value, low]
+		)
+		if cell.x < 0:
+			_teardown(nodes)
+			continue
+		var mid := (Vector2(cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+		runner._check(not layer._walkable(mid), "seed %d: середина клетки у реки — не суша для стоянки" % seed_value)
+		var hp := layer.hearth_point(cell)
+		runner._check(
+			terrain.river_gap(hp) >= CampLayer.HEARTH_KEEP_PX and layer._land(hp),
+			"seed %d: костёр отодвинут от реки (%.1f px)" % [seed_value, terrain.river_gap(hp)]
+		)
+		runner._check(hp == layer.hearth_point(cell), "место костра не меняется")
+		var alive: Array = p.alive_communities()
+		var c = alive[0]
+		var nomad = alive[1]
+		c.cell = cell
+		if not c.techs.has("farming"):
+			c.techs.append("farming")
+		p.apply_techs(c)
+		p._settle(c, p.environment(c.cell))
+		c.adults = 40.0
+		c.professions = {"farmer": 0.5, "gatherer": 0.2, "hunter": 0.15, "herder": 0.1, "potter": 0.05}
+		nomad.cell = cell
+		var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
+		layer.update_view(whole, 4.0, 1.0)
+		var camp := layer.camp_of(c)
+		var lay = camp["layout"]
+		runner._check(lay != null, "seed %d: у поселения у реки есть планировка" % seed_value)
+		if lay == null:
+			_teardown(nodes)
+			continue
+		var center := layer.hearth_point(c.cell)
+		var wet := 0
+		for s in camp["node"].get_children():
+			if not layer._walkable((s as Sprite2D).position):
+				wet += 1
+		var rects: Array = []
+		for h in lay.houses:
+			rects.append(h.rect)
+		for o in lay.objects:
+			rects.append(o.rect)
+		for wp in lay.workplaces:
+			rects.append(wp.rect)
+		for pen in lay.pens:
+			rects.append(pen.rect)
+		for r in rects:
+			for q in [
+				r.position, r.end, Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y), r.get_center()
+			]:
+				if not layer._walkable(q + center):
+					wet += 1
+		for path in lay.paths:
+			var pts: PackedVector2Array = path.points
+			for i in pts.size() - 1:
+				for t in 5:
+					if not layer._walkable(pts[i].lerp(pts[i + 1], t / 4.0) + center):
+						wet += 1
+		runner._check(
+			wet == 0, "seed %d: у реки ничего не стоит в воде и тропы её не пересекают (%d)" % [seed_value, wet]
+		)
+		runner._check(not lay.paths.is_empty(), "seed %d: у поселения у реки есть тропы" % seed_value)
+		var nomad_wet := 0
+		for s in layer.camp_of(nomad)["node"].get_children():
+			if not layer._walkable((s as Sprite2D).position):
+				nomad_wet += 1
+		for wk in layer.camp_of(nomad)["walkers"]:
+			var wp: PackedVector2Array = wk["pts"]
+			for i in wp.size() - 1:
+				if not layer._dry_line(wp[i], wp[i + 1]):
+					nomad_wet += 1
+		runner._check(nomad_wet == 0, "seed %d: стоянка кочевников у реки — не в воде (%d)" % [seed_value, nomad_wet])
+		_teardown(nodes)
