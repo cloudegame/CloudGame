@@ -42,6 +42,12 @@ static func title(id: String) -> String:
 	return by_id(id).get("title", id)
 
 
+## Название технологии в винительном падеже: «освоил обработку меди» (по умолчанию — как title).
+static func title_acc(id: String) -> String:
+	var t: Dictionary = by_id(id)
+	return t.get("title_acc", t.get("title", id))
+
+
 ## Технологии, которые есть у общин с начала мира.
 static func start_techs() -> Array:
 	var out: Array = []

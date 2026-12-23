@@ -899,7 +899,7 @@ func _develop(c) -> void:
 			c.techs.append(t["id"])
 			c.tech_years[t["id"]] = year
 			apply_techs(c)
-			chronicle.add(year, Chronicle.TECH, c, {"tech": t["title"]})
+			chronicle.add(year, Chronicle.TECH, c, {"tech": t["title"], "tech_acc": Tech.title_acc(t["id"])})
 			opened = true
 			break  # не больше одной технологии за год
 	if c.settlement == null and Tech.has_flag(c.techs, "settle"):

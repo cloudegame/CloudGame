@@ -116,7 +116,7 @@ static func what(e: Dictionary) -> String:
 			var from: String = e.get("from_place", n)
 			t = "часть рода (%d чел.) ушла из %s и основала поселение %s — %s" % [e.get("size", 0), from, place, other]
 		TECH:
-			t = "%s освоил %s" % [n, e.get("tech", "")]
+			t = "%s освоил %s" % [n, e.get("tech_acc", e.get("tech", ""))]
 		FAMINE:
 			t = "голод: %s потерял %d чел." % [n, e.get("deaths", 0)]
 		DROUGHT:

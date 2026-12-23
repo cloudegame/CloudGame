@@ -12,6 +12,7 @@ const Chronicle = preload("res://scripts/sim/chronicle.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const Settlement = preload("res://scripts/sim/people/settlement.gd")
+const Tech = preload("res://scripts/sim/people/tech.gd")
 
 const MEDIUM := {"width": 256, "height": 128}
 const SEEDS := [1, 2, 3]
@@ -35,6 +36,7 @@ func run_all() -> void:
 	test_giver_keeps_food()
 	test_barter()
 	test_chronicle_and_history()
+	test_tech_accusative()
 	test_card_text()
 
 
@@ -399,6 +401,9 @@ func test_chronicle_and_history() -> void:
 	for e in techs:
 		if first.has(e["community"]):
 			own += 1
+		# Название технологии в винительном падеже (#146): «освоил охоту», а не «освоил охота».
+		var line := Chronicle.what(e)
+		runner._check(not line.contains("освоил охота") and not line.contains("освоил обработка"), "падеж: %s" % line)
 	runner._check(own == opened, "каждая открытая технология — событие (%d из %d)" % [own, opened])
 	for e in p.chronicle.events:
 		var t := Chronicle.text(e)
@@ -433,6 +438,25 @@ func test_chronicle_and_history() -> void:
 	for o in p.alive_communities():
 		runner._check(ch.of_community(o.id)[-1] == g, "засуха в летописи каждого рода")
 	runner._check(ch.of_community(999).size() == 7, "вторая сторона события тоже видит его")
+
+
+## Летопись: технология — в винительном падеже (#146): «освоил обработку меди», «освоил охоту»;
+## у технологий без title_acc — именительный («освоил гончарство»).
+func test_tech_accusative() -> void:
+	var expect := {
+		"copper": "обработку меди", "hunting": "охоту", "hides": "обработку шкур", "pottery": "гончарство", "fire": "огонь"
+	}
+	for id in expect:
+		runner._check(Tech.title_acc(id) == expect[id], "винительный %s: %s" % [id, Tech.title_acc(id)])
+	for t in Tech.techs():
+		runner._check(not Tech.title_acc(t["id"]).is_empty(), "у технологии %s есть название" % t["id"])
+	var e := {"year": 197, "kind": Chronicle.TECH, "name": "род Нипани", "tech": "обработка меди"}
+	e["tech_acc"] = Tech.title_acc("copper")
+	var line := Chronicle.text(e)
+	runner._check(line == "Год 197: род Нипани освоил обработку меди", "строка летописи: %s" % line)
+	# Старое событие без tech_acc — как раньше, по tech.
+	e.erase("tech_acc")
+	runner._check(Chronicle.what(e) == "род Нипани освоил обработка меди", "событие без tech_acc")
 
 
 ## Строки карточки: занятия по убыванию, обмен, летопись (последние события, новые снизу).

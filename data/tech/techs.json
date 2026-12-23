@@ -1,9 +1,9 @@
 {
-	"_about": "Технологии первых эпох (этап G3, #102). Читает scripts/sim/people/tech.gd. Порядок важен: технологии проверяются по списку. Поля: id; title — название по-русски; start — есть у всех общин с начала; requires — нужные технологии; near — что должно быть рядом со стоянкой (water, fresh_water, sea, clay, ore, grassland, forest); min_fertility — среднее плодородие вокруг не ниже; need — потребности, любая подталкивает (none, hunger, crowding, cold, surplus); chance — шанс открыть за год при полной потребности; effects — что даёт (gather, hunt, need — множители; store — доля урожая на зиму; farm, herd, settle — земледелие, скот, оседание; field_wear — множитель истощения полей; farm_yield — множитель урожая).",
+	"_about": "Технологии первых эпох (этап G3, #102). Читает scripts/sim/people/tech.gd. Порядок важен: технологии проверяются по списку. Поля: id; title — название по-русски; title_acc — оно же в винительном падеже («освоил обработку меди»), если отличается; start — есть у всех общин с начала; requires — нужные технологии; near — что должно быть рядом со стоянкой (water, fresh_water, sea, clay, ore, grassland, forest); min_fertility — среднее плодородие вокруг не ниже; need — потребности, любая подталкивает (none, hunger, crowding, cold, surplus); chance — шанс открыть за год при полной потребности; effects — что даёт (gather, hunt, need — множители; store — доля урожая на зиму; farm, herd, settle — земледелие, скот, оседание; field_wear — множитель истощения полей; farm_yield — множитель урожая).",
 	"techs": [
 		{"id": "fire", "title": "огонь", "start": true},
 		{"id": "gathering", "title": "собирательство", "start": true},
-		{"id": "hunting", "title": "охота", "start": true},
+		{"id": "hunting", "title": "охота", "title_acc": "охоту", "start": true},
 		{
 			"id": "fishing",
 			"title": "рыболовство",
@@ -24,6 +24,7 @@
 		{
 			"id": "hides",
 			"title": "обработка шкур",
+			"title_acc": "обработку шкур",
 			"requires": ["hunting"],
 			"near": ["forest"],
 			"need": ["cold"],
@@ -61,6 +62,7 @@
 		{
 			"id": "copper",
 			"title": "обработка меди",
+			"title_acc": "обработку меди",
 			"requires": ["pottery", "farming"],
 			"near": ["ore"],
 			"need": ["none"],
