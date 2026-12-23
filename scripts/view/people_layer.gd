@@ -74,7 +74,10 @@ var world
 var cell_px := 8.0
 ## Политическая карта (#154): общины — значками MapMarks художника: столицы — частокол (раннее государство)
 ## или шатёр вождя (союз племён) цвета государства, остальные — по численности (стоянка, деревня, село, город).
-var political := false
+var political := false:
+	set(v):
+		political = v
+		_sync_marks()
 var selected = null  # выбранная община (Community) или null
 ## Рисует ли кольцо выбранной общины слой стоянок под постройками (CampLayer.ring_drawn): тогда здесь — нет.
 var ring_below := Callable()
@@ -82,6 +85,7 @@ var _view := Rect2()
 var _zoom := 1.0
 var _alpha := 1.0
 var _blend := 0.0  # сколько видно местности (0…1): вблизи — стоянки вместо значков
+var _marks: Node2D  # значки политической карты (MapMarks)
 var _card: PanelContainer
 var _card_title: Label
 var _card_sub: Label
@@ -98,6 +102,10 @@ func setup(w, world_cell_px: float) -> void:
 	layer.layer = CARD_LAYER
 	add_child(layer)
 	_build_card(layer)
+	# Значки политической карты — свой узел: его прозрачность (modulate) не задевает кольцо и пунктир кочевья.
+	_marks = Node2D.new()
+	_marks.draw.connect(_draw_marks)
+	add_child(_marks)
 
 
 ## Камера сдвинулась: перерисовать значки. blend — сколько видно местности (0…1).
@@ -111,6 +119,17 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	elif selected != null:
 		_fill_card()  # численность меняется по годам
 	queue_redraw()
+	_sync_marks()
+
+
+## Узел значков политической карты: виден в политическом режиме, пока значки не погасли; прозрачность — _alpha.
+func _sync_marks() -> void:
+	if _marks == null:
+		return
+	_marks.visible = political and _alpha > 0.0
+	_marks.modulate = Color(1, 1, 1, _alpha)
+	if _marks.visible:
+		_marks.queue_redraw()
 
 
 ## Центр значка общины в пикселях мира.
@@ -146,9 +165,13 @@ func icon_rects(view: Transform2D, screen: Rect2) -> Array:
 	var font := ThemeDB.fallback_font
 	var h := ICON_PX + font.get_height(ICON_FONT)
 	var area := screen.grow(ICON_PX * 2.0)
+	var capitals := _capitals() if political else {}
 	for c in world.people.alive_communities():
 		var p: Vector2 = view * icon_center(c)
 		if not area.has_point(p):
+			continue
+		if political:
+			out.append_array(_mark_rects(c, p, capitals.has(c.id), font))
 			continue
 		var tw := font.get_string_size(str(c.headcount()), HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x
 		var hh := h
@@ -203,12 +226,11 @@ func _draw() -> void:
 			_draw_camp_ring(selected, k, _blend)
 	if _alpha <= 0.0:
 		return
+	_sync_marks()
+	if political:
+		return  # значки — в узле _marks (_draw_marks)
 	var font := ThemeDB.fallback_font
 	var area := _view.grow(ICON_PX * k * 2.0)
-	if political:
-		_draw_marks(k, area)
-		return
-	self_modulate = Color.WHITE
 	for c in world.people.alive_communities():
 		if has_trail(c) and not (_blend > 0.0 and c == selected):
 			_draw_trail(c, k, _alpha)
@@ -234,39 +256,60 @@ func _draw() -> void:
 
 
 ## Значки политической карты (MapMarks): столица — значок государства и название поселения над ним
-## (MARK_CAPITAL_NAME), остальные — по численности, название поселения под значком. Прозрачность — self_modulate.
-func _draw_marks(k: float, area: Rect2) -> void:
-	self_modulate = Color(1, 1, 1, _alpha)
-	var capitals := {}  # id рода → государство, чья это столица
-	var st = world.get("states")
-	if st != null:
-		for s in st.alive_states():
-			capitals[s.capital_id] = s
+## (MARK_CAPITAL_NAME), остальные — по численности, название поселения под значком. Рисует узел _marks,
+## прозрачность — его modulate (_sync_marks).
+func _draw_marks() -> void:
+	var m := _marks
+	var k := 1.0 / maxf(_zoom, 0.001)
+	var area := _view.grow(ICON_PX * k * 2.0)
+	var capitals := _capitals()
 	var font := ThemeDB.fallback_font
 	var outline := Color(MapMarks.COLOR_PAPER, 0.85)
 	for c in world.people.alive_communities():
 		var center := icon_center(c)
 		if not area.has_point(center):
 			continue
-		draw_set_transform(center, 0.0, Vector2(k, k))
+		m.draw_set_transform(center, 0.0, Vector2(k, k))
 		if c == selected:
-			draw_circle(Vector2.ZERO, MARK_SELECT_R, SELECT_RING)
+			m.draw_circle(Vector2.ZERO, MARK_SELECT_R, SELECT_RING)
 		var s = capitals.get(c.id)
 		var base := Vector2(0, MARK_NAME_BELOW)
 		if s != null:
 			var kind := MapMarks.Capital.STATE if s.kind == State.KIND_EARLY else MapMarks.Capital.CHIEFDOM
-			MapMarks.draw_capital(self, StateLayer.color_of(s), kind)
+			MapMarks.draw_capital(m, StateLayer.color_of(s), kind)
 			base = MARK_CAPITAL_NAME
 		else:
-			MapMarks.draw_settlement(self, MapMarks.settlement_tier(c.headcount()))
+			MapMarks.draw_settlement(m, MapMarks.settlement_tier(c.headcount()))
 		if c.settlement == null:
 			continue
 		var sname: String = c.settlement.name
 		var nsize := font.get_string_size(sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
 		var nb := base + Vector2(-nsize.x * 0.5, font.get_ascent(ICON_FONT) * 0.5)
-		draw_string_outline(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
-		draw_string(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, MapMarks.COLOR_INK)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		m.draw_string_outline(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
+		m.draw_string(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, MapMarks.COLOR_INK)
+	m.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Столицы живых государств: id рода → государство.
+func _capitals() -> Dictionary:
+	var out := {}
+	var st = world.get("states")
+	if st != null:
+		for s in st.alive_states():
+			out[s.capital_id] = s
+	return out
+
+
+## Место значка политической карты общины c на экране (p — его середина) и её подписи: у столицы — над значком.
+func _mark_rects(c, p: Vector2, capital: bool, font: Font) -> Array:
+	var r := MARK_SELECT_R
+	var out: Array = [Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)]
+	if c.settlement != null:
+		var base: Vector2 = MARK_CAPITAL_NAME if capital else Vector2(0, MARK_NAME_BELOW)
+		var nsize := font.get_string_size(c.settlement.name, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
+		var fh := font.get_height(ICON_FONT)
+		out.append(Rect2(p + base - Vector2(nsize.x * 0.5, fh * 0.5), Vector2(nsize.x, fh)))
+	return out
 
 
 ## Видно ли кочевье общины: переходила недавно (в этом или прошлом году).

@@ -60,6 +60,7 @@ const CAPITAL_CHIEFDOM := "chiefdom"  # союз племён
 ## Стоянка-столица (не поселение): круг менгиров — за кругом жилищ на столько, пробуя столько направлений.
 const CAMP_SHRINE_OUT := 70.0
 const CAMP_SHRINE_TRIES := 16
+const THING_SIZE := Vector2(36, 28)  # место вещи у костра (не больше навеса для сушки) — не в шатре вождя
 
 const SPRITE_SCALE := 1.0 / 3.0
 ## Точка основания спрайта в пикселях SVG (README набора).
@@ -914,7 +915,7 @@ func _build_camp(c, counts: Vector2i, look: Array) -> Dictionary:
 		var ang := base + TAU * (j + 0.5) / things.size()
 		var r := RING_RADIUS.x * (0.8 if things[j] == "drying_rack" else rng.randf_range(0.4, 0.62))
 		var p := center + Vector2(cos(ang), sin(ang) * RING_SQUASH) * r
-		if _walkable(p):
+		if _walkable(p) and not _hits_any(p, THING_SIZE, taken):
 			_put(node, things[j], p, rng.randf_range(0.85, 1.0), rng.randf() < 0.5)
 	if not cap.is_empty():
 		_draw_capital(camp, center, cap, look[5], rng)

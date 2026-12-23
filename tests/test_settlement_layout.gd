@@ -33,6 +33,8 @@ const EARLY_CASES := [
 	[6, 5, 0, ["gatherer", "hunter"], -90.0, true],
 	[7, 7, 3, ["gatherer", "hunter", "farmer", "potter"], 0.0, true],
 ]
+## Хэши Layout.signature() случаев EARLY_CASES до столиц (#154): обычные поселения не должны сдвинуться.
+const EARLY_SIGNATURES := [4010571484, 3211735554, 997289359, 331916020, 1045193309, 496460093, 507618405]
 const EARLY_KINDS := {"farmer": "plot", "herder": "pen", "potter": "kiln", "gatherer": "forest", "hunter": "forest"}
 
 var runner
@@ -569,6 +571,7 @@ func test_early_capital_deterministic() -> void:
 		var a = _make_early(EARLY_CASES[2], kind)
 		var b = _make_early(EARLY_CASES[2], kind)
 		runner._check(str(a.capital) == str(b.capital), "столица %s: одинаковый seed — те же постройки" % kind)
-	# Без столицы планировка та же (параметр столицы не сдвигает случайности обычных поселений).
-	var plain: String = _make_early(EARLY_CASES[0]).signature()
-	runner._check(plain == _make_early(EARLY_CASES[0], "").signature(), "без столицы — прежняя планировка")
+	# Без столицы планировка та же, что до #154: хэши signature() всех EARLY_CASES сняты кодом main (68effd7^).
+	for k in EARLY_CASES.size():
+		var h: int = _make_early(EARLY_CASES[k]).signature().hash()
+		runner._check(h == EARLY_SIGNATURES[k], "без столицы — прежняя планировка (случай %d)" % k)

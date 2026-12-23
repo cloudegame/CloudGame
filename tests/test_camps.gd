@@ -34,6 +34,7 @@ func run_all() -> void:
 	test_dwellings_by_era()
 	test_settlement_close()
 	test_capital_close()
+	test_political_marks_fade()
 	test_plot_fences_apart()
 	test_settlement_trails()
 	test_worker_professions()
@@ -748,4 +749,52 @@ func test_capital_close() -> void:
 	layer.update_view(Rect2(Vector2.ZERO, Vector2(w2.map.width, w2.map.height) * CELL_PX), 4.0, 1.0)
 	n = _sprite_counts(layer.camp_of(cap))
 	runner._check(n.get("chief_hut", 0) == 1 and n.get("banner_pole", 0) <= 1, "у стоянки-столицы шатёр вождя")
+	# Жилища и вещи стоянки не стоят в шатре, у знамени и тотема (основание спрайта — вне их прямоугольников).
+	var center2: Vector2 = layer.hearth_point(cap.cell)
+	var ccap: Dictionary = layer._camp_capital(center2, CampLayer.CAPITAL_CHIEFDOM)
+	var busy: Array = []
+	for key in ["house", "banner", "totem"]:
+		if ccap.has(key):
+			busy.append(Rect2(ccap[key]["rect"].position + center2, ccap[key]["rect"].size))
+	var inside := 0
+	var state_files := ["chief_hut", "banner_pole", "totem", "menhir", "hearth_0", "hearth_1", "hearth_2"]
+	for sp in layer.camp_of(cap)["node"].get_children():
+		var f: String = (sp as Sprite2D).texture.resource_path.get_file().get_basename()
+		if state_files.has(f) or f.begins_with("gatherer") or f.begins_with("hunter") or f == "sitter":
+			continue
+		for r in busy:
+			if r.has_point(sp.position):
+				inside += 1
+	runner._check(not busy.is_empty() and inside == 0, "в шатре вождя ничего не стоит (%d)" % inside)
 	_teardown(nodes)
+
+
+## Значки политической карты гаснут вблизи своим узлом: прозрачность самого слоя (кольцо и пунктир кочевья
+## выбранной стоянки) не меняется — и после политического режима вблизи, и после его выключения.
+func test_political_marks_fade() -> void:
+	var w = GameWorld.new({"seed": 1}.merged(SMALL))
+	var list: Array = w.people.alive_communities()
+	w.states.found_state([list[0], list[1]])
+	var layer = PeopleLayer.new()
+	layer.setup(w, CELL_PX)
+	runner.root.add_child(layer)
+	var whole := Rect2(Vector2.ZERO, Vector2(w.map.width, w.map.height) * CELL_PX)
+	layer.political = true
+	layer.update_view(whole, 1.0, 0.0)
+	runner._check(layer._marks.visible and layer._marks.modulate.a == 1.0, "издалека значки видны")
+	layer.update_view(whole, 6.0, 0.97)
+	runner._check(layer._marks.modulate.a < 0.1, "при приближении значки гаснут")
+	layer.update_view(whole, 8.0, 1.0)
+	runner._check(not layer._marks.visible, "вблизи значков нет")
+	runner._check(layer.self_modulate.a == 1.0 and layer.modulate.a == 1.0, "слой не прозрачный: кольцо видно")
+	layer.political = false
+	runner._check(not layer._marks.visible, "без политического режима значков MapMarks нет")
+	layer.update_view(whole, 1.0, 0.0)
+	runner._check(not layer._marks.visible, "издалека без политического режима — обычные значки")
+	var rects: Array = layer.icon_rects(Transform2D(), Rect2(Vector2.ZERO, whole.size))
+	layer.political = true
+	layer.update_view(whole, 1.0, 0.0)
+	var marks: Array = layer.icon_rects(Transform2D(), Rect2(Vector2.ZERO, whole.size))
+	runner._check(not rects.is_empty() and not marks.is_empty(), "места значков заняты в обоих режимах")
+	runner.root.remove_child(layer)
+	layer.free()
