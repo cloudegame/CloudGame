@@ -6,6 +6,7 @@ extends Node2D
 ## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
 
 const State = preload("res://scripts/sim/people/state.gd")
+const Chronicle = preload("res://scripts/sim/chronicle.gd")
 const GameWorld = preload("res://scripts/sim/game_world.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
@@ -40,6 +41,7 @@ const CARD_CLOSE_BLEND := 0.5
 const TERRAIN_BUDGET_MS := 6.0  # сколько миллисекунд кадра можно тратить на построение участков местности
 const MEASURE_FRAMES := 30  # кадров для замера скорости (--measure)
 const DISASTER_SEARCH_YEARS := 30  # --focus=disaster: в год без катаклизма листаем годы вперёд, не дальше
+const STATES_EVENT_MAX := 96  # строка «последнее событие государств» не длиннее стольких букв (иначе «…»)
 const STATES_LINE_TOP := 3  # в строке «Государства» — столько самых больших по людям, остальные — «и ещё N»
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
@@ -434,6 +436,9 @@ func _update_hud(cell: Vector2i) -> void:
 	var states_line := states_text(world)
 	if states_line != "":
 		lines.append(states_line)
+	var states_event := states_event_text(world)
+	if states_event != "":
+		lines.append(states_event)
 	var disaster_line := DisasterLayer.hud_text(world.disasters.current())
 	if disaster_line != "":
 		lines.append(disaster_line)
@@ -473,6 +478,18 @@ static func states_text(w) -> String:
 	if list.size() > STATES_LINE_TOP:
 		text += " и ещё %d" % (list.size() - STATES_LINE_TOP)
 	return text
+
+
+## Последнее событие государств (основание, слияние, распад, выход рода, смена правителя…) — по летописи (H2):
+## «Последнее: Год 366: род Ципатль вышел из государства Мока…». Не было — пустая строка.
+static func states_event_text(w) -> String:
+	var e: Dictionary = w.states.last_event
+	if e.is_empty():
+		return ""
+	var t := "Последнее: " + Chronicle.text(e)
+	if t.length() > STATES_EVENT_MAX:
+		t = t.substr(0, STATES_EVENT_MAX - 1).strip_edges() + "…"
+	return t
 
 
 ## Выбрали общину вблизи — камера один раз переносит её в середину свободной части экрана
