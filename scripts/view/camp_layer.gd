@@ -102,9 +102,10 @@ const FENCE_STEP := 24.0
 const FENCE_SECTIONS := 2
 ## Основание делянки относительно левого верхнего угла её плетня (как в витрине --early).
 const PLOT_IN_FENCE := Vector2(24, 36)
-## Делянки — за кругом жилищ, дугой: радиус от костра (два ряда) и шаг по углу.
-const PLOT_RING := Vector2(124.0, 176.0)
-const PLOT_STEP_ANGLE := 0.62
+## Делянки — за кругом жилищ, блоком по сетке (#138): клетка — квадрат плетня и зазор PLOT_GAP,
+## поэтому плетни соседних делянок не пересекаются. Ближний край блока — в PLOT_RING от костра.
+const PLOT_RING := 124.0
+const PLOT_GAP := 6.0
 const PLOTS_PER_ROW := 3
 const PLOT_DIRECTIONS := 8  # из стольких направлений выбирается, куда лечь делянкам
 const RIPE_MONTHS := [7, 8, 9, 10]  # месяцы своего полушария, когда на делянках колосья
@@ -456,17 +457,32 @@ func _plots_angle(center: Vector2, n: int) -> float:
 	return best
 
 
-## Места делянок (основания): дугой за кругом жилищ, в два ряда, вокруг направления ang0.
+## Места делянок (основания): блок по сетке за кругом жилищ в направлении ang0 (до PLOTS_PER_ROW
+## в ряд), ближе к костру — первыми. Плетни (квадраты plot_fence_rect) не пересекаются.
 static func _plot_spots(center: Vector2, n: int, ang0: float) -> Array:
 	var out: Array = []
-	for i in n:
-		var row := i / PLOTS_PER_ROW
-		var in_row := mini(n - row * PLOTS_PER_ROW, PLOTS_PER_ROW)
-		var col := i % PLOTS_PER_ROW
-		var ang := ang0 + (col - (in_row - 1) * 0.5) * PLOT_STEP_ANGLE + row * PLOT_STEP_ANGLE * 0.5
-		var r: float = PLOT_RING.x if row == 0 else PLOT_RING.y
-		out.append(center + Vector2(cos(ang), sin(ang) * RING_SQUASH) * r)
-	return out
+	if n <= 0:
+		return out
+	var cols := mini(n, PLOTS_PER_ROW)
+	var rows := ceili(n / float(cols))
+	var cell := FENCE_STEP * FENCE_SECTIONS + PLOT_GAP
+	var block := Vector2(cols, rows) * cell - Vector2.ONE * PLOT_GAP
+	var dir := Vector2(cos(ang0), sin(ang0))
+	# Середина блока: от точки на сплюснутом круге PLOT_RING — ещё на полблока вдоль направления.
+	var reach := absf(dir.x) * block.x * 0.5 + absf(dir.y) * block.y * 0.5
+	var mid := center + Vector2(dir.x, dir.y * RING_SQUASH) * PLOT_RING + dir * reach
+	var tl := mid - block * 0.5
+	var cells: Array = []
+	for r in rows:
+		for c in cols:
+			cells.append(tl + Vector2(c, r) * cell + PLOT_IN_FENCE)
+	cells.sort_custom(func(a, b): return a.distance_squared_to(center) < b.distance_squared_to(center))
+	return cells.slice(0, n)
+
+
+## Квадрат плетня делянки с основанием pos.
+static func plot_fence_rect(pos: Vector2) -> Rect2:
+	return Rect2(pos - PLOT_IN_FENCE, Vector2.ONE * FENCE_STEP * FENCE_SECTIONS)
 
 
 ## Плетень делянки с основанием pos целиком на суше.
