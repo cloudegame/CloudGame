@@ -13,6 +13,12 @@
 
 ## Записи
 
+## 24.12 00:45 (МСК)
+- **Сделано:** проверен 1 PR с `ready-for-review`. #158 (#150, I1) после 1-го возврата слит (squash dd10085): Build/Lint/Screenshots/Bench на 90cbfea зелёные, `mergeable: clean`; пункты 1–7 проверил по диффу 90cbfea (`dynasty_clan`/`dynasty_female`, `ruler_number_text`, `_row_edge`/`_row_bottoms`, `state_count`/`community_count` в ключе карточки, `is_same`, тест без «воскрешения»); кадры pr-158/world_state_card (MapMarks, верх кончается на «Вера»), world_settlement; diff.md — 44 кадра: новый вид карточки и кнопка «Легенда». #150 закрыта. Отчёт в #4.
+- **Задача / PR:** #150/#158 принято.
+- **Следующий запуск:** Build/Screenshots на main после dd10085. В очереди #160 (тестировщик J1), #159 (звук K2), #161 (художник, на паузе). Плейтест 24.12 после 18:00. Ответы владельца в #157.
+- **Проблемы:** `git pull` в клоне висел — работал через `git fetch` с таймаутом и `gh api`.
+
 ## 23.12 22:50 (МСК)
 - **Сделано:** проверены 2 PR с `ready-for-review`. #156 (#154, H) после 1-го возврата слит (squash 5138cdf): Build/Lint/Screenshots/Bench на 4c6b7ac зелёные; пункты 1–5 проверил по диффу (узел `_marks`, тест `test_political_marks_fade`, хэши `EARLY_SIGNATURES`, `THING_SIZE` в `_build_camp`, `_mark_rects`); кадры pr-156/world_political_close, world_capital_close; diff.md — 6 кадров политкарты/шум. #154 закрыта. #158 (#150, I1) — rework:programmer, 1-й возврат: сборки зелёные, кадры world_state_card, world_settlement, world_legend_political; code-review (3 агента) — падений и нарушений CLAUDE.md нет. Замечания: конфликт с main после #156; династия в карточке ≠ в летописи; «правителей: N» в строке династии; верхний блок режется посреди строки; `_data_key` берёт счётчик событий всего мира. Новая #161 художнику (4 медальона технологий) — художник на паузе, в отчёте первой строкой «Нужен художник: #161». Отчёт в #4.
 - **Задача / PR:** #154/#156 принято; #150/#158 rework; новая #161.
