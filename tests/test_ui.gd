@@ -8,6 +8,8 @@ const ShareBar = preload("res://scripts/view/ui/share_bar.gd")
 const UiLab = preload("res://scripts/view/ui_lab.gd")
 const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
+const WorldView = preload("res://scripts/view/world_view.gd")
+const CameraController = preload("res://scripts/view/camera_controller.gd")
 const THEME_PATH := "res://assets/ui/observer_theme.tres"
 const VARIATIONS := {
 	"WoodPanel": "PanelContainer",
@@ -40,6 +42,7 @@ func run_all() -> void:
 	test_arms_tincture_rule()
 	test_share_bar_rest()
 	test_world_hud_time_buttons()
+	test_card_frames_selection()
 
 
 ## Сохранённая тема загружается, в ней все вариации и она совпадает со сборщиком (не забыли пересобрать).
@@ -150,3 +153,17 @@ func test_world_hud_time_buttons() -> void:
 	hud.set_date("1 января, год 1")
 	runner._check(hud.date_label.text == "1 января, год 1", "дата в панели времени")
 	hud.free()
+
+
+## #139: выбранная вблизи община встаёт в середину свободной части экрана правее карточки.
+func test_card_frames_selection() -> void:
+	var screen := Vector2(1280, 720)
+	var card := Rect2(Vector2(12, 80), Vector2(440, 620))
+	var target := Vector2(3000, 1500)
+	for z in [4.0, 8.0]:
+		var cam := WorldView.framed_camera_pos(target, card, screen, z)
+		var free_center := Vector2(card.end.x + (screen.x - card.end.x) * 0.5, screen.y * 0.5)
+		var at := CameraController.screen_to_world_at(free_center, cam, z, screen)
+		runner._check(at.distance_to(target) < 0.01, "масштаб %.0f: община в середине свободной части экрана" % z)
+	var none := WorldView.framed_camera_pos(target, Rect2(), screen, 8.0)
+	runner._check(none == target, "без карточки камера смотрит прямо на общину")

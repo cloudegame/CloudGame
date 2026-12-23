@@ -32,6 +32,9 @@ const ZOOM_IN_MAX := 8.0  # максимальное приближение (к�
 # поверх карты, к TERRAIN_TO карта скрыта полностью. Клетка на экране: 16 → 24 пикселя.
 const TERRAIN_FROM := 2.0
 const TERRAIN_TO := 3.0
+# Вблизи (#139): открытая карточка общины закрывает левую часть экрана. С этой доли местности
+# выбранная община при выборе переносится в середину свободной части экрана, сведения о мире сворачиваются.
+const CARD_CLOSE_BLEND := 0.5
 const TERRAIN_BUDGET_MS := 6.0  # сколько миллисекунд кадра можно тратить на построение участков местности
 const MEASURE_FRAMES := 30  # кадров для замера скорости (--measure)
 const DISASTER_SEARCH_YEARS := 30  # --focus=disaster: в год без катаклизма листаем годы вперёд, не дальше
@@ -95,6 +98,7 @@ var _shown: Array = []  # показанные подписи: [номер в la
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
 var _label_hud: Array = []  # места панелей интерфейса и значков, для которых посчитаны _shown
+var _framed_selection = null  # община, для которой камера уже перенесена правее карточки (#139)
 var _shot_mode := false  # снимаем кадр: подсказка не зависит от мыши, местность строится целиком без бюджета кадра
 
 
@@ -402,7 +406,32 @@ func _update_hud(cell: Vector2i) -> void:
 	# Карточка общины слева: панели сведений и подсказки — правее неё.
 	var card: Rect2 = people_layer.card_rect() if people_layer != null else Rect2()
 	hud.left_inset = card.end.x if card.has_area() else 0.0
+	# Вблизи с открытой карточкой сведения о мире свёрнуты: всё про общину — в карточке,
+	# а пергамент сведений закрывал бы поселение (#139). Подсказка клавиш — одна строка внизу.
+	var close := terrain_blend(camera.zoom.x) >= CARD_CLOSE_BLEND
+	hud.info_panel.visible = not (card.has_area() and close)
 	hud.layout()
+	_frame_selection(card, close)
+
+
+## Выбрали общину вблизи — камера один раз переносит её в середину свободной части экрана
+## (правее карточки), чтобы карточка не закрывала стоянку (#139). Дальше камера свободна.
+func _frame_selection(card: Rect2, close: bool) -> void:
+	var c = people_layer.selected if people_layer != null else null
+	if c == _framed_selection:
+		return
+	_framed_selection = c
+	if c == null or not card.has_area() or not close:
+		return
+	camera.position = framed_camera_pos(people_layer.icon_center(c), card, get_viewport_rect().size, camera.zoom.x)
+	camera.call("_clamp_position")
+
+
+## Где поставить камеру (масштаб z, экран screen), чтобы точка мира target оказалась в середине
+## свободной части экрана правее карточки card (по высоте — посередине).
+static func framed_camera_pos(target: Vector2, card: Rect2, screen: Vector2, z: float) -> Vector2:
+	var free_center := card.end.x + (screen.x - card.end.x) * 0.5
+	return target - Vector2(free_center - screen.x * 0.5, 0.0) / z
 
 
 ## «олени 120, зайцы 900, волки 6, медведи 2»: число каждого вида от функции count_of(вид).
