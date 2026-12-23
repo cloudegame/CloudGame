@@ -113,6 +113,11 @@ jobs:
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1
           shoot possess --prototype --ticks=120 --seed=1 --possess
+          # Планировка деревни (#13): та же деревня в других биомах, у воды и вблизи.
+          shoot village_steppe --prototype --ticks=60 --seed=1 --biome=steppe
+          shoot village_taiga_water --prototype --ticks=60 --seed=2 --biome=taiga --water
+          shoot village_close --prototype --ticks=60 --seed=1 --zoom=2.5 --center=640,380
+          shoot village_close_night --prototype --ticks=120 --seed=1 --zoom=2.5 --center=640,380
           # Лаборатория природы художника (scenes/art_lab.tscn): общий вид и разделы крупно.
           shoot art_lab --art-lab
           shoot art_lab_biomes --art-lab --view=biomes

@@ -29,8 +29,9 @@ var goal: int = Goal.HOME
 
 var position := Vector2.ZERO
 var prev_position := Vector2.ZERO  # для плавной отрисовки между тиками
-var home := Vector2.ZERO
-var work := Vector2.ZERO
+var home := Vector2.ZERO  # у двери своей избы
+var work := Vector2.ZERO  # точка на своём рабочем месте
+var workplace := -1  # номер рабочего места в world.layout.workplaces
 
 var hunger := 20.0  # 0 — сыт, 100 — голодает
 var energy := 80.0  # 0 — валится с ног, 100 — бодр
@@ -44,6 +45,10 @@ var possessed := false
 var starving_ticks := 0
 var cold_days := 0
 var _work_progress := 0
+# Путь по дорожкам к текущей цели (#13).
+var _route := PackedVector2Array()
+var _route_i := 0
+var _route_target := Vector2.INF
 
 
 func profession_name() -> String:
@@ -116,7 +121,11 @@ func _think(world) -> void:
 	var target := _goal_position(world)
 	if position.distance_to(target) > ARRIVE_DIST:
 		state = State.WALKING
-		position = position.move_toward(target, STEP)
+		if target != _route_target or _route_i >= _route.size():
+			_route = world.route(position, target)
+			_route_i = 0
+			_route_target = target
+		_walk(STEP)
 		return
 
 	_act_at_goal(world)
@@ -129,6 +138,27 @@ func _goal_position(world) -> Vector2:
 		Goal.MARKET:
 			return world.market_pos
 	return home
+
+
+## Пройти по пути до step пикселей: точки пути проходятся одна за другой.
+func _walk(step: float) -> void:
+	var budget := step
+	while budget > 0.0 and _route_i < _route.size():
+		var p := _route[_route_i]
+		var d := position.distance_to(p)
+		if d <= budget:
+			position = p
+			budget -= d
+			_route_i += 1
+		else:
+			position = position.move_toward(p, budget)
+			budget = 0.0
+
+
+func clear_route() -> void:
+	_route = PackedVector2Array()
+	_route_i = 0
+	_route_target = Vector2.INF
 
 
 func _act_at_goal(world) -> void:
@@ -196,7 +226,7 @@ func daily_update(_world) -> void:
 
 func change_profession(world, new_profession: int) -> void:
 	profession = new_profession
-	work = world.work_position_for(profession)
+	world.assign_work(self)
 	_work_progress = 0
 
 

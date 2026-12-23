@@ -5,6 +5,7 @@ extends RefCounted
 const SimClock = preload("res://scripts/sim/sim_clock.gd")
 const Market = preload("res://scripts/sim/market.gd")
 const Villager = preload("res://scripts/sim/villager.gd")
+const SettlementLayout = preload("res://scripts/sim/settlement_layout.gd")
 
 const NAMES := [
 	"Иван",
@@ -34,6 +35,9 @@ const NAMES := [
 ]
 
 const MIN_PER_PROFESSION := 2
+const VILLAGE_SIZE := Vector2(1280, 720)  # размер деревни в пикселях мира
+const SPARE_WORKERS := 2  # рабочих мест с запасом: профессии меняются (_rebalance_professions)
+const PROFESSION_KEYS := {Villager.Profession.FARMER: "farmer", Villager.Profession.WOODCUTTER: "woodcutter"}
 
 var clock
 var market
@@ -41,28 +45,48 @@ var rng := RandomNumberGenerator.new()
 var villagers: Array = []
 var possessed_id := -1
 
+## Планировка деревни (#13): избы, дорожки, рабочие места. Жители ходят по её дорожкам.
+var layout
+var biome := "meadow"
 var market_pos := Vector2(640, 380)
 var field_pos := Vector2(190, 190)
 var forest_pos := Vector2(1090, 190)
 var _last_day := 1
+var _work_load := {}  # номер рабочего места -> сколько жителей там работает
 
 
-func _init(seed_value: int = 1, population: int = 24) -> void:
+func _init(seed_value: int = 1, population: int = 24, p_biome := "meadow", water := "") -> void:
 	rng.seed = seed_value
+	biome = p_biome
 	clock = SimClock.new()
 	market = Market.new()
+	var farmers := (population + 1) / 2
+	var woodcutters := population / 2
+	var params := {
+		"size": VILLAGE_SIZE,
+		"houses": population,
+		"farmers": farmers + SPARE_WORKERS if population > 0 else 0,
+		"woodcutters": woodcutters + SPARE_WORKERS if population > 0 else 0,
+		"biome": biome,
+		"water": water,
+	}
+	layout = SettlementLayout.new(rng, params)
+	biome = layout.biome
+	market_pos = layout.market_spot
+	field_pos = layout.farm_center
+	forest_pos = layout.forest_center
 	for i in population:
-		villagers.append(_make_villager(i, population))
+		villagers.append(_make_villager(i))
 
 
-func _make_villager(i: int, population: int) -> Variant:
+func _make_villager(i: int) -> Variant:
 	var v = Villager.new()
 	v.id = i
 	v.name = NAMES[i % NAMES.size()]
 	v.profession = Villager.Profession.FARMER if i % 2 == 0 else Villager.Profession.WOODCUTTER
-	var angle := TAU * i / maxf(population, 1.0)
-	v.home = market_pos + Vector2.from_angle(angle) * rng.randf_range(170.0, 230.0)
-	v.work = work_position_for(v.profession)
+	var houses: Array = layout.houses
+	v.home = houses[i % houses.size()].door if not houses.is_empty() else market_pos
+	assign_work(v)
 	v.position = v.home
 	v.prev_position = v.home
 	v.sleep_hour = rng.randi_range(21, 23)
@@ -71,9 +95,31 @@ func _make_villager(i: int, population: int) -> Variant:
 	return v
 
 
-func work_position_for(profession: int) -> Vector2:
-	var center := field_pos if profession == Villager.Profession.FARMER else forest_pos
-	return center + Vector2(rng.randf_range(-70.0, 70.0), rng.randf_range(-50.0, 50.0))
+## Дать жителю рабочее место его профессии: самое свободное (при равенстве — с меньшим номером).
+## Место у работы — одна из точек этого места (на поле, у пня или козел).
+func assign_work(v) -> void:
+	if v.workplace >= 0:
+		_work_load[v.workplace] = maxi(int(_work_load.get(v.workplace, 1)) - 1, 0)
+	v.workplace = -1
+	var best := -1
+	var best_load := 1 << 30
+	for i in layout.workplaces_for(PROFESSION_KEYS[v.profession]):
+		var load: int = _work_load.get(i, 0)
+		if load < best_load:
+			best_load = load
+			best = i
+	if best < 0:
+		v.work = field_pos if v.profession == Villager.Profession.FARMER else forest_pos
+		return
+	var spots: Array = layout.workplaces[best].spots
+	v.workplace = best
+	v.work = spots[best_load % spots.size()]
+	_work_load[best] = best_load + 1
+
+
+## Путь по дорожкам деревни (точки), последняя точка — to.
+func route(from: Vector2, to: Vector2) -> PackedVector2Array:
+	return layout.route(from, to)
 
 
 func tick() -> void:
@@ -121,6 +167,7 @@ func possess(id: int) -> bool:
 		return false
 	release()
 	v.possessed = true
+	v.clear_route()
 	v.state = Villager.State.IDLE
 	possessed_id = id
 	return true
@@ -131,6 +178,7 @@ func release() -> void:
 	var v = get_villager(possessed_id)
 	if v != null:
 		v.possessed = false
+		v.clear_route()  # игрок мог увести тело с дорожки: путь строится заново
 	possessed_id = -1
 
 

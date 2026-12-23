@@ -40,6 +40,7 @@ const TechTests = preload("res://tests/test_tech.gd")
 const SocietyTests = preload("res://tests/test_society.gd")
 const CampsTests = preload("res://tests/test_camps.gd")
 const DayCycleTests = preload("res://tests/test_day_cycle.gd")
+const SettlementLayoutTests = preload("res://tests/test_settlement_layout.gd")
 const Benchmark = preload("res://tests/benchmark.gd")
 
 # Небольшой мир для быстрых тестов модели (стандартный размер проверяется отдельно).
@@ -133,6 +134,7 @@ func _initialize() -> void:
 		"test_society",
 		"test_camps",
 		"test_day_cycle",
+		"test_settlement_layout",
 		"test_benchmark",
 	]
 	for t in tests:
@@ -1036,6 +1038,12 @@ func test_people() -> void:
 ## Стоянки общин вблизи (#116): tests/test_camps.gd.
 func test_camps() -> void:
 	CampsTests.new(self).run_all()
+	_done()
+
+
+## Генератор планировки поселения и жители прототипа на ней (#13): tests/test_settlement_layout.gd.
+func test_settlement_layout() -> void:
+	SettlementLayoutTests.new(self).run_all()
 	_done()
 
 
