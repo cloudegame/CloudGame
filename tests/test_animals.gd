@@ -378,6 +378,21 @@ func test_view_close_animals() -> void:
 			if m.water[m.index(int(p.x), int(p.y))] != m.WATER_NONE:
 				wet += 1
 	runner._check(wet == 0, "звери не стоят в воде (%d)" % wet)
+	# Звери держатся в стороне от людей (#163): ни один не стоит в округе стоянки или поселения.
+	var comms: Array = w.people.alive_communities()
+	runner._check(not comms.is_empty(), "в мире есть общины")
+	var near := 0
+	for g in layer._groups.values():
+		for an in g["animals"]:
+			var p: Vector2 = an["sprite"].position / TerrainChunks.LAB_CELL_PX
+			for c in comms:
+				if p.distance_to(Vector2(c.cell) + Vector2(0.5, 0.5)) < AnimalLayer.CAMP_KEEP_CELLS:
+					near += 1
+	runner._check(near == 0, "звери не стоят у стоянок (%d)" % near)
+	if not comms.is_empty():
+		var at: Vector2 = Vector2(comms[0].cell) + Vector2(0.5, 0.5)
+		runner._check(layer.near_people(at), "клетка общины — в округе людей")
+		runner._check(not layer._walkable(at * TerrainChunks.LAB_CELL_PX), "зверю туда нельзя")
 	runner._check(layer.icons_alpha(4.0, 1.0) == 0.0 and not layer.visible, "значков на местности нет")
 	layer.update_view(whole, 1.0, 0.0)
 	runner._check(layer.sprite_count == 0, "на карте зверей вблизи нет")

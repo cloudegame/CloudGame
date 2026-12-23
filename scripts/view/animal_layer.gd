@@ -57,6 +57,10 @@ const VIEW_MARGIN_CELLS := 8  # участки чуть за краем кадр
 const ENTER_CELLS := 3.0
 const LEAVE_CELLS := 3.0
 const LEAVE_TRIES := 6  # попыток найти сухую точку, куда уйти (иначе зверь пропадает сразу)
+## Дикие звери держатся в стороне от людей (#163): не встают и не бродят ближе стольких клеток от клетки общины —
+## стоянка (круг жилищ, костёр может отойти от середины клетки) и поселение (ещё делянки за плетнём).
+const CAMP_KEEP_CELLS := 5.0
+const SETTLEMENT_KEEP_CELLS := 7.0
 
 var world
 var terrain  # TerrainChunks: в его слой растений ставим зверей вблизи
@@ -74,6 +78,9 @@ var _close: Node2D  # звери вблизи (в координатах мес�
 var _groups := {}
 var _textures := {}
 var _icon_cells := {}  # участок Vector2i → точка значка в клетках (суша не меняется — считаем один раз)
+## Округа людей: участок Vector2i → [Vector3(x, y, радиус) в клетках] общин, чья округа задевает участок.
+var _people_zones := {}
+var _people_key := -1  # по каким общинам собрана _people_zones (хэш клеток)
 
 
 func setup(w, terrain_chunks, world_cell_px: float, terrain_cell_px: float) -> void:
@@ -97,6 +104,13 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	if blend <= 0.0:
 		_clear_close()
 		return
+	if sync_people():
+		# Общины сменились: звери, чьё место теперь в округе людей, расставляются заново.
+		for key in _groups.keys():
+			for an in _groups[key]["animals"]:
+				if near_people(an["home"] / lab_cell_px):
+					_drop_group(key)
+					break
 	var m = world.map
 	var margin := VIEW_MARGIN_CELLS * cell_px
 	var r := view.grow(margin)
@@ -401,7 +415,47 @@ func _place_species(key: Vector2i, s: int, n: int) -> Array:
 	return out
 
 
-## Клетка участка, подходящая виду (суша без воды, биом с пригодностью не ниже HABITAT_MIN): середина клетки.
+## Собрать округа людей по живым общинам, если они сменились. true — сменились.
+func sync_people() -> bool:
+	var cells: Array = []
+	for c in world.people.alive_communities():
+		cells.append(Vector3i(c.cell.x, c.cell.y, 1 if c.settlement != null else 0))
+	var key := hash(cells)
+	if key == _people_key:
+		return false
+	_people_key = key
+	_people_zones.clear()
+	var m = world.map
+	for v in cells:
+		var r: float = SETTLEMENT_KEEP_CELLS if v.z == 1 else CAMP_KEEP_CELLS
+		var zone := Vector3(v.x + 0.5, v.y + 0.5, r)
+		var a: Vector2i = m.chunk_of(clampi(floori(v.x - r), 0, m.width - 1), clampi(floori(v.y - r), 0, m.height - 1))
+		var b: Vector2i = m.chunk_of(clampi(ceili(v.x + r), 0, m.width - 1), clampi(ceili(v.y + r), 0, m.height - 1))
+		for cy in range(a.y, b.y + 1):
+			for cx in range(a.x, b.x + 1):
+				var k := Vector2i(cx, cy)
+				if not _people_zones.has(k):
+					_people_zones[k] = []
+				_people_zones[k].append(zone)
+	return true
+
+
+## В округе ли людей точка p (в клетках мира, дробных).
+func near_people(p: Vector2) -> bool:
+	var m = world.map
+	if not m.in_bounds(floori(p.x), floori(p.y)):
+		return false
+	var zones = _people_zones.get(m.chunk_of(floori(p.x), floori(p.y)))
+	if zones == null:
+		return false
+	for z in zones:
+		if p.distance_squared_to(Vector2(z.x, z.y)) < z.z * z.z:
+			return true
+	return false
+
+
+## Клетка участка, подходящая виду (суша без воды, биом с пригодностью не ниже HABITAT_MIN, вдали от людей):
+## середина клетки.
 ## Если такой нет — (-1, -1).
 func _find_cell(key: Vector2i, s: int, rng: RandomNumberGenerator) -> Vector2:
 	var m = world.map
@@ -410,7 +464,7 @@ func _find_cell(key: Vector2i, s: int, rng: RandomNumberGenerator) -> Vector2:
 		var x := r.position.x + rng.randi_range(0, r.size.x - 1)
 		var y := r.position.y + rng.randi_range(0, r.size.y - 1)
 		var i: int = m.index(x, y)
-		if m.water[i] != m.WATER_NONE:
+		if m.water[i] != m.WATER_NONE or near_people(Vector2(x + 0.5, y + 0.5)):
 			continue
 		var phase := t * 3 / PLACE_TRIES  # 0 — поляны, 1 — подходящий биом, 2 — любой, где вид живёт
 		if phase == 0 and m.forest[i] >= CLEARING_FOREST:
@@ -424,18 +478,19 @@ func _find_cell(key: Vector2i, s: int, rng: RandomNumberGenerator) -> Vector2:
 ## Клетка, где встаёт первая группа вида s в участке key (там же, где её поставит _place_species):
 ## для кадра --focus=animals. (-1, -1), если вида там нет или места ему нет.
 func first_group_cell(key: Vector2i, s: int) -> Vector2i:
+	sync_people()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([world.params.seed_value, key.x, key.y, s])
 	var c := _find_cell(key, s, rng)
 	return Vector2i(c) if c.x >= 0 else Vector2i(-1, -1)
 
 
-## Можно ли стоять в точке p (пиксели местности): суша без рек и озёр.
+## Можно ли зверю стоять в точке p (пиксели местности): суша без рек и озёр, не в округе людей.
 func _walkable(p: Vector2) -> bool:
 	var m = world.map
 	var x := floori(p.x / lab_cell_px)
 	var y := floori(p.y / lab_cell_px)
-	return m.in_bounds(x, y) and m.water[m.index(x, y)] == m.WATER_NONE
+	return m.in_bounds(x, y) and m.water[m.index(x, y)] == m.WATER_NONE and not near_people(p / lab_cell_px)
 
 
 ## Зверь по месту spec из _place_species. at_home — сразу на месте (участок только что появился у кадра
