@@ -28,12 +28,12 @@ const TERRAIN_ALPHA := 0.5
 
 var world
 var cell_px := 8.0
+## Узел подписей в координатах экрана (на CanvasLayer, вне ночного затемнения). Без него подписи — в слое мира.
+var label_node: Node2D
 var _view := Rect2()
 var _zoom := 1.0
 var _alpha := 1.0
 var _shown_year := -1
-## Узел подписей в координатах экрана (на CanvasLayer, вне ночного затемнения). Без него подписи — в слое мира.
-var label_node: Node2D
 
 
 ## Подписи рисовать в узле node (координаты экрана) вместо слоя мира.
