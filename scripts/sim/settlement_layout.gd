@@ -188,6 +188,7 @@ const CAPITAL_FOOT := {
 }
 const CHIEF_HOUSE_SCALE := 1.15  # дом правителя чуть крупнее (главное здание, как в витрине)
 const CAPITAL_HOUSE_R := 40.0  # дом правителя / шатёр вождя — на столько за костром (по сплюснутому кругу)…
+const CAPITAL_HOUSE_RS := [CAPITAL_HOUSE_R, 56.0, 72.0, 90.0]  # …у воды тесно — дальше
 const CAPITAL_HOUSE_TRIES := 16  # …направления: сначала прямо за костром, затем в стороны по PI/8
 const CAPITAL_SIDE_GAP := 8.0  # знамя и тотем — на столько сбоку от дома…
 const CAPITAL_SIDE_TRIES := 4  # …не встали — пробуем столько раз дальше вбок на CAPITAL_SIDE_STEP…
@@ -281,6 +282,8 @@ var _origin := Vector2.ZERO  # костёр в пикселях мира-сет�
 var _trails: Array = []  # нарисованные тропы [a, b] — вещи на них не ставятся
 var _outer: Array = []  # тропы от костра к рабочим местам {pts, base — путь от костра до их начала}
 var _plots_ang := 0.0
+var _pal := {}  # место частокола: {tl, nx, ny} (_plan_palisade)
+var _walls: Array[Rect2] = []  # места секций частокола до их постройки (рабочие места их обходят)
 ## Кто стоит на точках рабочих мест: Vector2i(место, точка) → сколько работников (take_spot / free_spot).
 var _spot_users := {}
 
@@ -897,6 +900,9 @@ func _generate_early(params: Dictionary) -> void:
 		_early_trail(capital["house"]["door"], Vector2.ZERO)
 	for h in houses:
 		_early_trail(h.door, Vector2.ZERO)
+	# Место частокола — сразу (делянки, загон, яма и капище его обходят), секции — в конце (_early_palisade).
+	if cap_kind == "state":
+		_plan_palisade()
 	# Капище — сразу за кругом жилищ, пока рядом есть место (делянкам и загону хватит и дальше).
 	if cap_kind != "":
 		_early_shrine()
@@ -913,7 +919,7 @@ func _generate_early(params: Dictionary) -> void:
 	if cap_kind != "" and not capital.has("shrine"):
 		_early_shrine()  # не встало до рабочих мест — ищем место после них
 	_early_things(houses.size(), params.get("steppe", false))
-	if cap_kind == "state":
+	if not _pal.is_empty():
 		_early_palisade()
 
 
@@ -1091,7 +1097,15 @@ func _plots_hub(rects: Array) -> Vector2:
 
 ## Место rect на суше, не задевает построек и троп.
 func _free_rect(rect: Rect2) -> bool:
-	return _dry_rect(rect) and _fits_solids(rect.grow(EARLY_GAP)) and not _hits_trails(rect)
+	return _dry_rect(rect) and _fits_solids(rect.grow(EARLY_GAP)) and not _hits_trails(rect) and not _hits_walls(rect)
+
+
+## Задевает ли прямоугольник место будущего частокола столицы (_plan_palisade).
+func _hits_walls(rect: Rect2) -> bool:
+	for w in _walls:
+		if rect.intersects(w):
+			return true
+	return false
 
 
 ## Делянки земледельцев: направление, где больше делянок встанет на сушу (из равных — ближе к востоку);
@@ -1295,17 +1309,22 @@ static func capital_foot(kind: String, pos: Vector2, k := 1.0) -> Rect2:
 func _early_capital_core(kind: String) -> void:
 	capital = {"kind": kind}
 	var house := "chief_house" if kind == "state" else "chief_hut"
-	var k := CHIEF_HOUSE_SCALE if kind == "state" else 1.0
-	for t in CAPITAL_HOUSE_TRIES:
-		var ang := -PI * 0.5 + PI / 8.0 * ceili(t / 2.0) * (1.0 if t % 2 == 1 else -1.0)
-		var base := ring_point(ang, CAPITAL_HOUSE_R).round()
-		var rect := capital_foot(house, base, k)
-		if not _dry_rect(rect) or not _fits_solids(rect.grow(EARLY_GAP)):
-			continue
-		var door := (base * EARLY_DOOR).round()
-		capital["house"] = {"kind": house, "base": base, "rect": rect, "scale": k, "door": door}
-		_solids.append(rect)
-		break
+	var k0 := CHIEF_HOUSE_SCALE if kind == "state" else 1.0
+	# У воды за костром тесно: дальше от костра, затем дом поменьше (масштаб 1).
+	var scales: Array = [k0, 1.0] if k0 != 1.0 else [k0]
+	for k in scales:
+		for r in CAPITAL_HOUSE_RS:
+			for t in CAPITAL_HOUSE_TRIES:
+				if capital.has("house"):
+					break
+				var ang := -PI * 0.5 + PI / 8.0 * ceili(t / 2.0) * (1.0 if t % 2 == 1 else -1.0)
+				var base := ring_point(ang, r).round()
+				var rect := capital_foot(house, base, k)
+				if not _dry_rect(rect) or not _fits_solids(rect.grow(EARLY_GAP)):
+					continue
+				var door := (base * EARLY_DOOR).round()
+				capital["house"] = {"kind": house, "base": base, "rect": rect, "scale": k, "door": door}
+				_solids.append(rect)
 	if not capital.has("house"):
 		return
 	var h: Dictionary = capital["house"]
@@ -1375,15 +1394,16 @@ func _early_shrine() -> void:
 		return
 
 
-## Частокол столицы раннего государства: прямоугольник секций по FENCE_STEP вокруг жилищ, дома правителя и
-## вещей у костра. Секция не ставится в воду, на постройки и рабочие места; где секцию пересекает тропа —
-## ворота (на горизонтальной стене, одни на несколько секций подряд) или проход (на вертикальной).
-func _early_palisade() -> void:
+## Где встанет частокол: прямоугольник по FENCE_STEP вокруг жилищ, дома правителя, знамени и круга вещей у
+## костра; места секций (с зазором) — в _walls, их обходят рабочие места и капище.
+func _plan_palisade() -> void:
 	var box := _early_foot("hearth", Vector2.ZERO)
+	box = box.merge(Rect2(ring_point(PI, _ring_in), Vector2.ZERO)).merge(Rect2(ring_point(0.0, _ring_in), Vector2.ZERO))
+	box = box.merge(Rect2(ring_point(-PI * 0.5, _ring_in), Vector2.ZERO)).merge(
+		Rect2(ring_point(PI * 0.5, _ring_in), Vector2.ZERO)
+	)
 	for hh in houses:
 		box = box.merge(hh.rect)
-	for o in objects:
-		box = box.merge(o.rect)
 	for key in ["house", "banner"]:
 		if capital.has(key):
 			box = box.merge(capital[key]["rect"])
@@ -1391,6 +1411,25 @@ func _early_palisade() -> void:
 	var nx := maxi(ceili(box.size.x / FENCE_STEP), PALISADE_MIN.x)
 	var ny := maxi(ceili(box.size.y / FENCE_STEP), PALISADE_MIN.y)
 	var tl := (box.get_center() - Vector2(nx, ny) * FENCE_STEP * 0.5).round()
+	_pal = {"tl": tl, "nx": nx, "ny": ny}
+	for row in [0, ny]:
+		for i in nx:
+			var pos := tl + Vector2(i * FENCE_STEP, row * FENCE_STEP)
+			_walls.append(Rect2(pos + PALISADE_H_FOOT.position, PALISADE_H_FOOT.size).grow(EARLY_GAP))
+	for col in [0, nx]:
+		for j in ny:
+			var pos := tl + Vector2(col * FENCE_STEP, j * FENCE_STEP)
+			_walls.append(Rect2(pos + PALISADE_V_FOOT.position, PALISADE_V_FOOT.size).grow(EARLY_GAP))
+
+
+## Частокол столицы раннего государства: прямоугольник секций по FENCE_STEP вокруг жилищ, дома правителя и
+## вещей у костра. Секция не ставится в воду, на постройки и рабочие места; где секцию пересекает тропа —
+## ворота (на горизонтальной стене, одни на несколько секций подряд) или проход (на вертикальной).
+func _early_palisade() -> void:
+	var tl: Vector2 = _pal["tl"]
+	var nx: int = _pal["nx"]
+	var ny: int = _pal["ny"]
+	_walls = []
 	var sections: Array = []
 	var gates := 0
 	for row in [0, ny]:
