@@ -89,6 +89,8 @@ var _member_of := {}  # id рода → id государства
 var _next_id := 1
 var _era_rank := {}  # id эпохи → номер по порядку
 var _step_cost := PackedByteArray()  # клетка → цена шага (0 — море)
+var _cells := {}  # id рода → клетка его стоянки при последнем пересчёте территории (род перешёл — пересчитать)
+var _by_id := {}  # id рода → род: составляется раз за шаг года (people.community_by_id — линейный поиск)
 
 
 func _init(world_map, world_rng: RandomNumberGenerator, world_people) -> void:
@@ -136,6 +138,7 @@ func state_at(x: int, y: int):
 ## Шаг года (подписка на планировщик, после развития общин).
 func step_year(cal) -> void:
 	year = cal.year()
+	_index_communities()
 	_note_ties()
 	for s in states:
 		if s.alive:
@@ -150,6 +153,19 @@ func step_year(cal) -> void:
 			_maybe_rise(s)
 	if _dirty or year - territory_year >= TERRITORY_YEARS:
 		compute_territory()
+
+
+## Словарь id → род на этот шаг (рода не появляются и не исчезают внутри шага государств).
+func _index_communities() -> void:
+	_by_id = {}
+	for c in people.communities:
+		_by_id[c.id] = c
+
+
+## Род по id: из словаря шага, а род, которого там нет (появился позже), — поиском в people.
+func _community(id: int):
+	var c = _by_id.get(id)
+	return c if c != null else people.community_by_id(id)
 
 
 ## --------------------------------------------------------------- условия
@@ -302,7 +318,7 @@ func _try_join() -> void:
 		var best_d := r2
 		for s in live:
 			for id in s.members:
-				var m = people.community_by_id(id)
+				var m = _community(id)
 				if m == null or not m.alive or not related(c, m):
 					continue
 				var d2: float = Vector2(m.cell - c.cell).length_squared()
@@ -329,7 +345,7 @@ func join(s, c) -> void:
 	s.members.append(c.id)
 	_member_of[c.id] = s.id
 	_dirty = true
-	var cap = people.community_by_id(s.capital_id)
+	var cap = _community(s.capital_id)
 	var extra := {"state": s.id, "state_name": s.name, "place": c.settlement.name if c.settlement != null else ""}
 	people.chronicle.add(year, Chronicle.STATE_JOINED, c, extra)
 	# Поселение больше столицы-стоянки — столица переходит в поселение.
@@ -342,7 +358,7 @@ func join(s, c) -> void:
 func _maybe_rise(s) -> void:
 	if s.kind != State.KIND_CHIEFDOM or s.members.size() < EARLY_MEMBERS:
 		return
-	var cap = people.community_by_id(s.capital_id)
+	var cap = _community(s.capital_id)
 	if cap == null or cap.settlement == null or population(s) < EARLY_POP:
 		return
 	s.kind = State.KIND_EARLY
@@ -359,11 +375,11 @@ func _maybe_rise(s) -> void:
 func _update_members(s) -> void:
 	var kept: Array = []
 	for id in s.members:
-		var c = people.community_by_id(id)
+		var c = _community(id)
 		if c != null and c.alive:
 			kept.append(id)
-			if c.moved_year == year:
-				_dirty = true  # род перешёл на новое место — зона влияния сдвинулась
+			if _cells.get(id, c.cell) != c.cell:
+				_dirty = true  # род перешёл на новое место (в любом месяце прошлого года) — зона влияния сдвинулась
 		else:
 			_member_of.erase(id)
 			_dirty = true
@@ -371,11 +387,11 @@ func _update_members(s) -> void:
 	if kept.is_empty():
 		s.alive = false
 		s.fell_year = year
-		var last = people.community_by_id(s.capital_id)
+		var last = _community(s.capital_id)
 		if last != null:
 			people.chronicle.add(year, Chronicle.STATE_FELL, last, {"state": s.id, "state_name": s.name})
 		return
-	var cap = people.community_by_id(s.capital_id)
+	var cap = _community(s.capital_id)
 	# Род столицы угас — или столица была стоянкой, а у государства появилось поселение: столица переходит.
 	if cap == null or not cap.alive or cap.settlement == null:
 		var best = _pick_capital(s)
@@ -388,7 +404,7 @@ func _update_members(s) -> void:
 func _pick_capital(s):
 	var best = null
 	for id in s.members:
-		var c = people.community_by_id(id)
+		var c = _community(id)
 		if c == null or not c.alive:
 			continue
 		if best == null:
@@ -405,7 +421,7 @@ func _pick_capital(s):
 func population(s) -> float:
 	var sum := 0.0
 	for id in s.members:
-		var c = people.community_by_id(id)
+		var c = _community(id)
 		if c != null and c.alive:
 			sum += c.size()
 	return sum
@@ -431,16 +447,16 @@ func _age_ruler(s) -> void:
 	if age < RULER_MAX_AGE and rng.randf() >= p:
 		return
 	var old: Dictionary = s.ruler
-	var clan = people.community_by_id(int(old["clan"]))
+	var clan = _community(int(old["clan"]))
 	var same_clan: bool = clan != null and clan.alive and _member_of.get(clan.id, NONE) == s.id
 	if not same_clan:
-		clan = people.community_by_id(s.capital_id)
+		clan = _community(s.capital_id)
 	s.ruler = _new_ruler(clan, HEIR_AGE)
 	s.ruler_since = year
 	if not same_clan:
 		s.dynasty = s.ruler["clan"]
 	s.rulers += 1
-	var cap = people.community_by_id(s.capital_id)
+	var cap = _community(s.capital_id)
 	(
 		people
 		. chronicle
@@ -468,7 +484,7 @@ func _pick_color(cell: Vector2i) -> int:
 	for s in states:
 		if not s.alive:
 			continue
-		var cap = people.community_by_id(s.capital_id)
+		var cap = _community(s.capital_id)
 		var near: bool = cap != null and Vector2(cap.cell - cell).length() < COLOR_NEAR
 		used[s.color] += 1000 if near else 1
 	var best := 0
@@ -497,6 +513,7 @@ func compute_territory() -> void:
 	_dirty = false
 	territory_year = year
 	regions.fill(NONE)
+	_cells = {}
 	var live := alive_states()
 	version += 1
 	if live.is_empty():
@@ -513,12 +530,13 @@ func compute_territory() -> void:
 		buckets.append([])
 	for s in live:
 		for id in s.members:
-			var c = people.community_by_id(id)
+			var c = _community(id)
 			if c == null or not c.alive:
 				continue
 			var i: int = map.index(c.cell.x, c.cell.y)
 			var start: int = maxi(0, top - reach_of(s, c))
 			source[i] = 1
+			_cells[id] = c.cell
 			if start < cost[i]:
 				cost[i] = start
 				regions[i] = s.id
@@ -552,7 +570,8 @@ func compute_territory() -> void:
 				if d >= 4:
 					step = (step * 3) >> 1  # по диагонали дороже в ~1.5 раза (почти √2): области без ромбов
 				var nc: int = b + step
-				if nc <= top and nc < cost[ni]:
+				# Стоянку рода не забирает соседнее государство, даже если его путь туда дешевле.
+				if nc <= top and nc < cost[ni] and source[ni] == 0:
 					cost[ni] = nc
 					regions[ni] = regions[i]
 					buckets[nc].append(ni)

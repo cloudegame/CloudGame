@@ -10,12 +10,28 @@ const State = preload("res://scripts/sim/people/state.gd")
 const Chronicle = preload("res://scripts/sim/chronicle.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const Exchange = preload("res://scripts/sim/people/exchange.gd")
+const WorldView = preload("res://scripts/view/world_view.gd")
+const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
+const Disasters = preload("res://scripts/sim/disasters.gd")
 
 const MEDIUM := {"width": 256, "height": 128}
 const SEEDS := [1, 2, 3]
 const PRIME_TECHS := ["fishing", "shelters", "hides"]  # со стартовыми — 6 технологий: эпоха «племя»
 const FOUND_YEARS := 40  # лет на основание (вероятность FORM_CHANCE в год)
 const JOIN_TRIES := 200
+const OWN_LAND_YEARS := 30  # test_camp_own_land: столько лет шагов государств на каждом seed
+const OWN_LAND_EVERY := 5  # и проверка стоянок каждые столько лет
+const NEAR_CAMP := 3  # маленький род чужого государства в стольких клетках от большой столицы
+const MOVE_DIST := Vector2i(12, 30)  # test_territory_after_move: род уходит на столько клеток (от и до)
+
+
+## Календарь для шага государств: только год (шаг года читает cal.year()).
+class YearCal:
+	var y := 1
+
+	func year() -> int:
+		return y
+
 
 var runner
 
@@ -31,8 +47,12 @@ func run_all() -> void:
 	test_ruler_succession()
 	test_rise_and_fall()
 	test_territory()
+	test_camp_own_land()
+	test_territory_after_move()
 	test_determinism()
 	test_history()
+	test_states_line()
+	test_disaster_label_rects()
 
 
 func _world(seed_value: int):
@@ -339,6 +359,125 @@ func test_territory() -> void:
 	runner._check(st.version == v + 1, "пересчёт территории меняет версию (для карты)")
 
 
+## Стоянка каждого рода-члена — земля его государства (кроме клетки, где стоит род другого государства).
+func _check_own_land(w, label: String) -> void:
+	var st = w.states
+	var at_cell := {}  # клетка → сколько государств там стоят
+	for s in st.alive_states():
+		for id in s.members:
+			var c = w.people.community_by_id(id)
+			var seen: Dictionary = at_cell.get(c.cell, {})
+			seen[s.id] = true
+			at_cell[c.cell] = seen
+	for s in st.alive_states():
+		for id in s.members:
+			var c = w.people.community_by_id(id)
+			if at_cell[c.cell].size() > 1:
+				continue
+			var got = st.state_at(c.cell.x, c.cell.y)
+			runner._check(
+				got == s,
+				(
+					"%s: стоянка рода %s — земля его государства %s (а не %s)"
+					% [label, c.name, s.name, got.name if got != null else "ничья"]
+				)
+			)
+
+
+## Стоянку маленького рода не забирает соседнее государство с большой столицей рядом (замечание #152);
+## и в обычной истории шагов государств (seed 1–3) стоянки родов — на своей земле.
+func test_camp_own_land() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством")
+		return
+	var st = w.states
+	var big = st.alive_states()[0]
+	var cap = w.people.community_by_id(big.capital_id)
+	# Второе государство — из свободного рода или из рода первого (не столицы), который из него вышел.
+	var small = null
+	for c in w.people.alive_communities():
+		if not st._member_of.has(c.id) and c.id != big.capital_id:
+			small = c
+	if small == null:
+		for id in big.members:
+			if id != big.capital_id:
+				small = w.people.community_by_id(id)
+	runner._check(small != null, "есть род для второго государства")
+	if small == null:
+		return
+	big.members.erase(small.id)
+	st._member_of.erase(small.id)
+	# Род чужого государства — в NEAR_CAMP клетках от столицы, столица большая, род маленький.
+	var spot := Vector2i(-1, -1)
+	for dy in range(-NEAR_CAMP, NEAR_CAMP + 1):
+		for dx in range(-NEAR_CAMP, NEAR_CAMP + 1):
+			var p: Vector2i = cap.cell + Vector2i(dx, dy)
+			if maxi(absi(dx), absi(dy)) != NEAR_CAMP or not w.map.in_bounds(p.x, p.y):
+				continue
+			if (w.map.water[w.map.index(p.x, p.y)] & w.map.WATER_SEA) == 0 and spot.x < 0:
+				spot = p
+	runner._check(spot.x >= 0, "у столицы есть суша рядом")
+	if spot.x < 0:
+		return
+	small.cell = spot
+	_resize(small, States.MIN_MEMBER_POP)
+	_resize(cap, 400.0)
+	var other = st.found_state([small])
+	st.compute_territory()
+	runner._check(st.state_at(spot.x, spot.y) == other, "стоянка маленького рода у чужой столицы — его земля")
+	runner._check(st.state_at(cap.cell.x, cap.cell.y) == big, "столица — земля своего государства")
+	_check_own_land(w, "два государства рядом")
+	# Обычная история шагов государств: стоянки на своей земле на нескольких seed и годах.
+	for seed_value in SEEDS:
+		var v = _world(seed_value)
+		_prime(v)
+		var cal := YearCal.new()
+		cal.y = v.calendar.year()
+		for k in OWN_LAND_YEARS:
+			cal.y += 1
+			v.states.step_year(cal)
+			if k % OWN_LAND_EVERY == OWN_LAND_EVERY - 1:
+				v.states.compute_territory()
+				_check_own_land(v, "seed %d, год %d" % [seed_value, cal.y])
+
+
+## Род-член перешёл на новое место в середине года — в следующем году территория пересчитана (замечание #152).
+func test_territory_after_move() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством")
+		return
+	var st = w.states
+	var cal := YearCal.new()
+	cal.y = w.calendar.year() + 1
+	st.step_year(cal)
+	st.compute_territory()
+	var s = st.alive_states()[0]
+	var c = w.people.community_by_id(s.members[0])
+	# Новое место: суша в MOVE_DIST клеток от старого, сейчас не земля этого государства.
+	var spot := Vector2i(-1, -1)
+	for r in range(MOVE_DIST.x, MOVE_DIST.y + 1):
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var p: Vector2i = c.cell + d * r
+			if spot.x >= 0 or not w.map.in_bounds(p.x, p.y):
+				continue
+			var land: bool = (w.map.water[w.map.index(p.x, p.y)] & w.map.WATER_SEA) == 0
+			if land and st.state_at(p.x, p.y) == null:
+				spot = p
+	runner._check(spot.x >= 0, "есть ничья суша для перехода")
+	if spot.x < 0:
+		return
+	# Переход в середине года (как people.step_month): год перехода — этот, шаг государств — 1 января следующего.
+	c.prev_cell = c.cell
+	c.cell = spot
+	c.moved_year = cal.y
+	cal.y += 1
+	st.step_year(cal)
+	runner._check(st.territory_year == cal.y, "после перехода рода территория пересчитана в следующем году")
+	runner._check(st.state_at(spot.x, spot.y) == s, "новое место рода — земля его государства")
+
+
 ## Одинаковый мир — одинаковые государства, правители и границы.
 func test_determinism() -> void:
 	var a = _world(1)
@@ -376,3 +515,59 @@ func test_history() -> void:
 		var s = w.states.alive_states()[0]
 		s.name = "изменено"
 		runner._check(list[0]["name"] != "изменено", "снимок не меняется вместе с миром")
+
+
+## Строка «Государства» в сведениях о мире не растёт с числом государств: самые большие и «и ещё N».
+func test_states_line() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством")
+		return
+	var st = w.states
+	var base: int = st.alive_states().size()
+	runner._check(WorldView.states_text(w).begins_with("Государства: %d — " % base), WorldView.states_text(w))
+	# Ещё государства из отдельных родов: всего больше STATES_LINE_TOP.
+	var extra := 0
+	for c in w.people.alive_communities():
+		if base + extra > WorldView.STATES_LINE_TOP + 1:
+			break
+		var s = st.state_of(c)
+		if s != null and s.capital_id == c.id:
+			continue
+		if s != null:
+			s.members.erase(c.id)
+			st._member_of.erase(c.id)
+		st.found_state([c])
+		extra += 1
+	var n: int = st.alive_states().size()
+	var text: String = WorldView.states_text(w)
+	runner._check(n > WorldView.STATES_LINE_TOP, "государств больше, чем в строке (%d)" % n)
+	runner._check(text.begins_with("Государства: %d — " % n), "в строке число всех государств: " + text)
+	runner._check(text.ends_with("и ещё %d" % (n - WorldView.STATES_LINE_TOP)), "остальные — «и ещё N»: " + text)
+	runner._check(text.count(" чел.)") == WorldView.STATES_LINE_TOP, "в строке только самые большие: " + text)
+	var biggest = null
+	for s in st.alive_states():
+		if biggest == null or st.population(s) > st.population(biggest):
+			biggest = s
+	runner._check(text.contains(biggest.name + " ("), "самое большое государство в строке: " + text)
+
+
+## Подписи катаклизмов отдают свои места на экране (названия государств их обходят): место — над кругом.
+func test_disaster_label_rects() -> void:
+	var w = _world(1)
+	var layer := DisasterLayer.new()
+	layer.setup(w, 8.0)
+	var e := {"kind": Disasters.DROUGHT, "year": 1, "x": 100, "y": 60, "radius": 10}
+	w.disasters._current = [e]
+	layer.update_view(Rect2(0, 0, 256 * 8.0, 128 * 8.0), 1.0, 0.0)
+	var rects: Array = layer.label_rects(Transform2D())
+	runner._check(rects.size() == 1, "одна подпись — одно место (%d)" % rects.size())
+	if rects.size() == 1:
+		var r: Rect2 = rects[0]
+		var circle := layer.event_circle(e)
+		runner._check(r.size.x > 50.0 and r.size.y > 10.0, "место подписи по размеру строки (%s)" % r)
+		runner._check(
+			r.end.y <= circle.position.y + 1.0, "подпись над кругом (%s, круг сверху %f)" % [r, circle.position.y]
+		)
+		runner._check(absf(r.get_center().x - circle.get_center().x) < 1.0, "подпись по середине круга")
+	layer.free()
