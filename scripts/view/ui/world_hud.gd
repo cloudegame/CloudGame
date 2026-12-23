@@ -8,6 +8,7 @@ extends Control
 signal map_mode_changed(political: bool)
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
+const MapLegend = preload("res://scripts/view/ui/map_legend.gd")
 const ICON_DIR := "res://assets/ui/icons/control/%s.svg"
 
 const MARGIN := 12.0  # отступ панелей от края экрана
@@ -27,7 +28,8 @@ const SPEED_TEXT := ["1 день в секунду", "2 дня в секунду
 const PAUSE_TEXT := "пауза"
 const POLITICS_TIP := "Политическая карта: государства, границы, столицы (M)"
 const NATURE_TIP := "Природная карта (M)"
-const CONTROLS_TIME := "Пробел — пауза, 1/2/3 — скорость, M — природа/политика."
+const LEGEND_TIP := "Легенда карты: что значат цвета и значки (L)"
+const CONTROLS_TIME := "Пробел — пауза, 1/2/3 — скорость, M — природа/политика, L — легенда."
 const CONTROLS_TEXT := CONTROLS_TIME + "  Колесо — масштаб, правая кнопка или стрелки — двигать"
 
 var time  # TimeControl
@@ -41,6 +43,8 @@ var time_panel: PanelContainer
 var mode_panel: PanelContainer
 var info_panel: PanelContainer
 var controls_panel: PanelContainer
+var legend_button: Button
+var legend: MapLegend  # легенда карты справа под переключателем (I1), скрыта по умолчанию
 ## Сдвиг панелей слева снизу вправо (пикселей): открыта карточка общины — сведения и подсказка встают
 ## правее неё, а не прячутся под ней краешком.
 var left_inset := 0.0
@@ -55,6 +59,9 @@ func _init(p_time = null) -> void:
 	_build_mode_panel()
 	_build_info_panel()
 	_build_controls_panel()
+	legend = MapLegend.new()
+	legend.visible = false
+	add_child(legend)
 	refresh_time()
 
 
@@ -70,8 +77,10 @@ func layout() -> void:
 	mode_panel.reset_size()
 	info_panel.reset_size()
 	controls_panel.reset_size()
+	legend.reset_size()
 	time_panel.position = Vector2(roundf((screen.x - time_panel.size.x) * 0.5), MARGIN)
 	mode_panel.position = Vector2(screen.x - mode_panel.size.x - MARGIN, MARGIN)
+	legend.position = Vector2(screen.x - legend.size.x - MARGIN, mode_panel.position.y + mode_panel.size.y + PANEL_GAP)
 	var left := MARGIN + left_inset
 	controls_panel.position = Vector2(left, screen.y - controls_panel.size.y - MARGIN)
 	info_panel.position = Vector2(left, controls_panel.position.y - info_panel.size.y - PANEL_GAP)
@@ -116,7 +125,7 @@ func press_time_button(i: int) -> void:
 ## Прямоугольники панелей на экране: подписи карты их обходят.
 func reserved_rects() -> Array:
 	var out: Array = []
-	for p in [time_panel, mode_panel, info_panel, controls_panel]:
+	for p in [time_panel, mode_panel, info_panel, controls_panel, legend]:
 		if p.visible:
 			out.append(Rect2(p.position, p.size))
 	return out
@@ -165,13 +174,26 @@ func _build_mode_panel() -> void:
 	nature_button.button_pressed = true
 	nature_button.pressed.connect(func(): map_mode_changed.emit(false))
 	politics_button.pressed.connect(func(): map_mode_changed.emit(true))
+	legend_button = _icon_button("", "Легенда", LEGEND_TIP)
+	legend_button.toggle_mode = true
+	legend_button.toggled.connect(show_legend)
+	row.add_child(legend_button)
 	add_child(mode_panel)
+
+
+## Показать или скрыть легенду карты (кнопка «Легенда», клавиша L).
+func show_legend(v: bool) -> void:
+	legend.visible = v
+	legend_button.set_pressed_no_signal(v)
+	layout()
 
 
 ## Кнопки режима показывают текущий режим карты (его могла поменять клавиша M).
 func set_political(v: bool) -> void:
 	politics_button.set_pressed_no_signal(v)
 	nature_button.set_pressed_no_signal(not v)
+	legend.set_political(v)
+	layout()
 
 
 func _build_info_panel() -> void:
@@ -194,7 +216,8 @@ func _build_controls_panel() -> void:
 func _icon_button(icon_name: String, text: String, tip: String) -> Button:
 	var b := Button.new()
 	b.theme_type_variation = "Button" if text != "" else "IconButton"
-	b.icon = load(ICON_DIR % icon_name)
+	if icon_name != "":
+		b.icon = load(ICON_DIR % icon_name)
 	b.text = text
 	b.tooltip_text = tip
 	b.expand_icon = false

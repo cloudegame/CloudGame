@@ -11,6 +11,7 @@ const Exchange = preload("res://scripts/sim/people/exchange.gd")
 const Chronicle = preload("res://scripts/sim/chronicle.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const InfoTexts = preload("res://scripts/view/ui/info_texts.gd")
 const Settlement = preload("res://scripts/sim/people/settlement.gd")
 const Tech = preload("res://scripts/sim/people/tech.gd")
 
@@ -465,14 +466,14 @@ func test_tech_accusative() -> void:
 
 ## Строки карточки: занятия по убыванию, обмен, летопись (последние события, новые снизу).
 func test_card_text() -> void:
-	var t := PeopleLayer.professions_text({"hunter": 0.2, "gatherer": 0.74, "potter": 0.06})
+	var t := InfoTexts.professions_text({"hunter": 0.2, "gatherer": 0.74, "potter": 0.06})
 	runner._check(t == "собиратели 74%, охотники 20%, гончары 6%", "занятия: %s" % t)
-	runner._check(PeopleLayer.trade_text({}) == "не было", "обмена не было")
-	var tr := PeopleLayer.trade_text({"in": 12.4, "out": 0.0, "partners": ["род Хадир"], "goods": {"зерно": 3.0}})
+	runner._check(InfoTexts.trade_text({}) == "не было", "обмена не было")
+	var tr := InfoTexts.trade_text({"in": 12.4, "out": 0.0, "partners": ["род Хадир"], "goods": {"зерно": 3.0}})
 	runner._check(tr == "еды получили 12, отдали 0; получили зерно; соседи: род Хадир", "обмен: %s" % tr)
 	var events: Array = []
 	for y in range(1, 9):
 		events.append({"year": y, "kind": Chronicle.EXTINCT, "community": 1, "name": "род %d" % y, "x": 0, "y": 0})
-	var ch := PeopleLayer.chronicle_text(events, 3)
+	var ch := InfoTexts.chronicle_text(events, 3)
 	runner._check(ch == "Год 6: род 6 угас\nГод 7: род 7 угас\nГод 8: род 8 угас", "летопись карточки: %s" % ch)
-	runner._check(PeopleLayer.chronicle_text([], 3) == "—", "пустая летопись")
+	runner._check(InfoTexts.chronicle_text([], 3) == "—", "пустая летопись")

@@ -39,6 +39,7 @@ const FoodTests = preload("res://tests/test_food.gd")
 const TechTests = preload("res://tests/test_tech.gd")
 const SocietyTests = preload("res://tests/test_society.gd")
 const StatesTests = preload("res://tests/test_states.gd")
+const CardsTests = preload("res://tests/test_cards.gd")
 const CampsTests = preload("res://tests/test_camps.gd")
 const DayCycleTests = preload("res://tests/test_day_cycle.gd")
 const SettlementLayoutTests = preload("res://tests/test_settlement_layout.gd")
@@ -134,6 +135,7 @@ func _initialize() -> void:
 		"test_tech",
 		"test_society",
 		"test_states",
+		"test_cards",
 		"test_camps",
 		"test_day_cycle",
 		"test_settlement_layout",
@@ -1081,6 +1083,12 @@ func test_society() -> void:
 ## Государства: мирное объединение родов, правители, территория (этап H1, #148): tests/test_states.gd.
 func test_states() -> void:
 	StatesTests.new(self).run_all()
+	_done()
+
+
+## Карточки государства, поселения и рода, летопись государства, легенда карты (этап I1, #150): tests/test_cards.gd.
+func test_cards() -> void:
+	CardsTests.new(self).run_all()
 	_done()
 
 

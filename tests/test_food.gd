@@ -12,6 +12,7 @@ const Animals = preload("res://scripts/sim/animals.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const Community = preload("res://scripts/sim/people/community.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const InfoTexts = preload("res://scripts/view/ui/info_texts.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
@@ -460,12 +461,10 @@ func test_view() -> void:
 	layer.setup(w, 8.0)
 	var c = w.people.alive_communities()[0]
 	layer.select(c)
-	var texts: Array = []
-	for l in layer._card_facts.get_children():
-		texts.append(l.text)
-	runner._check("Сытость, силы" in texts, "в карточке сытость и силы")
-	runner._check("Еда за месяц" in texts and "Кочевий" in texts, "в карточке еда и кочевья")
-	runner._check(PeopleLayer.food_text(c).begins_with("сбор "), "строка еды: %s" % PeopleLayer.food_text(c))
+	var texts: Dictionary = layer.card.facts
+	runner._check(texts.has("Сытость"), "в карточке сытость и силы")
+	runner._check(texts.has("Еда за месяц") and texts.has("Кочевий"), "в карточке еда и кочевья")
+	runner._check(InfoTexts.food_text(c).begins_with("сбор "), "строка еды: %s" % InfoTexts.food_text(c))
 	c.prev_cell = c.cell + Vector2i(12, 0)
 	c.moved_year = w.people.year
 	runner._check(layer.has_trail(c), "недавнее кочевье видно пунктиром")

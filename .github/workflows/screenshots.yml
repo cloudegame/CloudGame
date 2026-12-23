@@ -17,7 +17,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # кадров много (≈ 16 мин съёмки и 3–4 мин публикации): 20 минут уже не хватает
+    timeout-minutes: 40  # кадров много (≈ 20 мин съёмки и 3–4 мин публикации): 30 минут уже впритык
     steps:
       - uses: actions/checkout@v4
 
@@ -114,6 +114,10 @@ jobs:
           shoot world_political --seed=1 --days=72000 --political
           shoot world_political_seed4 --seed=4 --days=72000 --political
           shoot world_political_close --seed=4 --days=72000 --zoom=1.5 --focus=state --political
+          # Карточки наблюдателя и легенда карты (I1, #150).
+          shoot world_state_card --seed=4 --days=72000 --zoom=1.5 --focus=state --political --card=state
+          shoot world_legend --seed=1 --days=72000 --zoom=1.5 --focus=settlement --legend
+          shoot world_legend_political --seed=4 --days=72000 --political --legend
           # Столица вблизи (#154): частокол, дом правителя, капище, знамя (раннее государство; если его нет — любое);
           # ставка вождя союза племён: шатёр вождя, тотем, знамя, круг менгиров.
           shoot world_capital_close --seed=4 --days=72000 --zoom=8 --focus=capital

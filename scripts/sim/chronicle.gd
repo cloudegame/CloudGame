@@ -9,7 +9,8 @@ extends RefCounted
 ## H2 — other_state/other_state_name (второе государство), reason (почему род ушёл), reign (лет правления),
 ## old_female, no_heir, dynasty, era/era_title, decree/title.
 ## Имена записываются в момент события: летопись не меняется вместе с миром.
-## У каждой общины — свой короткий список событий (её и тех, где она вторая сторона).
+## У каждой общины — свой короткий список событий (её и тех, где она вторая сторона), у государства (I1) —
+## свой (события с полем state или other_state).
 ##
 ## Только RefCounted и массивы: без узлов Godot.
 
@@ -48,12 +49,19 @@ const MAX_EVENTS := 20000
 const EVENTS_DROP := 2000
 ## Не больше стольких событий в списке одной общины (старые отбрасываются).
 const COMMUNITY_EVENTS := 40
+## Не больше стольких событий в списке одного государства (I1: летопись в карточке государства).
+const STATE_EVENTS := 60
 const NAMES_SHOWN := 3  # в строке о засухе — не больше стольких имён родов
 
 var events: Array = []
 var _total := 0  # сколько событий записано за всё время (номер следующего события)
 var _dropped := 0  # сколько старых событий отброшено из events
 var _by_community := {}  # id общины → её события (от старых к новым)
+var _by_state := {}  # id государства → его события (от старых к новым; и где оно вторая сторона — other_state)
+## Сколько событий записано за всё время в летопись общины / государства id (список упирается в предел,
+## а счётчик растёт — по нему карточка узнаёт, что появилось новое событие).
+var _community_total := {}
+var _state_total := {}
 
 
 ## Записать событие kind года year про общину c; extra — поля события по виду.
@@ -65,6 +73,10 @@ func add(year: int, kind: String, c, extra: Dictionary = {}) -> Dictionary:
 	_link(c.id, e)
 	if extra.has("other"):
 		_link(extra["other"], e)
+	if extra.has("state"):
+		_link_state(extra["state"], e)
+	if extra.has("other_state"):
+		_link_state(extra["other_state"], e)
 	if events.size() > MAX_EVENTS:
 		events = events.slice(EVENTS_DROP)
 		_dropped += EVENTS_DROP
@@ -100,6 +112,21 @@ func of_community(id: int) -> Array:
 	return _by_community.get(id, [])
 
 
+## События государства id (от старых к новым): его основание, правители, рода, слияния, эпохи, указы.
+func of_state(id: int) -> Array:
+	return _by_state.get(id, [])
+
+
+## Сколько событий за всё время попало в летопись общины id (растёт и тогда, когда список упёрся в предел).
+func community_count(id: int) -> int:
+	return _community_total.get(id, 0)
+
+
+## Сколько событий за всё время попало в летопись государства id.
+func state_count(id: int) -> int:
+	return _state_total.get(id, 0)
+
+
 ## События вида kind.
 func of_kind(kind: String) -> Array:
 	var out: Array = []
@@ -114,7 +141,22 @@ func _link(id: int, e: Dictionary) -> void:
 	if list.is_empty():
 		_by_community[id] = list
 	list.append(e)
+	_community_total[id] = _community_total.get(id, 0) + 1
 	if list.size() > COMMUNITY_EVENTS:
+		list.pop_front()
+
+
+func _link_state(id: int, e: Dictionary) -> void:
+	if id <= 0:
+		return
+	var list: Array = _by_state.get(id, [])
+	if list.is_empty():
+		_by_state[id] = list
+	if not list.is_empty() and is_same(list.back(), e):
+		return  # событие уже в списке (state и other_state — одно государство)
+	list.append(e)
+	_state_total[id] = _state_total.get(id, 0) + 1
+	if list.size() > STATE_EVENTS:
 		list.pop_front()
 
 

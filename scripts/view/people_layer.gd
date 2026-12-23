@@ -6,15 +6,12 @@ extends Node2D
 ## Община недавно перекочевала (в этом или прошлом году) — пунктир от старой стоянки к новой (#101).
 ## Голодная община — значок с красным краем.
 ## Осевшая община (земледельцы, G3) — на значке дом-мазанка вместо шатра, под числом — имя поселения.
-## Клик по значку открывает карточку общины (имя рода, народ и язык, численность по возрастам, еда,
-## технологии; G4 — занятия, культура, вера, обмен и последние события летописи),
-## клик мимо значков — закрывает. Пока карточка простая; полные карточки — этап I.
+## Клик по значку открывает карточку общины (I1, #150, info_card.gd): поселения — у осевшей, рода — у кочевой
+## (численность, еда, эпоха, занятия, культура, вера, технологии, летопись). На политической карте клик по землям
+## государства (state_at) открывает карточку государства. Клик мимо — закрывает.
 ## Значок рисуется кодом; когда художник нарисует значок стоянки для карты, его можно подставить в _draw_icon.
 
-const UI_THEME := preload("res://assets/ui/observer_theme.tres")
-const Tech = preload("res://scripts/sim/people/tech.gd")
-const Society = preload("res://scripts/sim/people/society.gd")
-const Chronicle = preload("res://scripts/sim/chronicle.gd")
+const InfoCard = preload("res://scripts/view/ui/info_card.gd")
 const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
 const State = preload("res://scripts/sim/people/state.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
@@ -66,9 +63,6 @@ const CAMP_SQUASH := 0.78
 const CAMP_RING_PX := 2.5  # толщина кольца выбранной стоянки на экране
 const CAMP_RING_DASHES := 24  # кольцо — пунктир из стольких штрихов…
 const CAMP_RING_SEG := 2  # …по столько отрезков в штрихе
-const CARD_POS := Vector2(16, 80)  # карточка: левый верхний угол на экране
-const CARD_WIDTH := 360.0  # шире — меньше переносов: карточка с G4 должна влезать в 720 пикселей высоты
-const CARD_CHRONICLE := 3  # в карточке — столько последних событий летописи общины
 
 var world
 var cell_px := 8.0
@@ -79,6 +73,10 @@ var political := false:
 		political = v
 		_sync_marks()
 var selected = null  # выбранная община (Community) или null
+var selected_state = null  # государство, чья карточка открыта (State), или null
+## Государство под точкой мира (пиксели) или null — задаёт world_view (только на политической карте).
+var state_at := Callable()
+var card: InfoCard  # карточка общины, поселения или государства (I1)
 ## Рисует ли кольцо выбранной общины слой стоянок под постройками (CampLayer.ring_drawn): тогда здесь — нет.
 var ring_below := Callable()
 var _view := Rect2()
@@ -86,13 +84,6 @@ var _zoom := 1.0
 var _alpha := 1.0
 var _blend := 0.0  # сколько видно местности (0…1): вблизи — стоянки вместо значков
 var _marks: Node2D  # значки политической карты (MapMarks)
-var _card: PanelContainer
-var _card_title: Label
-var _card_sub: Label
-var _card_facts: GridContainer
-var _card_techs: Label  # технологии общины (G3) — строкой под таблицей, с переносом
-var _card_society: Label  # занятия, культура, вера, обмен (G4) — строками с переносом
-var _card_chronicle: Label  # летопись общины (G4): последние события
 
 
 func setup(w, world_cell_px: float) -> void:
@@ -101,7 +92,11 @@ func setup(w, world_cell_px: float) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = CARD_LAYER
 	add_child(layer)
-	_build_card(layer)
+	card = InfoCard.new()
+	card.closed.connect(func(): select(null))
+	card.state_requested.connect(select_state)
+	card.community_requested.connect(select)
+	layer.add_child(card)
 	# Значки политической карты — свой узел: его прозрачность (modulate) не задевает кольцо и пунктир кочевья.
 	_marks = Node2D.new()
 	_marks.draw.connect(_draw_marks)
@@ -114,10 +109,8 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	_zoom = z
 	_alpha = 1.0 - blend
 	_blend = blend
-	if selected != null and not selected.alive:
-		select(null)  # община угасла: карточку закрываем
-	elif selected != null:
-		_fill_card()  # численность меняется по годам
+	if (selected != null or selected_state != null) and not card.refresh():
+		select(null)  # община угасла или государство исчезло: карточку закрываем
 	queue_redraw()
 	_sync_marks()
 
@@ -192,25 +185,49 @@ func largest():
 	return best
 
 
-## Прямоугольник карточки общины на экране (пустой, если карточка скрыта).
+## Прямоугольник карточки на экране (пустой, если карточка скрыта).
 func card_rect() -> Rect2:
-	if _card == null or not _card.visible:
-		return Rect2()
-	return Rect2(_card.position, _card.size)
+	return card.rect() if card != null else Rect2()
 
 
-## Выбрать общину (показать карточку) или снять выбор (null).
+## Выбрать общину (показать её карточку) или снять выбор (null — карточка закрывается).
 func select(c) -> void:
 	selected = c
-	_card.visible = c != null
+	selected_state = null
 	if c != null:
-		_fill_card()
+		card.show_community(world, c)
+	else:
+		card.hide_card()
 	queue_redraw()
+
+
+## Открыть карточку государства s (выбор общины снимается); null — закрыть.
+func select_state(s) -> void:
+	if s == null:
+		select(null)
+		return
+	selected = null
+	selected_state = s
+	card.show_state(world, s)
+	queue_redraw()
+
+
+## Клик в точке мира pos: община под ним, иначе государство (на политической карте), иначе — закрыть карточку.
+func click_at(pos: Vector2) -> void:
+	var c = community_at(pos, _zoom)
+	if c != null:
+		select(c)
+		return
+	var s = state_at.call(pos) if state_at.is_valid() else null
+	if s != null:
+		select_state(s)
+	else:
+		select(null)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		select(community_at(get_global_mouse_position(), _zoom))
+		click_at(get_global_mouse_position())
 
 
 ## --------------------------------------------------------------- значки
@@ -358,224 +375,47 @@ func icon_center_cell(cell: Vector2i) -> Vector2:
 	return (Vector2(cell) + Vector2(0.5, 0.5)) * cell_px
 
 
-## Значок в координатах экрана вокруг (0, 0): тень, обод, кольцо цвета народа, светлое поле, шатёр, костёр.
+## Значок общины c в координатах экрана вокруг (0, 0) (draw_icon).
 func _draw_icon(c, is_selected: bool) -> void:
+	var people_color: Color = PEOPLE_COLORS[c.people_id % PEOPLE_COLORS.size()]
+	draw_icon(self, people_color, c.settlement != null, c.satiety < HUNGRY_SATIETY, is_selected, _alpha)
+
+
+## Значок общины на холсте ci вокруг (0, 0) в пикселях экрана: тень, обод (красный — голодает), кольцо цвета
+## народа, светлое поле, шатёр (мазанка — у осевшей), костёр. Тот же значок — в легенде карты (I1).
+static func draw_icon(
+	ci: CanvasItem, people_color: Color, settled: bool, hungry: bool, is_selected: bool, a: float
+) -> void:
 	var r := ICON_PX * 0.5
-	var a := _alpha
 	if is_selected:
-		draw_circle(Vector2.ZERO, r + 3.0, Color(SELECT_RING, a))
-	draw_circle(Vector2(0.6, 0.8), r, Color(SHADOW, SHADOW.a * a))
-	draw_circle(Vector2.ZERO, r, Color(HUNGRY_RING if c.satiety < HUNGRY_SATIETY else RIM, a))
-	draw_circle(Vector2.ZERO, r - 1.0, Color(PEOPLE_COLORS[c.people_id % PEOPLE_COLORS.size()], a))
-	draw_circle(Vector2.ZERO, r - 3.5, Color(PAPER, a))
+		ci.draw_circle(Vector2.ZERO, r + 3.0, Color(SELECT_RING, a))
+	ci.draw_circle(Vector2(0.6, 0.8), r, Color(SHADOW, SHADOW.a * a))
+	ci.draw_circle(Vector2.ZERO, r, Color(HUNGRY_RING if hungry else RIM, a))
+	ci.draw_circle(Vector2.ZERO, r - 1.0, Color(people_color, a))
+	ci.draw_circle(Vector2.ZERO, r - 3.5, Color(PAPER, a))
 	var s := r / 13.0
-	if c.settlement != null:
-		_draw_house(s, a)
+	if settled:
+		_draw_house(ci, s, a)
 	else:
-		_draw_tent(s, a)
+		_draw_tent(ci, s, a)
 	# Костёр справа у входа.
-	draw_circle(Vector2(7.5, 4) * s, 2.6 * s, Color(FIRE, a))
-	draw_circle(Vector2(7.5, 4.4) * s, 1.3 * s, Color(FIRE_CORE, a))
+	ci.draw_circle(Vector2(7.5, 4) * s, 2.6 * s, Color(FIRE, a))
+	ci.draw_circle(Vector2(7.5, 4.4) * s, 1.3 * s, Color(FIRE_CORE, a))
 
 
 ## Шатёр родовой общины: треугольник с тёмным входом и жердями (s — масштаб, a — прозрачность).
-func _draw_tent(s: float, a: float) -> void:
+static func _draw_tent(ci: CanvasItem, s: float, a: float) -> void:
 	var tent := PackedVector2Array([Vector2(-7, 5) * s, Vector2(-0.5, -7) * s, Vector2(6, 5) * s])
-	draw_colored_polygon(tent, Color(TENT, a))
+	ci.draw_colored_polygon(tent, Color(TENT, a))
 	var door := PackedVector2Array([Vector2(-2, 5) * s, Vector2(-0.5, 0) * s, Vector2(1, 5) * s])
-	draw_colored_polygon(door, Color(TENT_DARK, a))
-	draw_line(Vector2(-0.5, -7) * s, Vector2(-2.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
-	draw_line(Vector2(-0.5, -7) * s, Vector2(1.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
+	ci.draw_colored_polygon(door, Color(TENT_DARK, a))
+	ci.draw_line(Vector2(-0.5, -7) * s, Vector2(-2.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
+	ci.draw_line(Vector2(-0.5, -7) * s, Vector2(1.5, -9.5) * s, Color(TENT_DARK, a), 1.2)
 
 
 ## Мазанка осевшей общины: глиняные стены, соломенная кровля, тёмная дверь.
-func _draw_house(s: float, a: float) -> void:
-	draw_rect(Rect2(Vector2(-6.5, -1) * s, Vector2(12, 6) * s), Color(WALL, a))
+static func _draw_house(ci: CanvasItem, s: float, a: float) -> void:
+	ci.draw_rect(Rect2(Vector2(-6.5, -1) * s, Vector2(12, 6) * s), Color(WALL, a))
 	var roof := PackedVector2Array([Vector2(-8.5, -0.5) * s, Vector2(-0.5, -8) * s, Vector2(7.5, -0.5) * s])
-	draw_colored_polygon(roof, Color(ROOF, a))
-	draw_rect(Rect2(Vector2(-2, 1) * s, Vector2(3, 4) * s), Color(TENT_DARK, a))
-
-
-## --------------------------------------------------------------- карточка
-
-
-func _build_card(layer: CanvasLayer) -> void:
-	_card = PanelContainer.new()
-	_card.theme = UI_THEME
-	_card.position = CARD_POS
-	_card.custom_minimum_size = Vector2(CARD_WIDTH, 0)
-	_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_card.visible = false
-	layer.add_child(_card)
-	var box := VBoxContainer.new()
-	_card.add_child(box)
-	_card_title = Label.new()
-	_card_title.theme_type_variation = "CardTitle"
-	box.add_child(_card_title)
-	_card_sub = Label.new()
-	_card_sub.theme_type_variation = "CardSubtitle"
-	box.add_child(_card_sub)
-	_card_facts = GridContainer.new()
-	_card_facts.columns = 2
-	box.add_child(_card_facts)
-	_card_techs = Label.new()
-	_card_techs.theme_type_variation = "FactValue"
-	_card_techs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_techs.custom_minimum_size.x = CARD_WIDTH
-	box.add_child(_card_techs)
-	_card_society = _wrap_label("FactValue")
-	box.add_child(_card_society)
-	var head := Label.new()
-	head.theme_type_variation = "FactKey"
-	head.text = "Летопись"
-	box.add_child(head)
-	_card_chronicle = _wrap_label("FactValue")
-	box.add_child(_card_chronicle)
-
-
-func _wrap_label(variation: String) -> Label:
-	var l := Label.new()
-	l.theme_type_variation = variation
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = CARD_WIDTH
-	return l
-
-
-func _fill_card() -> void:
-	var c = selected
-	var p = world.people
-	_card_title.text = "Род " + c.name.trim_prefix("род ")
-	# Язык — в подзаголовке, год основания — в летописи (карточка с G4 должна влезать по высоте).
-	_card_sub.text = "%s, %s семья, народ %s" % [p.era_title(c), p.family_title(c), p.people_name(c)]
-	var facts := [
-		["Численность", people_text(c.headcount())],
-		["Дети, взрослые, старики", "%d, %d, %d" % [round(c.children), round(c.adults), round(c.elders)]],
-		["Сытость, силы", "%d%%, %d%%" % [round(c.satiety * 100.0), round(c.strength * 100.0)]],
-		["Еда за месяц", food_text(c)],
-		["Угодья кормят", people_text(int(round(c.capacity)))],
-		["Умерло от голода", str(int(round(c.starved)))],
-		["Кочевий", str(c.moves)],
-	]
-	if c.settlement != null:
-		facts.append(["Поселение", settlement_text(c.settlement)])
-	var labels := _card_facts.get_children()
-	if labels.size() != facts.size() * 2:
-		for l in labels:
-			l.queue_free()
-		labels = []
-		for f in facts:
-			for variation in ["FactKey", "FactValue"]:
-				var l := Label.new()
-				l.theme_type_variation = variation
-				_card_facts.add_child(l)
-				labels.append(l)
-	for j in facts.size():
-		labels[j * 2].text = facts[j][0]
-		labels[j * 2 + 1].text = facts[j][1]
-	_card_techs.text = "Технологии: " + tech_text(c)
-	_card_society.text = (
-		"\n"
-		. join(
-			[
-				"Занятия: " + professions_text(c.professions),
-				"Культура: " + culture_text(p.main_culture(c)),
-				"Вера: " + faith_text(p.main_faith(c)),
-				"Обмен за год: " + trade_text(c.last_trade),
-			]
-		)
-	)
-	_card_chronicle.text = chronicle_text(world.chronicle.of_community(c.id), CARD_CHRONICLE)
-
-
-## «сбор 30, охота 8 из 40»: еда прошлого месяца в человеко-месяцах (сколько собрано, добыто, нужно).
-## Осевшие (G3) — ещё и «поля 20» (урожай и скот).
-static func food_text(c) -> String:
-	var t := "сбор %d, охота %d" % [round(c.food_gathered), round(c.food_hunted)]
-	if c.farms or c.herds:
-		t += ", поля %d" % round(c.food_farmed)
-	return t + " из %d" % round(c.food_need)
-
-
-## Технологии общины через запятую, в порядке открытия: «огонь, собирательство, охота, гончарство».
-static func tech_text(c) -> String:
-	var names: PackedStringArray = []
-	for id in c.techs:
-		names.append(Tech.title(id))
-	return ", ".join(names)
-
-
-## «собиратели 70%, охотники 24%, гончары 6%»: занятия взрослых по убыванию доли.
-static func professions_text(shares: Dictionary) -> String:
-	var list: Array = []
-	for id in shares:
-		if round(shares[id] * 100.0) >= 1.0:
-			list.append([shares[id], id])
-	list.sort_custom(func(a, b): return a[0] > b[0])
-	var parts: PackedStringArray = []
-	for e in list:
-		parts.append("%s %d%%" % [Society.title(e[1]), round(e[0] * 100.0)])
-	return ", ".join(parts) if not parts.is_empty() else "—"
-
-
-## «культура Арвата (сказители у костра, песни на закате)».
-static func culture_text(cu) -> String:
-	if cu == null:
-		return "—"
-	return "%s (%s)" % [cu.name, _titles(cu.traits)]
-
-
-## «вера в Ораму — дух реки; жертвы огню».
-static func faith_text(fa) -> String:
-	if fa == null:
-		return "—"
-	var t: String = "%s — %s" % [fa.name, Society.title(fa.spirit)]
-	if not fa.rites.is_empty():
-		t += "; " + _titles(fa.rites)
-	return t
-
-
-static func _titles(ids: Array) -> String:
-	var parts: PackedStringArray = []
-	for id in ids:
-		parts.append(Society.title(id))
-	return ", ".join(parts)
-
-
-## «еды получили 12, отдали 3; получили шкуры, горшки; соседи: род Ведомир, род Хадир» или «не было».
-static func trade_text(t: Dictionary) -> String:
-	var parts: PackedStringArray = []
-	var got: float = t.get("in", 0.0)
-	var gave: float = t.get("out", 0.0)
-	if got >= 0.5 or gave >= 0.5:
-		parts.append("еды получили %d, отдали %d" % [round(got), round(gave)])
-	var goods: Dictionary = t.get("goods", {})
-	if not goods.is_empty():
-		parts.append("получили " + ", ".join(PackedStringArray(goods.keys())))
-	var partners: Array = t.get("partners", [])
-	if not partners.is_empty():
-		parts.append("соседи: " + ", ".join(PackedStringArray(partners)))
-	return "; ".join(parts) if not parts.is_empty() else "не было"
-
-
-## Последние n событий летописи (новые снизу), каждое — строкой «Год 41: …».
-static func chronicle_text(events: Array, n: int) -> String:
-	if events.is_empty():
-		return "—"
-	var lines: PackedStringArray = []
-	for e in events.slice(maxi(0, events.size() - n)):
-		lines.append(Chronicle.text(e))
-	return "\n".join(lines)
-
-
-## «Ривохаваи, с 41 года, поля 66%»: поселение осевшей общины и состояние его полей.
-static func settlement_text(s) -> String:
-	return "%s, с %d года, поля %d%%" % [s.name, s.founded_year, round(s.soil * 100.0)]
-
-
-## «1 человек», «3 человека», «25 человек».
-static func people_text(n: int) -> String:
-	var m10 := n % 10
-	var m100 := n % 100
-	if m10 >= 2 and m10 <= 4 and (m100 < 12 or m100 > 14):
-		return "%d человека" % n
-	return "%d человек" % n
+	ci.draw_colored_polygon(roof, Color(ROOF, a))
+	ci.draw_rect(Rect2(Vector2(-2, 1) * s, Vector2(3, 4) * s), Color(TENT_DARK, a))
