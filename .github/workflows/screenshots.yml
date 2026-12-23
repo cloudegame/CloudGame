@@ -17,7 +17,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30  # кадров много (≈ 16 мин съёмки и 3–4 мин публикации): 20 минут уже не хватает
     steps:
       - uses: actions/checkout@v4
 
