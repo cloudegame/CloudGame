@@ -47,6 +47,10 @@ const METRICS := [
 	{"id": "states", "title": "государства: живых", "min": 0.0, "max": STATES_MAX},
 	{"id": "state_land", "title": "государства: доля суши", "min": 0.0, "max": STATE_LAND_MAX},
 	{"id": "states_founded", "title": "государства: основано за всё время", "min": 0.0, "max": 1000.0},
+	# Этап H2: жизнь государств — слияния и распады за всё время, выходы родов за год.
+	{"id": "state_merges", "title": "государства: слияний за всё время", "min": 0.0, "max": 1000.0},
+	{"id": "state_breakups", "title": "государства: распадов за всё время", "min": 0.0, "max": 1000.0},
+	{"id": "state_left", "title": "государства: родов вышло за год", "min": 0.0, "max": STATE_LEFT_MAX},
 ]
 
 ## Правила тревог.
@@ -56,6 +60,7 @@ const CROWD_MAX := 3.0  # людей в общине на ёмкость её у
 const CHRONICLE_MAX := 200.0  # событий летописи за год — больше: летопись засоряется
 const STATES_MAX := 40.0  # живых государств больше — объединение слишком лёгкое
 const STATE_LAND_MAX := 0.5  # государства заняли больше этой доли суши — «съели» мир
+const STATE_LEFT_MAX := 40.0  # родов вышло из государств за год больше — государства «рассыпаются»
 ## Прогон не короче стольких лет, а государств так и не было — тревога (H1: за 200 лет они появляются).
 const STATES_BY_YEAR := 200
 
@@ -224,7 +229,8 @@ static func _measure_people(w) -> Dictionary:
 	var starved: float = p.starved_total()
 	var prev: Dictionary = w.get_meta("history_run_prev", {"starved": 0.0, "moves": 0, "chronicle": 0})
 	var chron: int = w.chronicle.count()
-	w.set_meta("history_run_prev", {"starved": starved, "moves": moves, "chronicle": chron})
+	var left: int = w.states.departures
+	w.set_meta("history_run_prev", {"starved": starved, "moves": moves, "chronicle": chron, "state_left_total": left})
 	var traded := 0.0
 	for c in p.alive_communities():
 		traded += c.last_trade.get("out", 0.0)
@@ -247,6 +253,9 @@ static func _measure_people(w) -> Dictionary:
 		"states": float(w.states.alive_states().size()),
 		"state_land": _state_land(w),
 		"states_founded": float(w.states.states.size()),
+		"state_merges": float(w.states.merges),
+		"state_breakups": float(w.states.breakups),
+		"state_left": float(left - prev.get("state_left_total", 0)),
 	}
 
 

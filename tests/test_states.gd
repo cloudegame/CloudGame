@@ -1,7 +1,9 @@
 extends RefCounted
 ## Тесты этапа H1 (#148): мирное объединение родов в государства (scripts/sim/people/states.gd, state.gd):
 ## условия объединения, столица, правитель и название, присоединение, смена правителя, территория,
-## детерминированность, снимок истории. Подключены в run_tests.gd (test_states). Без окна.
+## детерминированность, снимок истории. H2 (#149): выход родов и распад, мирное слияние, наследование без
+## наследника и династии, сводка технологий / культуры / веры, указ, границы в снимке истории.
+## Подключены в run_tests.gd (test_states). Без окна.
 ## Долгий прогон «200 лет × 5 миров» — в ночном прогоне истории (tests/history_run.gd, метрики states).
 
 const GameWorld = preload("res://scripts/sim/game_world.gd")
@@ -13,6 +15,7 @@ const Exchange = preload("res://scripts/sim/people/exchange.gd")
 const WorldView = preload("res://scripts/view/world_view.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 const Disasters = preload("res://scripts/sim/disasters.gd")
+const Tech = preload("res://scripts/sim/people/tech.gd")
 
 const MEDIUM := {"width": 256, "height": 128}
 const SEEDS := [1, 2, 3]
@@ -53,6 +56,15 @@ func run_all() -> void:
 	test_history()
 	test_states_line()
 	test_disaster_label_rects()
+	test_secede()
+	test_breakaway()
+	test_merge()
+	test_no_remerge()
+	test_dynasty_no_heir()
+	test_summary()
+	test_decree()
+	test_borders_snapshot()
+	test_life_long()
 
 
 func _world(seed_value: int):
@@ -191,7 +203,8 @@ func test_found() -> void:
 			runner._check(st.state_of(m) == s, "род знает своё государство")
 			runner._check(w.people.peoples[m.people_id]["family"] == fam, "рода государства — родня")
 	var founded: Array = w.chronicle.of_kind(Chronicle.STATE_FOUNDED)
-	runner._check(founded.size() == st.states.size(), "каждое основание — в летописи")
+	var broke: Array = w.chronicle.of_kind(Chronicle.STATE_BROKE)
+	runner._check(founded.size() + broke.size() == st.states.size(), "каждое основание — в летописи")
 	if not founded.is_empty():
 		var t := Chronicle.text(founded[0])
 		runner._check(t.contains("основали союз племён") and t.contains(founded[0]["state_name"]), "строка: " + t)
@@ -212,7 +225,8 @@ func test_join() -> void:
 	var member = w.people.community_by_id(s.capital_id)
 	var free = null
 	for c in w.people.alive_communities():
-		if st.state_of(c) == null and st.related(c, member):
+		# Род, недавно вышедший из этого государства (H2), сразу не возвращается — его не берём.
+		if st.state_of(c) == null and st.related(c, member) and not st._left_recently(c, s):
 			free = c
 			break
 	if free == null and s.members.size() >= 3:
@@ -259,6 +273,7 @@ func test_ruler_succession() -> void:
 		runner._check(false, "нет мира с государством для проверки правителей")
 		return
 	var st = w.states
+	st.no_heir_chance = 0.0  # обычное наследование (без наследника — test_dynasty_no_heir)
 	var s = st.alive_states()[0]
 	var clan := int(s.ruler["clan"])
 	var old_name: String = s.ruler["name"]
@@ -571,3 +586,399 @@ func test_disaster_label_rects() -> void:
 		)
 		runner._check(absf(r.get_center().x - circle.get_center().x) < 1.0, "подпись по середине круга")
 	layer.free()
+
+
+## --------------------------------------------------------------- H2 (#149)
+
+
+## Род государства — не столица и не род правителя (или null).
+func _plain_member(st, s):
+	for id in s.members:
+		if id != s.capital_id and id != int(s.ruler["clan"]):
+			return st._community(id)
+	return null
+
+
+## Довольный род не уходит; голодный и далёкий — уходят; ушедший долго не возвращается.
+func test_secede() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством для проверки распада")
+		return
+	var st = w.states
+	var s = st.alive_states()[0]
+	var cap = st._community(s.capital_id)
+	runner._check(st.secede_reasons(s, cap).is_empty(), "столица из государства не уходит")
+	var c = _plain_member(st, s)
+	runner._check(c != null, "в государстве есть род не столицы")
+	if c == null:
+		return
+	c.last_year_satiety = 1.0
+	s.unrest_until = 0
+	var home: Vector2i = c.cell
+	c.cell = cap.cell + Vector2i(3, 0)
+	runner._check(st.secede_reasons(s, c).is_empty(), "сытый род рядом со столицей доволен")
+	c.cell = cap.cell + Vector2i(int(States.FAR_DIST * 2.5), 0)
+	runner._check(st.secede_reasons(s, c).has("far"), "далёкий род недоволен")
+	c.cell = home
+	c.last_year_satiety = 0.3
+	runner._check(st.secede_reasons(s, c).has("hunger"), "голодный род недоволен")
+	s.unrest_until = st.year
+	runner._check(st.secede_reasons(s, c).has("unrest"), "в смуту недовольны")
+	runner._check(st.secede_chance(s, c) <= States.SECEDE_MAX, "шанс не больше SECEDE_MAX")
+	# Уходит только c: смуты нет, остальные рода сыты и рядом со столицей, прежних выходов нет.
+	s.unrest_until = 0
+	st._left = {}
+	for id in s.members:
+		var m = st._community(id)
+		if m != c:
+			m.last_year_satiety = 1.0
+			m.cell = cap.cell + Vector2i(2, 1)
+	for k in JOIN_TRIES:
+		st._try_secede()
+		if not s.members.has(c.id):
+			break
+	runner._check(st.state_of(c) == null, "голодный род вышел из государства")
+	runner._check(not s.members.has(c.id), "рода нет в списке государства")
+	var ev: Array = w.chronicle.of_kind(Chronicle.STATE_LEFT)
+	runner._check(not ev.is_empty() and ev[-1]["community"] == c.id, "выход — в летописи")
+	if not ev.is_empty():
+		var t := Chronicle.text(ev[-1])
+		runner._check(t.contains("вышел из государства " + s.name), "строка: " + t)
+	# Ушедший род REJOIN_YEARS лет не возвращается, хоть и связан обменом.
+	c.last_year_satiety = 1.0
+	st.add_tie(c, cap, st.year)
+	for k in 100:
+		st._try_join()
+	runner._check(st.state_of(c) == null, "ушедший род не вернулся сразу")
+	st.year += States.REJOIN_YEARS
+	c.cell = cap.cell + Vector2i(5, 0)
+	st.add_tie(c, cap, st.year)
+	for k in JOIN_TRIES:
+		st._try_join()
+		if st.state_of(c) != null:
+			break
+	runner._check(st.state_of(c) == s, "через REJOIN_YEARS лет род вернулся")
+
+
+## Ушедшие вместе соседние рода основывают своё государство (распад).
+func test_breakaway() -> void:
+	var w = _world(2)
+	var pair := _tribe_pair(w)
+	if pair.is_empty():
+		runner._check(false, "нет пары родов для проверки распада")
+		return
+	var st = w.states
+	for c in pair:
+		_resize(c, 70.0)
+	var parent = st.found_state(pair)
+	# Ещё два рода того же народа рядом входят в государство и уходят вместе.
+	var extra: Array = []
+	for c in w.people.alive_communities():
+		if extra.size() < 2 and st.state_of(c) == null and st.related(c, pair[0]):
+			extra.append(c)
+	if extra.size() < 2:
+		runner._check(false, "нет родов для отделения")
+		return
+	for k in extra.size():
+		var c = extra[k]
+		c.cell = pair[0].cell + Vector2i(20 + k * 4, 0)
+		_resize(c, 60.0)
+		st.join(parent, c)
+	var n: int = st.states.size()
+	for c in extra:
+		st.leave(parent, c, "far")
+	st._split_off(parent, extra)
+	runner._check(st.states.size() == n + 1, "ушедшие рода основали своё государство")
+	var child = st.states[-1]
+	runner._check(child.parent_id == parent.id, "новое государство помнит, от кого отделилось")
+	runner._check(child.members.size() == 2 and st.state_of(extra[0]) == child, "рода — в новом государстве")
+	runner._check(parent.alive and parent.members.size() == 2, "прежнее государство живёт без них")
+	runner._check(child.color != parent.color, "у отделившегося государства свой цвет")
+	var ev: Array = w.chronicle.of_kind(Chronicle.STATE_BROKE)
+	runner._check(not ev.is_empty(), "распад — в летописи")
+	if not ev.is_empty():
+		var t := Chronicle.text(ev[-1])
+		runner._check(t.contains("от государства " + parent.name + " отделились"), "строка: " + t)
+	# Один ушедший род своего государства не основывает.
+	var lone = st._community(child.members[1])
+	st.leave(child, lone, "hunger")
+	n = st.states.size()
+	st._split_off(child, [lone])
+	runner._check(st.states.size() == n and st.state_of(lone) == null, "один род государства не основывает")
+	var tl := Chronicle.text(w.chronicle.of_kind(Chronicle.STATE_LEFT)[-1])
+	runner._check(tl.contains("из-за голода"), "причина ухода в строке: " + tl)
+
+
+## Два соседних родственных государства, связанные обменом, мирно сливаются: меньшее входит в большее.
+func test_merge() -> void:
+	var w = _world(1)
+	_prime(w, false)
+	var st = w.states
+	var p = w.people
+	var list: Array = p.alive_communities()
+	var four: Array = []
+	for c in list:
+		if c.people_id == list[0].people_id and four.size() < 4:
+			four.append(c)
+	if four.size() < 4:
+		runner._check(false, "нет четырёх родов одного народа")
+		return
+	for k in 4:
+		four[k].cell = four[0].cell + Vector2i(k * 8, 0)
+		_resize(four[k], 80.0 if k < 2 else 40.0)
+	var a = st.found_state([four[0], four[1]])
+	var b = st.found_state([four[2], four[3]])
+	runner._check(not st.neighbors(a, b), "без обмена государства — не соседи для слияния")
+	st.add_tie(four[1], four[2], st.year)
+	runner._check(st.neighbors(a, b), "связанные обменом родственные государства — соседи")
+	b.unrest_until = st.year + 1000  # в смуту меньшего слияние вероятнее
+	for k in JOIN_TRIES:
+		st._try_merge()
+		if not b.alive:
+			break
+	runner._check(not b.alive and b.merged_into == a.id, "меньшее государство вошло в большее")
+	runner._check(a.alive and a.members.size() == 4, "в большем все 4 рода")
+	runner._check(st.state_of(four[3]) == a, "рода меньшего знают новое государство")
+	runner._check(st.alive_states().size() == 1, "живо одно государство")
+	runner._check(b.reigns.size() == 1, "правление прежнего правителя — в списке")
+	var ev: Array = w.chronicle.of_kind(Chronicle.STATE_MERGED)
+	runner._check(not ev.is_empty(), "слияние — в летописи")
+	if not ev.is_empty():
+		var t := Chronicle.text(ev[-1])
+		runner._check(t.contains(b.name + " мирно вошло в государство " + a.name), "строка: " + t)
+		runner._check(t.contains(a.ruler["name"]), "общий правитель в строке")
+		# Род слова — по правителю: «общий правитель», «общая правительница».
+		var e: Dictionary = ev[-1].duplicate()
+		e["female"] = false
+		runner._check(Chronicle.text(e).contains("; общий правитель — "), "правитель: " + Chronicle.text(e))
+		e["female"] = true
+		var tf := Chronicle.text(e)
+		runner._check(tf.contains("; общая правительница — ") and not tf.contains("общий"), "правительница: " + tf)
+		var hud: String = WorldView.states_event_text(w)
+		runner._check(hud.begins_with("Последнее: ") and hud.contains("мирно вошло"), "строка сведений: " + hud)
+		runner._check(hud.length() <= WorldView.STATES_EVENT_MAX, "строка сведений не длиннее предела")
+	# Неродственные государства не сливаются.
+	var other = null
+	for c in list:
+		if p.peoples[c.people_id]["family"] != p.peoples[four[0].people_id]["family"]:
+			other = c
+			break
+	if other != null:
+		var c2 = null
+		for c in list:
+			if c != other and c.people_id == other.people_id:
+				c2 = c
+				break
+		if c2 != null:
+			other.cell = four[0].cell + Vector2i(0, 6)
+			var x = st.found_state([other, c2])
+			st.add_tie(other, four[0], st.year)
+			runner._check(not st.neighbors(a, x), "неродственные государства не сливаются")
+
+
+## Только что отделившееся государство не сливается с прежним (и с тем, куда прежнее вошло) раньше
+## REMERGE_YEARS лет; слияние не собирает больше MERGE_MAX_MEMBERS (≤ CALM_MEMBERS) родов.
+func test_no_remerge() -> void:
+	runner._check(States.MERGE_MAX_MEMBERS <= States.CALM_MEMBERS, "слияние не больше CALM_MEMBERS родов")
+	var w = _world(2)
+	var pair := _tribe_pair(w)
+	if pair.is_empty():
+		runner._check(false, "нет пары родов для проверки слияния")
+		return
+	var st = w.states
+	for c in pair:
+		_resize(c, 70.0)
+	var parent = st.found_state(pair)
+	var extra: Array = []
+	for c in w.people.alive_communities():
+		if extra.size() < 2 and st.state_of(c) == null and st.related(c, pair[0]):
+			extra.append(c)
+	if extra.size() < 2:
+		runner._check(false, "нет родов для отделения")
+		return
+	for k in extra.size():
+		var c = extra[k]
+		c.cell = pair[0].cell + Vector2i(20 + k * 4, 0)
+		_resize(c, 60.0)
+		st.join(parent, c)
+	for c in extra:
+		st.leave(parent, c, "far")
+	st._split_off(parent, extra)
+	var child = st.states[-1]
+	if child.parent_id != parent.id:
+		runner._check(false, "отделение не состоялось")
+		return
+	st.add_tie(extra[0], pair[0], st.year)
+	runner._check(st.neighbors(parent, child), "прежнее и отделившееся — соседи")
+	runner._check(st.split_recently(child, parent), "отделилось недавно")
+	child.unrest_until = st.year + 1000  # смута — слияние вероятнее всего
+	for k in JOIN_TRIES:
+		st._try_merge()
+	runner._check(child.alive and parent.alive, "только что отделившееся не сливается обратно")
+	# Без parent_id: рода недавно ушли из прежнего государства — тоже не сливаются.
+	child.parent_id = 0
+	runner._check(st.split_recently(child, parent), "рода недавно ушли — не сливаются")
+	child.parent_id = parent.id
+	# Прежнее вошло в третье государство — с ним отделившееся тоже не сливается.
+	var third = State.new()
+	third.id = 9999
+	parent.alive = false
+	parent.merged_into = third.id
+	st.states.append(third)
+	runner._check(st.split_recently(child, third), "прежнее вошло в третье — с ним тоже не сливается")
+	st.states.erase(third)
+	parent.alive = true
+	parent.merged_into = 0
+	# Через REMERGE_YEARS (и REJOIN_YEARS) лет — можно.
+	st.year += maxi(States.REMERGE_YEARS, States.REJOIN_YEARS)
+	st.add_tie(extra[0], pair[0], st.year)
+	runner._check(not st.split_recently(child, parent), "через REMERGE_YEARS лет — уже не недавно")
+	for k in JOIN_TRIES:
+		st._try_merge()
+		if not child.alive or not parent.alive:
+			break
+	runner._check(not child.alive or not parent.alive, "через REMERGE_YEARS лет государства сливаются")
+
+
+## Наследника нет: смута, новая династия из другого рода; правление — в списке и летописи.
+func test_dynasty_no_heir() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством для проверки династий")
+		return
+	var st = w.states
+	var s = st.alive_states()[0]
+	runner._check(s.dynasty_name == s.ruler["name"] or s.rulers > 1, "династия названа по основателю")
+	runner._check(not s.dynasty_name.is_empty(), "у династии есть имя")
+	var clan := int(s.ruler["clan"])
+	var old_name: String = s.ruler["name"]
+	var reigns: int = s.reigns.size()
+	st.no_heir_chance = 1.0
+	s.ruler["born"] = st.year - States.RULER_MAX_AGE
+	st._age_ruler(s)
+	st.no_heir_chance = States.NO_HEIR_CHANCE
+	runner._check(int(s.ruler["clan"]) != clan, "без наследника правитель — из другого рода")
+	runner._check(s.dynasty == int(s.ruler["clan"]) and s.dynasty_name == s.ruler["name"], "новая династия")
+	runner._check(s.dynasty_since == st.year, "год начала династии")
+	runner._check(s.unrest_until >= st.year, "смута")
+	runner._check(s.reigns.size() == reigns + 1 and s.reigns[-1]["name"] == old_name, "правление — в списке")
+	runner._check(s.reigns[-1]["to"] == st.year, "год конца правления")
+	var t := Chronicle.text(w.chronicle.of_kind(Chronicle.RULER_CHANGED)[-1])
+	runner._check(t.contains("наследника не осталось") and t.contains("новая династия"), "строка: " + t)
+	runner._check(t.contains("правил") or t.contains("правила"), "срок правления в строке: " + t)
+	runner._check(Chronicle._years(1) == "1 год" and Chronicle._years(3) == "3 года", "склонение лет")
+	runner._check(Chronicle._years(12) == "12 лет" and Chronicle._years(21) == "21 год", "склонение лет 2")
+
+
+## Сводка государства: технологии родов, эпоха по ним, доли культур и вер.
+func test_summary() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством для сводки")
+		return
+	var st = w.states
+	var s = st.alive_states()[0]
+	var c = st._community(s.members[0])
+	if not c.techs.has("pottery"):
+		c.techs.append("pottery")
+	st.summarize(s)
+	for id in s.members:
+		for t in st._community(id).techs:
+			runner._check(s.techs.has(t), "технология рода %s есть у государства" % t)
+	runner._check(s.era == Tech.era_of(s.techs)["id"], "эпоха — по технологиям государства")
+	runner._check(not s.era_title.is_empty(), "у эпохи есть название")
+	var sum := 0.0
+	for k in s.culture:
+		sum += s.culture[k]
+	runner._check(absf(sum - 1.0) < 0.001, "доли культур в сумме 1 (%.3f)" % sum)
+	runner._check(s.culture.has(s.main_culture) and s.faith.has(s.main_faith), "преобладающие культура и вера")
+	var cap = st._community(s.capital_id)
+	runner._check(cap.culture.has(s.main_culture), "культура государства — культура его народа")
+	var snap: Dictionary = s.snapshot(st.population(s))
+	for key in ["era", "techs", "culture", "faith", "dynasty", "color", "parent"]:
+		runner._check(snap.has(key), "в снимке государства есть %s" % key)
+
+
+## Указ: раннее государство с преобладающей верой объявляет её верой государства — один раз.
+func test_decree() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством для указа")
+		return
+	var st = w.states
+	var s = st.alive_states()[0]
+	st.summarize(s)
+	st._maybe_decree(s)
+	runner._check(s.decrees.is_empty(), "союз племён указов не издаёт")
+	s.kind = State.KIND_EARLY
+	for k in 2000:
+		st._maybe_decree(s)
+	runner._check(s.decrees.size() == 1 and s.has_decree(States.DECREE_FAITH), "указ о вере — один")
+	if s.decrees.is_empty():
+		return
+	runner._check(s.decrees[0]["value"] == s.main_faith, "в указе — преобладающая вера")
+	var t := Chronicle.text(w.chronicle.of_kind(Chronicle.DECREE)[-1])
+	runner._check(t.contains("издал") or t.contains("издала"), "строка указа: " + t)
+	runner._check(t.contains("вера государства"), "строка указа о вере: " + t)
+
+
+## Снимок истории содержит границы; из снимка территория восстанавливается; без пересчёта снимки общие.
+func test_borders_snapshot() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством для снимка границ")
+		return
+	var st = w.states
+	st.compute_territory()
+	w.history.record(st.year, w.people, w.disasters, st)
+	var snap: Dictionary = w.history.last()
+	runner._check(snap.has("borders"), "в снимке истории есть границы")
+	var b: Dictionary = snap.get("borders", {})
+	runner._check(not b.get("runs", PackedInt32Array()).is_empty(), "границы не пусты")
+	var back := States.decode_borders(b)
+	runner._check(back == st.regions, "территория восстанавливается из снимка")
+	runner._check(b["runs"].size() * 4 < st.regions.size(), "снимок границ сжат (%d чисел)" % b["runs"].size())
+	w.history.record(st.year + 1, w.people, w.disasters, st)
+	runner._check(w.history.last()["borders"]["version"] == b["version"], "без пересчёта — тот же снимок")
+	var regions_then: PackedInt32Array = st.regions.duplicate()
+	var s = st.alive_states()[0]
+	var cap = st._community(s.capital_id)
+	_resize(cap, cap.size() * 3.0)
+	st.compute_territory()
+	w.history.record(st.year + 2, w.people, w.disasters, st)
+	var b2: Dictionary = w.history.last()["borders"]
+	runner._check(b2["version"] != b["version"], "после пересчёта — новый снимок")
+	runner._check(States.decode_borders(b) == regions_then, "старый снимок не изменился")
+	runner._check(States.decode_borders(b2) == st.regions, "новый снимок — новая территория")
+
+
+## Долгая жизнь мира (60 лет, все системы): государства появляются, рода выходят и входят, число государств
+## меняется; живые государства — с правителем, столицей и сводкой; ни одна клетка не у мёртвого государства.
+func test_life_long() -> void:
+	var w = _world(1)
+	_prime(w)
+	var st = w.states
+	var counts := {}
+	for y in 60:
+		w.step_days(Calendar.DAYS_PER_YEAR)
+		counts[st.alive_states().size()] = true
+	runner._check(not st.states.is_empty(), "за 60 лет появились государства")
+	runner._check(counts.size() >= 2, "число государств менялось (%s)" % str(counts.keys()))
+	var alive_ids := {}
+	for s in st.alive_states():
+		alive_ids[s.id] = true
+		runner._check(s.members.has(s.capital_id), "столица %s — род государства" % s.name)
+		runner._check(not s.ruler.get("name", "").is_empty(), "у %s есть правитель" % s.name)
+		runner._check(not s.techs.is_empty() and s.main_culture >= 0, "у %s есть сводка" % s.name)
+		for id in s.members:
+			runner._check(st.state_of(st._community(id)) == s, "род знает своё государство")
+	for s in st.states:
+		if not s.alive:
+			runner._check(s.members.is_empty() or s.merged_into > 0, "у исчезнувшего %s нет родов" % s.name)
+	st.compute_territory()
+	var bad := 0
+	for v in st.regions:
+		if v >= 0 and not alive_ids.has(v):
+			bad += 1
+	runner._check(bad == 0, "клеток у исчезнувших государств нет (%d)" % bad)
