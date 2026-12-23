@@ -8,6 +8,7 @@ const People = preload("res://scripts/sim/people/people.gd")
 const Tech = preload("res://scripts/sim/people/tech.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const InfoTexts = preload("res://scripts/view/ui/info_texts.gd")
 
 const MEDIUM := {"width": 256, "height": 128}
 const TRIES := 300  # лет развития в проверках «открывается / не открывается»
@@ -256,13 +257,11 @@ func test_view_and_history() -> void:
 	var layer = PeopleLayer.new()
 	layer.setup(w, 8.0)
 	layer.select(c)
-	var texts: Array = []
-	for l in layer._card_facts.get_children():
-		texts.append(l.text)
-	var techs_line: String = layer._card_techs.text
-	runner._check(techs_line == "Технологии: огонь, собирательство, охота", "в карточке технологии: %s" % techs_line)
-	runner._check(layer._card_sub.text.begins_with("родовая община"), "эпоха в подзаголовке: %s" % layer._card_sub.text)
-	runner._check(not ("Поселение" in texts), "у кочевой общины нет строки поселения")
+	var techs_line: String = layer.card.techs_text
+	runner._check(techs_line == "огонь, собирательство, охота", "в карточке технологии: %s" % techs_line)
+	runner._check(layer.card.facts.get("Эпоха", "") == "родовая община", "эпоха: %s" % layer.card.facts)
+	runner._check(layer.card.title_text.begins_with("Род "), "у кочевой общины карточка рода")
+	runner._check(not layer.card.facts.has("Поля"), "у кочевой общины нет строки полей")
 	var view := Transform2D()
 	var screen := Rect2(-1.0e5, -1.0e5, 2.0e5, 2.0e5)
 	var h0: float = layer.icon_rects(view, screen)[0].size.y
@@ -270,13 +269,11 @@ func test_view_and_history() -> void:
 	p.apply_techs(c)
 	p._develop(c)
 	layer.select(c)
-	texts.clear()
-	for l in layer._card_facts.get_children():
-		texts.append(l.text)
-	runner._check("Поселение" in texts, "у осевшей общины строка поселения")
-	runner._check(PeopleLayer.settlement_text(c.settlement).begins_with(c.settlement.name), "поселение по имени")
-	runner._check(layer._card_sub.text.begins_with("первые земледельцы"), "эпоха: %s" % layer._card_sub.text)
-	runner._check(PeopleLayer.food_text(c).contains("поля"), "в еде есть поля: %s" % PeopleLayer.food_text(c))
+	runner._check(layer.card.facts.has("Поля"), "у осевшей общины строка полей")
+	runner._check(layer.card.title_text == c.settlement.name, "карточка поселения — по имени поселения")
+	runner._check(InfoTexts.settlement_text(c.settlement).begins_with(c.settlement.name), "поселение по имени")
+	runner._check(layer.card.facts.get("Эпоха", "") == "первые земледельцы", "эпоха: %s" % layer.card.facts)
+	runner._check(InfoTexts.food_text(c).contains("поля"), "в еде есть поля: %s" % InfoTexts.food_text(c))
 	runner._check(layer.icon_rects(view, screen)[0].size.y > h0, "под значком поселения — его имя (место занято)")
 	layer.free()
 	w.step_days(Calendar.DAYS_PER_YEAR)

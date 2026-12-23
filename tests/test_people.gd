@@ -8,6 +8,7 @@ const GameWorld = preload("res://scripts/sim/game_world.gd")
 const People = preload("res://scripts/sim/people/people.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
+const InfoTexts = preload("res://scripts/view/ui/info_texts.gd")
 const LabelLayout = preload("res://scripts/view/label_layout.gd")
 
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
@@ -186,10 +187,10 @@ func test_history_snapshots() -> void:
 
 ## Отображение: «человек/человека», выбор общины кликом по значку, самая большая община.
 func test_view_helpers() -> void:
-	runner._check(PeopleLayer.people_text(1) == "1 человек", "1 человек")
-	runner._check(PeopleLayer.people_text(23) == "23 человека", "23 человека")
-	runner._check(PeopleLayer.people_text(12) == "12 человек", "12 человек")
-	runner._check(PeopleLayer.people_text(57) == "57 человек", "57 человек")
+	runner._check(InfoTexts.people_text(1) == "1 человек", "1 человек")
+	runner._check(InfoTexts.people_text(23) == "23 человека", "23 человека")
+	runner._check(InfoTexts.people_text(12) == "12 человек", "12 человек")
+	runner._check(InfoTexts.people_text(57) == "57 человек", "57 человек")
 	var w = _world(2, SMALL)
 	var layer = PeopleLayer.new()
 	layer.setup(w, 8.0)
@@ -201,22 +202,21 @@ func test_view_helpers() -> void:
 	for o in w.people.communities:
 		runner._check(o.size() <= big.size(), "largest — самая большая община")
 	layer.select(c)
-	layer._fill_card()
-	runner._check(layer.selected == c and layer._card.visible, "карточка открыта")
-	var card_canvas: CanvasLayer = layer._card.get_parent()
+	runner._check(layer.selected == c and layer.card.visible, "карточка открыта")
+	var card_canvas: CanvasLayer = layer.card.get_parent()
 	runner._check(card_canvas.layer > 1, "карточка поверх подписей карты (слой %d, #114)" % card_canvas.layer)
-	runner._check(layer._card_title.text.begins_with("Род "), "заголовок карточки — имя рода")
+	runner._check(layer.card.title_text.begins_with("Род "), "заголовок карточки — имя рода")
 	var pname: String = w.people.people_name(c)
 	runner._check(pname.length() >= 2, "у народа есть имя")
-	runner._check(layer._card_sub.text.ends_with(pname), "в карточке имя народа, а не номер")
+	runner._check(layer.card.subtitle_text.contains(pname), "в карточке имя народа, а не номер")
 	layer.select(null)
-	runner._check(not layer._card.visible, "карточка закрыта")
+	runner._check(not layer.card.visible, "карточка закрыта")
 	# Выбранная община угасла — выбор снимается, карточка закрывается.
 	layer.select(c)
 	c.alive = false
 	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
 	runner._check(layer.selected == null, "угасшая община — выбор снят")
-	runner._check(not layer._card.visible, "угасшая община — карточка закрыта")
+	runner._check(not layer.card.visible, "угасшая община — карточка закрыта")
 	_check_icon_rects(w, layer)
 	layer.free()
 

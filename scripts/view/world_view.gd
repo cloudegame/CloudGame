@@ -117,6 +117,8 @@ func _ready() -> void:
 	var focus := ""
 	var measure := false
 	var political := false
+	var card := ""  # --card=state: открыть карточку государства (самого населённого или в --focus=state)
+	var legend := false  # --legend: показать легенду карты
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -132,6 +134,10 @@ func _ready() -> void:
 			measure = true
 		elif arg == "--political":
 			political = true
+		elif arg.begins_with("--card="):
+			card = arg.get_slice("=", 1)
+		elif arg == "--legend":
+			legend = true
 		elif arg == "--night":
 			day_cycle.hour = DayCycle.MIDNIGHT
 		elif arg.begins_with("--hour="):
@@ -185,6 +191,7 @@ func _ready() -> void:
 	hud_layer.add_child(hud)
 	hud.map_mode_changed.connect(set_political)
 	set_political(political)
+	hud.show_legend(legend)
 
 	if shot_path != "":
 		if focus in ["people", "nomads", "disaster", "settlement", "state"]:
@@ -195,6 +202,8 @@ func _ready() -> void:
 				_step_to_disaster_year()
 		if shot_center.x < 0 and focus != "":
 			shot_center = _state_focus_cell() if focus == "state" else _focus_cell(focus)
+		if card == "state":
+			people_layer.select_state(_most_populous_state())
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
 
 
@@ -356,6 +365,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				day_cycle.toggle()
 			KEY_M:
 				set_political(not state_layer.political)
+			KEY_L:
+				hud.show_legend(not hud.legend.visible)
 
 
 ## Свет по циклу дня и ночи: затемнение карты (издалека слабее, вблизи полностью — по blend местности),
@@ -375,6 +386,14 @@ static func night_glow(d: float) -> float:
 
 func _map_size_px() -> Vector2:
 	return Vector2(world.map.width, world.map.height) * CELL_PX
+
+
+## Государство, чьи земли под точкой мира (пиксели), — только на политической карте; иначе null.
+func state_under(world_pos: Vector2):
+	if not state_layer.political:
+		return null
+	var c := _cell_at(world_pos)
+	return world.states.state_at(c.x, c.y) if c.x >= 0 else null
 
 
 func _cell_at(world_pos: Vector2) -> Vector2i:
@@ -581,6 +600,7 @@ func _build_map() -> void:
 	people_layer = PeopleLayer.new()
 	people_layer.setup(world, CELL_PX)
 	people_layer.ring_below = func(c) -> bool: return camp_layer != null and camp_layer.ring_drawn(c)
+	people_layer.state_at = state_under  # клик по землям государства на политической карте — его карточка (I1)
 	add_child(people_layer)
 	add_child(state_layer.overlay)  # значки столиц и названия государств — поверх значков общин
 
@@ -842,12 +862,18 @@ func _focus_cell(kind: String) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-## Середина земель самого населённого государства (столица — если земель ещё нет); нет государств — (-1, -1).
-func _state_focus_cell() -> Vector2i:
+## Самое населённое живое государство или null.
+func _most_populous_state():
 	var best = null
 	for s in world.states.alive_states():
 		if best == null or world.states.population(s) > world.states.population(best):
 			best = s
+	return best
+
+
+## Середина земель самого населённого государства (столица — если земель ещё нет); нет государств — (-1, -1).
+func _state_focus_cell() -> Vector2i:
+	var best = _most_populous_state()
 	if best == null:
 		return Vector2i(-1, -1)
 	state_layer.refresh()
