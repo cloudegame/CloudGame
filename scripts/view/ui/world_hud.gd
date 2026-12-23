@@ -4,6 +4,9 @@ extends Control
 ## справа сверху, подсказка по управлению на пергаменте слева снизу, над ней — сведения о мире и клетке
 ## под мышью (растут вверх, не заходят на верхние панели). Только отображение: читает мир, управляет только TimeControl.
 
+## Нажата кнопка «Природа» (false) или «Политика» (true).
+signal map_mode_changed(political: bool)
+
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const ICON_DIR := "res://assets/ui/icons/control/%s.svg"
 
@@ -22,8 +25,10 @@ const TIME_BUTTONS := [
 ]
 const SPEED_TEXT := ["1 день в секунду", "2 дня в секунду", "5 дней в секунду"]
 const PAUSE_TEXT := "пауза"
-const POLITICS_TIP := "Политическая карта появится вместе с государствами"
-const CONTROLS_TEXT := "Пробел — пауза, 1/2/3 — скорость.  Колесо — масштаб, правая кнопка или стрелки — двигать"
+const POLITICS_TIP := "Политическая карта: государства, границы, столицы (M)"
+const NATURE_TIP := "Природная карта (M)"
+const CONTROLS_TIME := "Пробел — пауза, 1/2/3 — скорость, M — природа/политика."
+const CONTROLS_TEXT := CONTROLS_TIME + "  Колесо — масштаб, правая кнопка или стрелки — двигать"
 
 var time  # TimeControl
 var date_label: Label
@@ -151,17 +156,22 @@ func _build_mode_panel() -> void:
 	row.add_theme_constant_override("separation", 6)
 	mode_panel.add_child(row)
 	var group := ButtonGroup.new()
-	nature_button = _icon_button("map_nature", "Природа", "Природная карта")
+	nature_button = _icon_button("map_nature", "Природа", NATURE_TIP)
 	politics_button = _icon_button("map_politics", "Политика", POLITICS_TIP)
 	for b in [nature_button, politics_button]:
 		b.toggle_mode = true
 		b.button_group = group
 		row.add_child(b)
 	nature_button.button_pressed = true
-	# Политического режима пока нет: кнопка видна, но неактивна (подсказка объясняет почему).
-	politics_button.disabled = true
-	politics_button.mouse_filter = Control.MOUSE_FILTER_PASS  # подсказка показывается и у неактивной кнопки
+	nature_button.pressed.connect(func(): map_mode_changed.emit(false))
+	politics_button.pressed.connect(func(): map_mode_changed.emit(true))
 	add_child(mode_panel)
+
+
+## Кнопки режима показывают текущий режим карты (его могла поменять клавиша M).
+func set_political(v: bool) -> void:
+	politics_button.set_pressed_no_signal(v)
+	nature_button.set_pressed_no_signal(not v)
 
 
 func _build_info_panel() -> void:

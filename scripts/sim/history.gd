@@ -3,21 +3,23 @@ extends RefCounted
 ## Сейчас в снимке население: общины (место, численность, состав, сытость) и сумма людей мира,
 ## поселения (G3: имя, место, состояние полей), а также катаклизмы года (засуха, холодная зима).
 ## G4: у общин — доли культур и вер, занятия, обмен; в снимке — культуры и веры мира и события летописи,
-## записанные с прошлого снимка. Границы добавятся с этапом H.
+## записанные с прошлого снимка. H1: государства (название, вид, столица, рода, правитель, население);
+## границы государств — с этапом H2.
 ## Только простые типы (словари, массивы, числа, строки): снимок не меняется вместе с миром.
 
 ## Не больше стольких снимков в памяти (на долгих прогонах старые прореживаются вдвое).
 const MAX_SNAPSHOTS := 2000
 
 ## {year, population, communities: [Community.snapshot()], settlements: [Settlement.snapshot()], events,
-##  chronicle: [события летописи], cultures: [Culture.snapshot()], faiths: [Faith.snapshot()]}
+##  chronicle: [события летописи], cultures: [Culture.snapshot()], faiths: [Faith.snapshot()],
+##  states: [State.snapshot()]}
 var snapshots: Array = []
 var _chronicle_cursor := 0  # сколько событий летописи уже попало в снимки
 
 
 ## Записать снимок на начало года year. disasters — катаклизмы мира (или null): в снимок идут события
 ## прошедшего года (бросаются в январе, снимок пишется в первый день следующего года).
-func record(year: int, people, disasters = null) -> void:
+func record(year: int, people, disasters = null, states = null) -> void:
 	var list: Array = []
 	for c in people.alive_communities():
 		list.append(c.snapshot())
@@ -45,6 +47,7 @@ func record(year: int, people, disasters = null) -> void:
 	snap["chronicle"] = chron
 	snap["cultures"] = cultures
 	snap["faiths"] = faiths
+	snap["states"] = states.snapshot() if states != null else []
 	snapshots.append(snap)
 	if snapshots.size() > MAX_SNAPSHOTS:
 		_thin()

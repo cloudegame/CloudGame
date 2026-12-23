@@ -17,7 +17,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30  # кадров много (≈ 16 мин съёмки и 3–4 мин публикации): 20 минут уже не хватает
     steps:
       - uses: actions/checkout@v4
 
@@ -110,6 +110,10 @@ jobs:
           shoot world_settlement_close_night --seed=1 --days=72000 --zoom=8 --focus=settlement --night
           # Поселение у реки, идущей по диагонали (#145): ничего не стоит в воде, тропы реку не пересекают.
           shoot world_settlement_river --seed=2 --days=72000 --zoom=8 --focus=settlement
+          # Государства (H1, #148): политическая карта целиком и вблизи самого населённого государства.
+          shoot world_political --seed=1 --days=72000 --political
+          shoot world_political_seed4 --seed=4 --days=72000 --political
+          shoot world_political_close --seed=4 --days=72000 --zoom=1.5 --focus=state --political
           shoot world_night_map --seed=1 --days=40 --zoom=0.9 --center=260,130 --night
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1

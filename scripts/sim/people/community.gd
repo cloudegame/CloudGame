@@ -63,7 +63,8 @@ var trade_in := 0.0
 var trade_out := 0.0
 var trade_partners := {}
 var trade_goods := {}
-## Обмен прошлого года (для карточки): {in, out, partners: [имена], goods: {товар: сколько}}.
+## Обмен прошлого года (для карточки и связей государств, H1): {in, out, partners: [имена], partner_ids: [id],
+## goods: {товар: сколько}}.
 var last_trade := {}
 ## Еда этого года по источникам (для профессий): gathered, hunted, farmed, herded.
 var year_food := {"gathered": 0.0, "hunted": 0.0, "farmed": 0.0, "herded": 0.0}
@@ -120,6 +121,7 @@ func close_year() -> void:
 		"in": trade_in,
 		"out": trade_out,
 		"partners": trade_partners.values(),
+		"partner_ids": trade_partners.keys(),
 		"goods": trade_goods,
 	}
 	trade_in = 0.0

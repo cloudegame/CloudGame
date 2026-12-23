@@ -148,8 +148,17 @@ func test_world_hud_time_buttons() -> void:
 	hud.refresh_time()
 	runner._check(hud.time_buttons[1].button_pressed, "после клавиши 1 нажата 1×")
 	runner._check(hud.nature_button.button_pressed, "режим «Природа» включён")
-	runner._check(hud.politics_button.visible and hud.politics_button.disabled, "«Политика» видна, но неактивна")
-	runner._check(hud.politics_button.tooltip_text.contains("государств"), "подсказка объясняет, почему неактивна")
+	runner._check(hud.politics_button.visible and not hud.politics_button.disabled, "«Политика» видна и работает (H1)")
+	runner._check(hud.politics_button.tooltip_text.contains("государств"), "подсказка про государства")
+	var modes: Array = []
+	hud.map_mode_changed.connect(func(v): modes.append(v))
+	hud.politics_button.pressed.emit()
+	hud.nature_button.pressed.emit()
+	runner._check(modes == [true, false], "кнопки режима сообщают «политика», затем «природа»: %s" % [modes])
+	hud.set_political(true)
+	runner._check(
+		hud.politics_button.button_pressed and not hud.nature_button.button_pressed, "клавиша M — кнопки догоняют"
+	)
 	hud.set_date("1 января, год 1")
 	runner._check(hud.date_label.text == "1 января, год 1", "дата в панели времени")
 	hud.free()

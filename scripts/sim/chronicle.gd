@@ -4,7 +4,8 @@ extends RefCounted
 ##
 ## Событие — словарь простых типов: {year, kind, community (id), name (имя рода), x, y (клетка)}
 ## и по виду: other/other_name (второй род), place (поселение), new_place, from_place, tech, deaths, size,
-## names (все рода события о нескольких общинах — засуха, холодная зима).
+## names (все рода события о нескольких общинах — засуха, холодная зима); у событий государств (H1) —
+## state (id), state_name, state_kind, ruler, old_ruler, female, same_clan, clan_name, members.
 ## Имена записываются в момент события: летопись не меняется вместе с миром.
 ## У каждой общины — свой короткий список событий (её и тех, где она вторая сторона).
 ##
@@ -20,6 +21,12 @@ const COLD_WINTER := "cold_winter"
 const ABANDONED := "abandoned"  # покинул поселение
 const EXTINCT := "extinct"  # род угас
 const EXCHANGE := "exchange"  # первый обмен двух родов
+# Государства (этап H1): событие про род столицы (или вступивший род), поля state, state_name, ruler…
+const STATE_FOUNDED := "state_founded"  # рода объединились в союз племён
+const STATE_JOINED := "state_joined"  # род (поселение) присоединился к государству
+const RULER_CHANGED := "ruler_changed"  # сменился правитель
+const STATE_RISE := "state_rise"  # союз племён стал ранним государством
+const STATE_FELL := "state_fell"  # государство исчезло: угасли все его рода
 
 ## Не больше стольких событий в общем списке (старые отбрасываются по EVENTS_DROP за раз).
 const MAX_EVENTS := 20000
@@ -106,6 +113,7 @@ static func what(e: Dictionary) -> String:
 	var n: String = e["name"]
 	var place: String = e.get("place", "")
 	var other: String = e.get("other_name", "")
+	var sn: String = e.get("state_name", "")
 	var t := "%s: %s" % [n, e["kind"]]
 	match e["kind"]:
 		APPEARED:
@@ -131,6 +139,24 @@ static func what(e: Dictionary) -> String:
 			t = "%s угас" % n
 		EXCHANGE:
 			t = "начался обмен: %s и %s" % [n, other]
+		STATE_FOUNDED:
+			t = "%s и соседи (родов: %d) основали %s %s" % [n, e.get("members", 2), e.get("state_kind", ""), sn]
+			if place != "":
+				t += " со столицей %s" % place
+			t += ", %s — %s" % ["правительница" if e.get("female", false) else "правитель", e.get("ruler", "")]
+		STATE_JOINED:
+			t = "%s присоединился к государству %s" % [n, sn]
+			if place != "":
+				t += " вместе с поселением %s" % place
+		RULER_CHANGED:
+			var who := "правительница" if e.get("female", false) else "правитель"
+			t = "%s: после смерти %s %s — %s" % [sn, e.get("old_ruler", ""), who, e.get("ruler", "")]
+			if not e.get("same_clan", true):
+				t += ", новая династия (%s)" % e.get("clan_name", "")
+		STATE_RISE:
+			t = "%s: союз племён стал ранним государством" % sn
+		STATE_FELL:
+			t = "государство %s исчезло: угасли его рода" % sn
 	return t
 
 
