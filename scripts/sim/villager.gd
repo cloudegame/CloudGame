@@ -32,6 +32,7 @@ var prev_position := Vector2.ZERO  # для плавной отрисовки м
 var home := Vector2.ZERO  # у двери своей избы
 var work := Vector2.ZERO  # точка на своём рабочем месте
 var workplace := -1  # номер рабочего места в world.layout.workplaces
+var work_spot := -1  # номер точки на этом рабочем месте (у каждой точки — свой работник)
 
 var hunger := 20.0  # 0 — сыт, 100 — голодает
 var energy := 80.0  # 0 — валится с ног, 100 — бодр

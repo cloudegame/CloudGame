@@ -32,6 +32,8 @@ func run_all() -> void:
 	test_dwellings_by_era()
 	test_settlement_close()
 	test_plot_fences_apart()
+	test_settlement_trails()
+	test_worker_professions()
 
 
 ## Жилища по эпохе (#135): родовая община — шалаши (в степи — чумы), племя — хижины, дальше —
@@ -392,3 +394,90 @@ func test_plot_fences_apart() -> void:
 func _rect_dist(r: Rect2, p: Vector2) -> float:
 	var q := Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y))
 	return q.distance_to(p)
+
+
+## Поселение вблизи по планировке (#143): тропинки нарисованы, рабочие места по занятиям общины,
+## люди идут по тропам от своих жилищ к своим местам, на точке — один; ничего не стоит в воде.
+## Кочевая община — по-старому, без планировки.
+func test_settlement_trails() -> void:
+	var w = GameWorld.new({"seed": 1}.merged(SMALL))
+	var nodes := _setup(w)
+	var layer: CampLayer = nodes[1]
+	var p = w.people
+	var m = w.map
+	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
+	var alive: Array = p.alive_communities()
+	var c = alive[0]
+	if not c.techs.has("farming"):
+		c.techs.append("farming")
+	p.apply_techs(c)
+	p._settle(c, p.environment(c.cell))
+	c.adults = 40.0
+	c.professions = {"farmer": 0.5, "gatherer": 0.2, "hunter": 0.15, "herder": 0.1, "potter": 0.05}
+	layer.update_view(whole, 4.0, 1.0)
+	var camp := layer.camp_of(c)
+	var lay = camp["layout"]
+	runner._check(lay != null, "у поселения есть планировка")
+	if lay == null:
+		_teardown(nodes)
+		return
+	runner._check(camp["trails"].get_child_count() == lay.paths.size(), "тропинки нарисованы: %d" % lay.paths.size())
+	runner._check(camp["dwellings"] == lay.houses.size(), "жилищ столько же, сколько в планировке")
+	for prof in ["farmer", "gatherer", "hunter", "herder", "potter"]:
+		runner._check(not lay.workplaces_for(prof).is_empty(), "есть место работы «%s»" % prof)
+	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+	var doors: Array = lay.houses.map(func(h): return center + h.door)
+	var spots := {}
+	var shared := 0
+	var off_trail := 0.0
+	runner._check(camp["walkers"].size() >= 3, "днём люди ходят на работу (%d)" % camp["walkers"].size())
+	for wk in camp["walkers"]:
+		var ws: Vector2i = wk["spot"]
+		runner._check(ws.x >= 0, "у каждого работника есть место")
+		if ws.x < 0:
+			continue
+		if spots.has(ws):
+			shared += 1
+		spots[ws] = true
+		var place: Dictionary = lay.workplaces[ws.x]
+		runner._check(place.profession == wk["profession"], "работник идёт на место своего занятия")
+		var pts: PackedVector2Array = wk["pts"]
+		runner._check(doors.has(pts[0]), "путь начинается у входа жилища")
+		runner._check(pts[pts.size() - 1] == center + place.spots[ws.y], "путь кончается на точке места")
+		for q in pts:
+			off_trail = maxf(off_trail, lay.distance_to_graph(q - center))
+	runner._check(shared == 0, "на одной точке рабочего места — один работник (лишних: %d)" % shared)
+	runner._check(off_trail < 0.5, "люди ходят по тропам (дальше всех: %.1f px)" % off_trail)
+	var wet := 0
+	for s in camp["node"].get_children():
+		if not layer._walkable((s as Sprite2D).position):
+			wet += 1
+	runner._check(wet == 0, "ничего не стоит в воде (%d)" % wet)
+	# Ходок движется по своей ломаной и остаётся на ней.
+	var wk0: Dictionary = camp["walkers"][0]
+	for i in 50:
+		layer._walk_step(wk0, 0.3)
+	var sp: Vector2 = (wk0["sprite"] as Sprite2D).position
+	runner._check(lay.distance_to_graph(sp - center) < 0.5, "ходок на тропе после 15 с ходьбы")
+	runner._check(layer.camp_of(alive[1])["layout"] == null, "у кочевой общины стоянка без планировки")
+	# Ночью планировка та же, люди спят у жилищ.
+	layer.set_night(true)
+	layer.update_view(whole, 4.0, 1.0)
+	camp = layer.camp_of(c)
+	runner._check(camp["walkers"].is_empty() and camp["layout"] != null, "ночью никто не ходит, тропы на месте")
+	_teardown(nodes)
+
+
+## Работники по долям занятий: каждое заметное занятие получает человека, всего — сколько просили.
+func test_worker_professions() -> void:
+	var shares := {"farmer": 0.6, "gatherer": 0.25, "potter": 0.05, "hunter": 0.1}
+	var all := ["farmer", "gatherer", "potter", "hunter"]
+	var got := CampLayer.worker_professions(shares, 7, all)
+	runner._check(got.size() == 7, "работников столько, сколько просили (%d)" % got.size())
+	for id in all:
+		runner._check(got.has(id), "занятие «%s» представлено" % id)
+	runner._check(got.count("farmer") >= 3, "земледельцев больше всех (%d)" % got.count("farmer"))
+	var two := CampLayer.worker_professions(shares, 2, all)
+	runner._check(two == ["farmer", "gatherer"], "двое — из двух главных занятий: %s" % str(two))
+	var none := CampLayer.worker_professions({"herder": 1.0}, 3, ["gatherer"])
+	runner._check(none == ["gatherer", "gatherer", "gatherer"], "занятия без места — собиратели")
