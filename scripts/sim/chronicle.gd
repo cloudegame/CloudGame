@@ -5,7 +5,9 @@ extends RefCounted
 ## Событие — словарь простых типов: {year, kind, community (id), name (имя рода), x, y (клетка)}
 ## и по виду: other/other_name (второй род), place (поселение), new_place, from_place, tech, deaths, size,
 ## names (все рода события о нескольких общинах — засуха, холодная зима); у событий государств (H1) —
-## state (id), state_name, state_kind, ruler, old_ruler, female, same_clan, clan_name, members.
+## state (id), state_name, state_kind, ruler, old_ruler, female, same_clan, clan_name, members;
+## H2 — other_state/other_state_name (второе государство), reason (почему род ушёл), reign (лет правления),
+## old_female, no_heir, dynasty, era/era_title, decree/title.
 ## Имена записываются в момент события: летопись не меняется вместе с миром.
 ## У каждой общины — свой короткий список событий (её и тех, где она вторая сторона).
 ##
@@ -27,6 +29,19 @@ const STATE_JOINED := "state_joined"  # род (поселение) присое
 const RULER_CHANGED := "ruler_changed"  # сменился правитель
 const STATE_RISE := "state_rise"  # союз племён стал ранним государством
 const STATE_FELL := "state_fell"  # государство исчезло: угасли все его рода
+# Жизнь государств (этап H2).
+const STATE_LEFT := "state_left"  # род вышел из государства (reason: hunger, far, large, unrest)
+const STATE_BROKE := "state_broke"  # ушедшие рода основали своё государство (other_state — прежнее)
+const STATE_MERGED := "state_merged"  # государство other_state мирно вошло в state
+const STATE_ERA := "state_era"  # государство вступило в новую эпоху
+const DECREE := "decree"  # указ правителя (заготовка: в 0.1 на людей не влияет)
+## Почему род вышел из государства — для строки летописи.
+const LEFT_REASONS := {
+	"hunger": "из-за голода",
+	"far": "далеко от столицы",
+	"large": "земли государства слишком велики",
+	"unrest": "в смуту",
+}
 
 ## Не больше стольких событий в общем списке (старые отбрасываются по EVENTS_DROP за раз).
 const MAX_EVENTS := 20000
@@ -150,14 +165,61 @@ static func what(e: Dictionary) -> String:
 				t += " вместе с поселением %s" % place
 		RULER_CHANGED:
 			var who := "правительница" if e.get("female", false) else "правитель"
-			t = "%s: после смерти %s %s — %s" % [sn, e.get("old_ruler", ""), who, e.get("ruler", "")]
+			t = "%s: после смерти %s" % [sn, e.get("old_ruler", "")]
+			if e.has("reign"):
+				var ruled := "правила" if e.get("old_female", false) else "правил"
+				t += " (%s %s)" % [ruled, _years(int(e["reign"]))]
+			t += " %s — %s" % [who, e.get("ruler", "")]
+			if e.get("no_heir", false):
+				t += "; наследника не осталось — смута"
 			if not e.get("same_clan", true):
 				t += ", новая династия (%s)" % e.get("clan_name", "")
 		STATE_RISE:
 			t = "%s: союз племён стал ранним государством" % sn
 		STATE_FELL:
 			t = "государство %s исчезло: угасли его рода" % sn
+		STATE_LEFT:
+			t = "%s вышел из государства %s" % [n, sn]
+			if place != "":
+				t += " вместе с поселением %s" % place
+			var why: String = LEFT_REASONS.get(e.get("reason", ""), "")
+			if why != "":
+				t += " (%s)" % why
+		STATE_BROKE:
+			t = (
+				"от государства %s отделились рода (%d) и основали %s %s"
+				% [e.get("other_state_name", ""), e.get("members", 2), e.get("state_kind", ""), sn]
+			)
+			if place != "":
+				t += " со столицей %s" % place
+			t += ", %s — %s" % ["правительница" if e.get("female", false) else "правитель", e.get("ruler", "")]
+		STATE_MERGED:
+			var who2 := "правительница" if e.get("female", false) else "правитель"
+			t = (
+				"%s мирно вошло в государство %s; общий %s — %s"
+				% [e.get("other_state_name", ""), sn, who2, e.get("ruler", "")]
+			)
+		STATE_ERA:
+			t = "%s вступило в эпоху «%s»" % [sn, e.get("era_title", "")]
+		DECREE:
+			var who3 := "правительница" if e.get("female", false) else "правитель"
+			t = "%s: %s %s издал указ" % [sn, who3, e.get("ruler", "")]
+			if e.get("female", false):
+				t = "%s: %s %s издала указ" % [sn, who3, e.get("ruler", "")]
+			if e.get("decree", "") == "state_faith":
+				t += ": %s — вера государства" % e.get("title", "")
 	return t
+
+
+## «1 год», «3 года», «11 лет».
+static func _years(n: int) -> String:
+	var m10 := n % 10
+	var m100 := n % 100
+	if m10 == 1 and m100 != 11:
+		return "%d год" % n
+	if m10 >= 2 and m10 <= 4 and (m100 < 12 or m100 > 14):
+		return "%d года" % n
+	return "%d лет" % n
 
 
 ## Имена родов события через запятую (не больше NAMES_SHOWN, остальные — «и ещё N»).
