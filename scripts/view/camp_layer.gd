@@ -86,10 +86,12 @@ const PATCH_EDGE := 0.55  # мягкий край площадки прозра�
 const PATCH_EDGE_POINTS := 12
 const PATCH_SHRINK := 0.85  # у воды площадка уменьшается шагами…
 const PATCH_MIN := 1.7  # …но не меньше этого масштаба
+const PATCH_RIVER_PX := 12.0  # видимый край площадки не ближе стольких пикселей к воде реки (мягкий край шире)
 const SITTER_SPOTS := [Vector2(-16, 2), Vector2(15, -1), Vector2(2, -13)]
 const WALK_FROM := 22.0  # ходоки идут от края площадки…
 const WALK_RANGE := Vector2(1.6, 3.2)  # …в угодья за столько клеток
 const WALK_TRIES := 8
+const WALK_DRY_STEP := 4.0  # путь ходока проверяется на сушу по точкам не реже, пиксели местности
 const FIRE_FRAME_TIME := 0.12  # смена кадра огня, секунды
 const WALK_FPS := 6.0
 const WALK_SPEED := 9.0  # пикселей местности в секунду
@@ -106,6 +108,14 @@ const CLEAR_RUIN := 30.0
 ## Вид стоянки по месту: вода (река, озеро, море) не дальше стольких клеток — «у реки»,
 ## лесистость клетки не ниже FOREST_CAMP — «в лесу», иначе — «в степи».
 const WATER_NEAR := 2
+## Реки рисуются по сглаженному руслу и заходят в клетки суши (#145): стоять можно не ближе RIVER_KEEP_PX
+## к воде реки (TerrainChunks.river_gap). Костёр — там, где до реки не меньше HEARTH_KEEP_PX (площадка
+## у костра не заходит в воду); если у середины клетки ближе — ищется ближайшая такая точка не дальше
+## HEARTH_SEARCH_CELLS клетки, шагом HEARTH_STEP_PX (пиксели местности).
+const RIVER_KEEP_PX := 4.0
+const HEARTH_KEEP_PX := 40.0
+const HEARTH_SEARCH_CELLS := 1.5
+const HEARTH_STEP_PX := 4.0
 const FOREST_CAMP := 0.3
 const STYLE_RIVER := 0
 const STYLE_FOREST := 1
@@ -183,6 +193,7 @@ var _ring_radius := 0.0
 var _ring_width := 1.0
 var _time := 0.0
 var _anim_rng := RandomNumberGenerator.new()  # разброс мерцания огня (только отображение)
+var _hearths := {}  # клетка → где на ней костёр (hearth_point), пиксели местности
 
 
 func setup(w, terrain_chunks, world_cell_px: float, terrain_cell_px: float) -> void:
@@ -363,13 +374,13 @@ func _sync_clearings() -> void:
 	var lived := _lived_cells()
 	var list: Array = []
 	for c in alive:
-		var p := _cell_center(c.cell)
+		var p := hearth_point(c.cell)
 		list.append(Vector3(p.x, p.y, CLEAR_SETTLED if c.settlement != null else CLEAR_CAMP))
 		var camp: Dictionary = _camps.get(c.id, {})
 		if not camp.is_empty() and camp["layout"] != null:
 			list.append(_layout_clearing(camp["layout"], p))
 		if _has_ruin(c, lived):
-			var q := _cell_center(c.prev_cell)
+			var q := hearth_point(c.prev_cell)
 			list.append(Vector3(q.x, q.y, CLEAR_RUIN))
 	if list != _clearings:
 		_clearings = list
@@ -433,7 +444,7 @@ func layout_bounds(c) -> Rect2:
 	for r in _core_rects(lay):
 		box = r if not box.has_area() else box.merge(r)
 	var k := cell_px / lab_cell_px
-	var center := _cell_center(c.cell)
+	var center := hearth_point(c.cell)
 	return Rect2((box.position + center) * k, box.size * k)
 
 
@@ -479,14 +490,15 @@ func _update_ring(z: float) -> void:
 		r = maxf(r, Vector2(h.base.x, h.base.y / PeopleLayer.CAMP_SQUASH).length())
 	r = maxf(r, PeopleLayer.CAMP_RADIUS_CELLS * lab_cell_px * 0.5) + RING_MARGIN
 	var w := PeopleLayer.CAMP_RING_PX / maxf(z * terrain.scale.x, 0.001)
-	var key := Vector4(c.id, r, w, _cell_center(c.cell).x + _cell_center(c.cell).y)
+	var at := hearth_point(c.cell)
+	var key := Vector4(c.id, r, w, at.x + at.y)
 	_ring.visible = true
 	if key != _ring_key:
 		_ring_key = key
 		_ring_id = c.id
 		_ring_radius = r
 		_ring_width = w
-		_ring.position = _cell_center(c.cell)
+		_ring.position = at
 		_ring.queue_redraw()
 
 
@@ -523,6 +535,33 @@ func _sync_camp(c) -> void:
 ## Середина клетки мира в пикселях местности.
 func _cell_center(cell: Vector2i) -> Vector2:
 	return (Vector2(cell) + Vector2(0.5, 0.5)) * lab_cell_px
+
+
+## Где на клетке cell костёр стоянки (пиксели местности): середина клетки, а если вода реки к ней ближе
+## HEARTH_KEEP_PX — ближайшая к середине точка на суше, от которой до реки не меньше (или самая далёкая
+## от реки из найденных). Не зависит от случайностей: та же клетка — то же место.
+func hearth_point(cell: Vector2i) -> Vector2:
+	if _hearths.has(cell):
+		return _hearths[cell]
+	var mid := _cell_center(cell)
+	var best := mid
+	if terrain.river_gap(mid) < HEARTH_KEEP_PX:
+		var best_gap: float = terrain.river_gap(mid)
+		var best_d := INF
+		var n := ceili(HEARTH_SEARCH_CELLS * lab_cell_px / HEARTH_STEP_PX)
+		for j in range(-n, n + 1):
+			for i in range(-n, n + 1):
+				var p := mid + Vector2(i, j) * HEARTH_STEP_PX
+				var d := p.distance_squared_to(mid)
+				if not _land(p):
+					continue
+				var gap: float = minf(terrain.river_gap(p), HEARTH_KEEP_PX)
+				if gap > best_gap or (gap == best_gap and d < best_d):
+					best = p
+					best_gap = gap
+					best_d = d
+	_hearths[cell] = best
+	return best
 
 
 ## Вид стоянки на клетке: у воды, в лесу или в степи.
@@ -606,7 +645,7 @@ func _build_settled(camp: Dictionary, c, center: Vector2, rng: RandomNumberGener
 ## Планировка поселения c (Layout в режиме early) при counts (жилищ, людей) и виде look. Первое, что
 ## берёт rng стоянки (_camp_rng): та же община — та же планировка, построена стоянка или нет.
 func _make_layout(c, counts: Vector2i, look: Array, rng: RandomNumberGenerator):
-	var center := _cell_center(c.cell)
+	var center := hearth_point(c.cell)
 	return Layout.new(
 		rng,
 		{
@@ -615,7 +654,8 @@ func _make_layout(c, counts: Vector2i, look: Array, rng: RandomNumberGenerator):
 			"dwelling_size": DWELLING_SIZE.get(look[0], DWELLING_SIZE[SETTLED_DWELLING]),
 			"plots": look[1],
 			"professions": professions_of(c),
-			"dry": func(p: Vector2) -> bool: return _walkable(center + p),
+			"dry": func(p: Vector2) -> bool: return _land(center + p),
+			"shore": func(p: Vector2) -> bool: return _off_river(center + p),
 			"forest": func(p: Vector2) -> float: return _forest_at(center + p),
 			"clear": CLEAR_SETTLED,
 			"cell": lab_cell_px,
@@ -757,7 +797,7 @@ func _forest_at(p: Vector2) -> float:
 
 func _build_camp(c, counts: Vector2i, look: Array) -> Dictionary:
 	var rng := _camp_rng(c)
-	var center := _cell_center(c.cell)
+	var center := hearth_point(c.cell)
 	var node := Node2D.new()
 	node.y_sort_enabled = true
 	_close.add_child(node)
@@ -903,15 +943,18 @@ func _place_people(
 		var kind := "gatherer" if i % 2 == 0 else "hunter"
 		var ang := rng.randf() * TAU
 		var a := center + Vector2(cos(ang), sin(ang) * RING_SQUASH) * WALK_FROM
+		if not _walkable(a):
+			a = center  # край площадки у воды — идёт от костра
 		var b := a
-		if kind == "gatherer" and not fields.is_empty():
+		if kind == "gatherer" and not fields.is_empty() and _dry_line(a, fields[(i / 2) % fields.size()]):
 			b = fields[(i / 2) % fields.size()]
+		# Путь в угодья — по суше, реку не переходит (#145).
 		for t in WALK_TRIES if b == a else 0:
 			var q := (
 				center
 				+ Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(WALK_RANGE.x, WALK_RANGE.y) * lab_cell_px
 			)
-			if _walkable(q):
+			if _dry_line(a, q):
 				b = q
 				break
 		_add_walker(camp, _walker(kind, PackedVector2Array([a, b]), rng))
@@ -968,7 +1011,7 @@ func _hearth(camp: Dictionary, pos: Vector2, rng: RandomNumberGenerator) -> void
 
 ## Остывшее кострище на старом месте стоянки.
 func _build_ruin(cell: Vector2i) -> Dictionary:
-	var p := _cell_center(cell)
+	var p := hearth_point(cell)
 	var node := Node2D.new()
 	_close.add_child(node)
 	_put(node, "hearth_cold", p, 1.0, false)
@@ -1044,7 +1087,8 @@ func _patch_scale(center: Vector2, k: Vector2) -> Vector2:
 		var dry := true
 		for i in PATCH_EDGE_POINTS:
 			var ang := TAU * i / PATCH_EDGE_POINTS
-			if not _walkable(center + Vector2(cos(ang) * half.x * k.x, sin(ang) * half.y * k.y)):
+			var q := center + Vector2(cos(ang) * half.x * k.x, sin(ang) * half.y * k.y)
+			if not _land(q) or terrain.river_gap(q) < PATCH_RIVER_PX:
 				dry = false
 				break
 		if dry:
@@ -1108,10 +1152,29 @@ func _walk_place(w: Dictionary) -> void:
 
 ## Можно ли стоять в точке p (пиксели местности): суша без рек и озёр.
 func _walkable(p: Vector2) -> bool:
+	return _land(p) and _off_river(p)
+
+
+## Весь отрезок a → b (пиксели местности) по суше: точки не реже WALK_DRY_STEP.
+func _dry_line(a: Vector2, b: Vector2) -> bool:
+	var n := maxi(ceili(a.distance_to(b) / WALK_DRY_STEP), 1)
+	for i in n + 1:
+		if not _walkable(a.lerp(b, float(i) / n)):
+			return false
+	return true
+
+
+## Клетка мира под точкой p (пиксели местности) — суша (без воды по карте).
+func _land(p: Vector2) -> bool:
 	var m = world.map
 	var x := floori(p.x / lab_cell_px)
 	var y := floori(p.y / lab_cell_px)
 	return m.in_bounds(x, y) and m.water[m.index(x, y)] == m.WATER_NONE
+
+
+## Точка p (пиксели местности) не в реке, как она нарисована, и не на самой кромке (#145).
+func _off_river(p: Vector2) -> bool:
+	return terrain.river_gap(p) >= RIVER_KEEP_PX
 
 
 func _tex(kind: String) -> Texture2D:

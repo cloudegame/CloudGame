@@ -68,6 +68,8 @@ const MIN_LAND_FERT := 0.015
 const RIVER_MIN_PX := 7.0  # самая тонкая река, пиксели местности
 const RIVER_BANK_PX := 4.0  # растения не ближе стольких пикселей к воде реки
 const RIVER_CURVE_POINTS := 8  # точек в кривой ширины реки
+# До какого расстояния от воды рек river_gap отвечает точно (дальше — «далеко», INF), пиксели местности.
+const RIVER_GAP_REACH := 64.0
 const LAKE_EDGE := -0.35  # форма озера ниже этого — суша, где растут растения
 const LAKE_WOBBLE := 1.6  # изрезанность берега озера шумом (иначе у озёр из ровных рядов клеток прямые берега)
 const LAKE_WOBBLE_PX := 40.0  # размер изгибов берега, пиксели местности
@@ -173,6 +175,7 @@ var _group_salt: Array = []  # номер группы → есть ли в не
 var _lake_pieces := {}  # номер группы → построенный кусок воды (рисуется целиком, без швов по участкам)
 var _lake_builds := {}  # номер группы → недостроенный кусок (форма считается по рядам за несколько шагов)
 var _river_pts := {}  # участок → Array[[точка, радиус]] (пиксели местности)
+var _river_segs := {}  # участок → Array[[a, b, полуширина в a, в b]] отрезков русел рядом (пиксели местности)
 var _ground_layer: Node2D
 var _water_layer: Node2D
 var _river_layer: Node2D
@@ -445,6 +448,7 @@ func _build_rivers() -> void:
 		mat.set_shader_parameter("length_uv", length / line_w if ending == "sea" or ending == "lake" else 0.0)
 		line.material = mat
 		_river_layer.add_child(line)
+		_add_river_segs(pts, widths, curve, line_w, length)
 		for k in pts.size():
 			var rad := maxf(widths[k] * LAB_CELL_PX, RIVER_MIN_PX) * 0.5 + RIVER_BANK_PX
 			var p := pts[k]
@@ -456,6 +460,45 @@ func _build_rivers() -> void:
 					if not _river_pts.has(key):
 						_river_pts[key] = []
 					_river_pts[key].append([p, rad])
+
+
+## Отрезки русла pts по участкам (для river_gap): полуширина воды в точке — как у линии реки (кривая ширины
+## по доле длины и по номеру точки — что шире) и не меньше половины расхода.
+func _add_river_segs(pts: PackedVector2Array, widths: PackedFloat32Array, curve: Curve, line_w: float, length: float):
+	var half := PackedFloat32Array()
+	var walked := 0.0
+	var last := maxi(pts.size() - 1, 1)
+	for k in pts.size():
+		if k > 0:
+			walked += pts[k - 1].distance_to(pts[k])
+		var by_len := curve.sample(walked / maxf(length, 0.001))
+		var by_idx := curve.sample(float(k) / last)
+		half.append(maxf(maxf(by_len, by_idx) * line_w, widths[k] * LAB_CELL_PX) * 0.5)
+	for k in range(1, pts.size()):
+		var a := pts[k - 1]
+		var b := pts[k]
+		var box := Rect2(a, Vector2.ZERO).expand(b).grow(maxf(half[k - 1], half[k]) + RIVER_GAP_REACH)
+		var c0 := Vector2i(floori(box.position.x / chunk_px), floori(box.position.y / chunk_px))
+		var c1 := Vector2i(floori(box.end.x / chunk_px), floori(box.end.y / chunk_px))
+		for cy in range(c0.y, c1.y + 1):
+			for cx in range(c0.x, c1.x + 1):
+				var key := Vector2i(cx, cy)
+				if not _river_segs.has(key):
+					_river_segs[key] = []
+				_river_segs[key].append([a, b, half[k - 1], half[k]])
+
+
+## Расстояние от точки p (пиксели местности) до воды рек, как они нарисованы: 0 и меньше — в воде.
+## Точно до RIVER_GAP_REACH; дальше от рек — INF. Озёра и море — по клеткам карты (map.water), здесь их нет.
+func river_gap(p: Vector2) -> float:
+	var best := INF
+	for s in _river_segs.get(Vector2i(floori(p.x / chunk_px), floori(p.y / chunk_px)), []):
+		var a: Vector2 = s[0]
+		var ab: Vector2 = s[1] - a
+		var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+		var d := p.distance_to(a + ab * t) - lerpf(s[2], s[3], t)
+		best = minf(best, d)
+	return best if best <= RIVER_GAP_REACH else INF
 
 
 # ---------- Какие участки нужны ----------
