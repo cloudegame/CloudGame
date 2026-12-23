@@ -106,6 +106,25 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Места подписей событий на экране (view — преобразование мира в экран): названия государств их обходят.
+func label_rects(view: Transform2D) -> Array:
+	var out: Array = []
+	if world == null:
+		return out
+	var k := 1.0 / maxf(_zoom, 0.001)
+	var font := ThemeDB.fallback_font
+	for e in world.disasters.current():
+		var box := event_circle(e)
+		if not box.intersects(_view):
+			continue
+		var size := font.get_string_size(label_text(e), HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT)
+		var anchor: Vector2 = view * label_anchor(box.get_center(), box.size.x * 0.5, size * k)
+		# Строка рисуется от anchor вверх (база на 4 пикселя выше), с обводкой.
+		var pad := float(LABEL_OUTLINE_PX)
+		out.append(Rect2(anchor - Vector2(size.x * 0.5 + pad, size.y + 4.0 + pad), size + Vector2(pad, pad) * 2.0))
+	return out
+
+
 ## Где подпись события (низ середины строки, пиксели мира): над верхним краем круга; если край выше кадра —
 ## у верха кадра под панелью времени, но не ниже нижнего края круга. text_size — размер строки в пикселях мира.
 func label_anchor(center: Vector2, r: float, text_size: Vector2) -> Vector2:

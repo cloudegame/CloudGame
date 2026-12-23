@@ -18,7 +18,22 @@ const NAME_INK_DARKEN := 0.55
 const COLOR_PAPER := Color("f6eed9")
 const COLOR_INK := Color("2e2a24")
 const NAME_OUTLINE_PX := 4
-const NAME_SHIFTS := [Vector2(0, 0), Vector2(0, 22), Vector2(0, -22), Vector2(0, 40), Vector2(0, -40)]
+## Сдвиги названия от середины земель (пиксели экрана), по порядку: сначала по вертикали, затем и вбок.
+const NAME_SHIFTS := [
+	Vector2(0, 0),
+	Vector2(0, 22),
+	Vector2(0, -22),
+	Vector2(0, 40),
+	Vector2(0, -40),
+	Vector2(-40, 0),
+	Vector2(40, 0),
+	Vector2(-40, 22),
+	Vector2(40, 22),
+	Vector2(-40, -22),
+	Vector2(40, -22),
+	Vector2(0, 58),
+	Vector2(0, -58),
+]
 const BADGE_OFFSET := Vector2(10, -13)  # значок столицы: правее и выше значка общины (пиксели экрана)
 const BADGE_R := 6.5
 const PALETTE_W := 16  # ширина картинки палитры (так читает шейдер)
@@ -168,6 +183,12 @@ func _draw_overlay() -> void:
 		overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
 	var taken: Array = _icon_rects.duplicate()
+	# Значки столиц тоже заняты.
+	for s in world.states.alive_states():
+		var cap = world.people.community_by_id(s.capital_id)
+		if cap != null:
+			var p: Vector2 = view * ((Vector2(cap.cell) + Vector2(0.5, 0.5)) * cell_px) + BADGE_OFFSET
+			taken.append(Rect2(p - Vector2(BADGE_R, BADGE_R), Vector2(BADGE_R, BADGE_R) * 2.0))
 	for l in labels:
 		var s = l["state"]
 		var text: String = s.name.to_upper()
@@ -176,16 +197,19 @@ func _draw_overlay() -> void:
 		var spacing: float = style[1]
 		var w := text_width(text, size, spacing)
 		var center: Vector2 = view * (l["cell"] * cell_px)
+		# Название не ложится на значки общин, подписи катаклизмов и другие названия: пробуем чуть ниже или выше;
+		# если занято везде — место, где перекрыто меньше всего.
 		var box := Rect2()
-		# Название не ложится на значки общин и другие названия: пробуем чуть ниже или выше.
+		var best_cover := INF
 		for shift in NAME_SHIFTS:
-			box = Rect2(center + shift - Vector2(w * 0.5, size * 0.6), Vector2(w, size * 1.2))
-			var free := true
+			var b := Rect2(center + shift - Vector2(w * 0.5, size * 0.6), Vector2(w, size * 1.2))
+			var cover := 0.0
 			for r in taken:
-				if box.intersects(r):
-					free = false
-					break
-			if free:
+				cover += b.intersection(r).get_area()
+			if cover < best_cover:
+				best_cover = cover
+				box = b
+			if cover <= 0.0:
 				break
 		taken.append(box)
 		_name_rects.append(box)

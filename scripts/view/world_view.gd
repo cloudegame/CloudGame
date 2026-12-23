@@ -39,6 +39,7 @@ const CARD_CLOSE_BLEND := 0.5
 const TERRAIN_BUDGET_MS := 6.0  # сколько миллисекунд кадра можно тратить на построение участков местности
 const MEASURE_FRAMES := 30  # кадров для замера скорости (--measure)
 const DISASTER_SEARCH_YEARS := 30  # --focus=disaster: в год без катаклизма листаем годы вперёд, не дальше
+const STATES_LINE_TOP := 3  # в строке «Государства» — столько самых больших по людям, остальные — «и ещё N»
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
@@ -227,6 +228,7 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 	var build_ms := Time.get_ticks_msec() - t0
 	_redraw()
 	await get_tree().process_frame
+	_update_states_view()  # названия государств — по уже применённому положению камеры (места значков на экране)
 	_redraw()  # подписи раскладываются по уже применённому положению камеры
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -306,10 +308,21 @@ func _update_terrain(budget_ms: float) -> void:
 	camp_layer.selected = people_layer.selected
 	camp_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	people_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
-	if state_layer.political:
-		var view := get_viewport().get_canvas_transform()
-		var screen := Rect2(Vector2.ZERO, get_viewport_rect().size)
-		state_layer.update_view(camera.zoom.x, t, people_layer.icon_rects(view, screen))
+	_update_states_view()
+
+
+## Политическая карта: масштаб и места, которые названия государств обходят (значки общин, подписи катаклизмов,
+## панели интерфейса).
+func _update_states_view() -> void:
+	if not state_layer.political:
+		return
+	var view := get_viewport().get_canvas_transform()
+	var screen := Rect2(Vector2.ZERO, get_viewport_rect().size)
+	var taken: Array = people_layer.icon_rects(view, screen)
+	taken.append_array(disaster_layer.label_rects(view))
+	if hud != null:
+		taken.append_array(hud.reserved_rects())  # и панели интерфейса: название под ними не видно
+	state_layer.update_view(camera.zoom.x, terrain_blend(camera.zoom.x), taken)
 
 
 ## Природная или политическая карта (кнопки «Природа / Политика», клавиша M, --political).
@@ -439,14 +452,23 @@ func _update_hud(cell: Vector2i) -> void:
 	_frame_selection(card, close)
 
 
-## «Государства: 2 — Дава (союз племён, 146 чел.), Мока (раннее государство, 477 чел.)»; нет — пустая строка.
+## «Государства: 2 — Мока (раннее государство, 477 чел.), Дава (союз племён, 146 чел.)»: самые большие по людям,
+## не больше STATES_LINE_TOP, остальные — «и ещё N» (строка не растёт с числом государств). Нет — пустая строка.
 static func states_text(w) -> String:
-	var parts: PackedStringArray = []
+	var list: Array = []  # [людей, государство]
 	for s in w.states.alive_states():
-		parts.append("%s (%s, %d чел.)" % [s.name, s.kind_title(), int(round(w.states.population(s)))])
-	if parts.is_empty():
+		list.append([w.states.population(s), s])
+	if list.is_empty():
 		return ""
-	return "Государства: %d — %s" % [parts.size(), ", ".join(parts)]
+	list.sort_custom(func(a, b): return a[0] > b[0] or (a[0] == b[0] and a[1].id < b[1].id))
+	var parts: PackedStringArray = []
+	for k in mini(list.size(), STATES_LINE_TOP):
+		var s = list[k][1]
+		parts.append("%s (%s, %d чел.)" % [s.name, s.kind_title(), int(round(list[k][0]))])
+	var text := "Государства: %d — %s" % [list.size(), ", ".join(parts)]
+	if list.size() > STATES_LINE_TOP:
+		text += " и ещё %d" % (list.size() - STATES_LINE_TOP)
+	return text
 
 
 ## Выбрали общину вблизи — камера один раз переносит её в середину свободной части экрана
