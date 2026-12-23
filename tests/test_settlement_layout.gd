@@ -2,7 +2,9 @@ extends RefCounted
 ## Тесты генератора планировки поселения (#13): scripts/sim/settlement_layout.gd и жители прототипа на ней.
 ## Планировка детерминирована по seed; дорожки связывают все избы, рабочие места и рынок; предметы
 ## не пересекаются, дорожки не идут через избы; у каждого жителя — рабочее место своей профессии,
-## и ходит он по дорожкам. Подключены в run_tests.gd (test_settlement_layout). Без окна.
+## и ходит он по дорожкам; на точке рабочего места — один работник (и после смены профессии).
+## Поселения первых эпох на карте мира (#143, режим early): тропинки связывают жилища и рабочие места,
+## ничего не пересекается и не стоит в воде. Подключены в run_tests.gd (test_settlement_layout). Без окна.
 
 const SettlementLayout = preload("res://scripts/sim/settlement_layout.gd")
 const World = preload("res://scripts/sim/world.gd")
@@ -20,6 +22,18 @@ const CASES := [
 	[6, 0, 0, 0, "meadow", ""],
 	[7, 12, 8, 2, "steppe", "south"],
 ]
+
+## Поселения первых эпох: seed, жилищ, делянок, занятия, вода (x > этого — вода; 0 — воды нет), лес.
+const EARLY_CASES := [
+	[1, 8, 6, ["gatherer", "hunter", "farmer", "potter", "herder"], 0.0, true],
+	[2, 3, 2, ["gatherer", "farmer"], 0.0, false],
+	[3, 6, 4, ["gatherer", "hunter", "farmer", "herder"], 110.0, true],
+	[4, 1, 1, ["farmer"], 0.0, false],
+	[5, 8, 6, ["gatherer", "hunter", "farmer", "potter", "herder"], 150.0, false],
+	[6, 5, 0, ["gatherer", "hunter"], -90.0, true],
+	[7, 7, 3, ["gatherer", "hunter", "farmer", "potter"], 0.0, true],
+]
+const EARLY_KINDS := {"farmer": "plot", "herder": "pen", "potter": "kiln", "gatherer": "forest", "hunter": "forest"}
 
 var runner
 
@@ -41,6 +55,12 @@ func run_all() -> void:
 	test_mirrored_both_ways()
 	test_villagers_work_and_walk_paths()
 	test_change_profession_moves_work()
+	test_one_worker_per_spot()
+	test_spot_after_profession_change()
+	test_early_deterministic()
+	for c in EARLY_CASES:
+		test_early(c)
+	test_early_trails_branch()
 
 
 func _make(c: Array):
@@ -226,3 +246,247 @@ func test_change_profession_moves_work() -> void:
 	var w: Dictionary = world.layout.workplaces[v.workplace]
 	runner._check(w.profession == "woodcutter", "после смены профессии — место лесоруба")
 	runner._check(v.work in w.spots, "место у работы — точка рабочего места")
+
+
+## На одной точке рабочего места — один работник, пока свободные точки есть; освобождённую точку
+## занимает следующий.
+func test_one_worker_per_spot() -> void:
+	var lay = _make(CASES[0])
+	var cap := 0
+	for i in lay.workplaces_for("farmer"):
+		cap += lay.workplaces[i].spots.size()
+	var seen := {}
+	var dup := 0
+	for n in cap:
+		var ws: Vector2i = lay.take_spot("farmer")
+		if seen.has(ws):
+			dup += 1
+		seen[ws] = true
+	runner._check(dup == 0 and seen.size() == cap, "точек столько, сколько работников, повторов нет (%d)" % dup)
+	var freed: Vector2i = seen.keys()[3]
+	lay.free_spot(freed)
+	runner._check(lay.take_spot("farmer") == freed, "освобождённую точку занимает следующий")
+	runner._check(lay.take_spot("nobody") == Vector2i(-1, -1), "мест чужой профессии нет")
+
+
+## Баг из ревью PR #140: на поле две точки, ушёл стоявший на точке 0 — пришедший встаёт на неё,
+## а не на точку 1, где уже стоит второй. И после многих смен профессий двое на одной точке не стоят.
+func test_spot_after_profession_change() -> void:
+	var world = World.new(12, 24)
+	var lay = world.layout
+	var pair := []
+	for v in world.villagers:
+		if v.profession == Villager.Profession.FARMER and v.work_spot == 0:
+			for u in world.villagers:
+				if u != v and u.workplace == v.workplace and u.profession == Villager.Profession.FARMER:
+					pair = [v, u]
+	runner._check(not pair.is_empty(), "есть поле, где работают двое")
+	if pair.is_empty():
+		return
+	var place: int = pair[0].workplace
+	pair[0].change_profession(world, Villager.Profession.WOODCUTTER)
+	# Все остальные поля заняты полностью: пришедший пойдёт на освободившееся место.
+	var newcomer = null
+	for v in world.villagers:
+		if v.profession == Villager.Profession.WOODCUTTER and v != pair[0]:
+			newcomer = v
+			break
+	newcomer.change_profession(world, Villager.Profession.FARMER)
+	if newcomer.workplace == place:
+		runner._check(newcomer.work_spot == 0, "пришедший встал на свободную точку 0, а не к оставшемуся")
+	runner._check(_shared_spots(world) == 0, "после смены профессии двое на одной точке не стоят")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var worst := 0
+	for step in 60:
+		var v = world.villagers[rng.randi() % world.villagers.size()]
+		var to := (
+			Villager.Profession.WOODCUTTER if v.profession == Villager.Profession.FARMER else Villager.Profession.FARMER
+		)
+		var key: String = World.PROFESSION_KEYS[to]
+		var cap := 0
+		for i in lay.workplaces_for(key):
+			cap += lay.workplaces[i].spots.size()
+		var have := 0
+		for u in world.villagers:
+			if u.profession == to:
+				have += 1
+		if have >= cap:
+			continue  # мест не хватит — это уже не про точки
+		v.change_profession(world, to)
+		worst = maxi(worst, _shared_spots(world))
+	runner._check(worst == 0, "за 60 смен профессий двое на одной точке не стояли ни разу")
+	for v in world.villagers:
+		var ok: bool = v.workplace >= 0 and v.work == lay.workplaces[v.workplace].spots[v.work_spot]
+		runner._check(ok, "%s: место у работы — его точка" % v.name)
+
+
+## Сколько точек занято больше чем одним жителем.
+func _shared_spots(world) -> int:
+	var seen := {}
+	var shared := 0
+	for v in world.villagers:
+		var key := Vector2i(v.workplace, v.work_spot)
+		if seen.has(key):
+			shared += 1
+		seen[key] = true
+	return shared
+
+
+func _make_early(c: Array):
+	var rng := RandomNumberGenerator.new()
+	rng.seed = c[0]
+	var water: float = c[4]
+	var params := {
+		"early": true,
+		"dwellings": c[1],
+		"dwelling_size": Vector2(36, 34),
+		"plots": c[2],
+		"professions": c[3],
+		"clear": 210.0,
+	}
+	if water != 0.0:
+		params["dry"] = func(p: Vector2) -> bool: return _dry(p, water)
+	if c[5]:
+		params["forest"] = func(p: Vector2) -> float: return 0.8 if p.y < -120.0 else 0.0
+	return SettlementLayout.new(rng, params)
+
+
+## Суша по условию случая: вода справа от x (water > 0) или слева (water < 0).
+static func _dry(p: Vector2, water: float) -> bool:
+	return p.x < water if water > 0.0 else p.x > water
+
+
+func test_early_deterministic() -> void:
+	var a = _make_early(EARLY_CASES[0])
+	var b = _make_early(EARLY_CASES[0])
+	var other = _make_early([42] + EARLY_CASES[0].slice(1))
+	runner._check(a.signature() == b.signature(), "early: одинаковый seed — одинаковая планировка")
+	runner._check(a.signature() != other.signature(), "early: другой seed — другая планировка")
+
+
+## Поселение первых эпох: рабочие места по занятиям; тропинки связывают входы жилищ, костёр и все точки
+## рабочих мест; ничего не пересекается, тропы не идут через постройки; ничего не стоит в воде.
+func test_early(c: Array) -> void:
+	var lay = _make_early(c)
+	var name := "early seed %d, %d жилищ, %d делянок" % [c[0], c[1], c[2]]
+	var water: float = c[4]
+	runner._check(lay.houses.size() >= maxi(c[1] - 1, 1), "%s: жилища встали (%d)" % [name, lay.houses.size()])
+	for prof in c[3]:
+		var ok: bool = not lay.workplaces_for(prof).is_empty()
+		if prof == "farmer":
+			ok = lay.workplaces_for(prof).size() >= mini(c[2], 1)
+		runner._check(ok, "%s: есть рабочее место «%s»" % [name, prof])
+		for i in lay.workplaces_for(prof):
+			runner._check(lay.workplaces[i].kind == EARLY_KINDS[prof], "%s: %s работают на своём месте" % [name, prof])
+	runner._check(lay.workplaces_for("farmer").size() <= c[2], "%s: делянок не больше просимого" % name)
+	if c[5]:
+		var woods := 0
+		for i in lay.workplaces_for("gatherer"):
+			if lay.workplaces[i].pos.y < -120.0:
+				woods += 1
+		runner._check(woods > 0, "%s: собиратели идут к лесу" % name)
+	# Все постройки: костёр, жилища, вещи, рабочие места, загоны.
+	var rects: Array = [Rect2(Vector2(-8, -15), Vector2(16, 18))]
+	for h in lay.houses:
+		rects.append(h.rect)
+	for o in lay.objects:
+		rects.append(o.rect)
+	for w in lay.workplaces:
+		rects.append(w.rect)
+	var overlaps := 0
+	var wet := 0
+	for i in rects.size():
+		for j in range(i + 1, rects.size()):
+			if rects[i].intersects(rects[j]):
+				overlaps += 1
+		if water != 0.0:
+			var r: Rect2 = rects[i]
+			for p in [r.position, r.end, Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y)]:
+				if not _dry(p, water):
+					wet += 1
+	runner._check(overlaps == 0, "%s: постройки не пересекаются (%d)" % [name, overlaps])
+	runner._check(wet == 0, "%s: ничего не стоит в воде (%d углов)" % [name, wet])
+	var crossings := 0
+	for t in lay.paths:
+		# Тропа — ломаная (чуть изогнута): постройки, у которых она начинается и кончается, не в счёт.
+		var a0: Vector2 = t.points[0]
+		var b0: Vector2 = t.points[t.points.size() - 1]
+		for i in t.points.size() - 1:
+			var a: Vector2 = t.points[i]
+			var b: Vector2 = t.points[i + 1]
+			for r in rects:
+				if r.grow(2.0).has_point(a0) or r.grow(2.0).has_point(b0):
+					continue
+				if SettlementLayout.seg_hits_rect(a, b, r):
+					crossings += 1
+			if water != 0.0 and (not _dry(a, water) or not _dry(b, water)):
+				wet += 1
+	runner._check(crossings == 0, "%s: тропы не идут через постройки (%d)" % [name, crossings])
+	runner._check(wet == 0, "%s: тропы не уходят в воду" % name)
+	# Связность: от костра по графу — до каждого входа и каждой точки рабочих мест.
+	var reach := _reachable(lay, lay.nearest_node(Vector2.ZERO))
+	var lost := 0
+	var targets: Array = []
+	for h in lay.houses:
+		targets.append(h.door)
+	for w in lay.workplaces:
+		if w.profession != "":  # делянки, к которым тропу не провести, без работников
+			targets.append_array(w.spots)
+	for p in targets:
+		var n: int = lay.nearest_node(p)
+		if lay.nodes[n].distance_to(p) > 0.5 or not reach.has(n):
+			lost += 1
+	runner._check(lost == 0, "%s: тропинки связывают жилища и рабочие места (не связано: %d)" % [name, lost])
+	runner._check(lay.nodes[lay.nearest_node(Vector2.ZERO)] == Vector2.ZERO, "%s: тропы сходятся у костра" % name)
+	if c[1] >= 2:
+		var rack := false
+		for o in lay.objects:
+			rack = rack or o.kind == "drying_rack"
+		runner._check(rack, "%s: у костра есть навес для сушки" % name)
+
+
+## Тропы протоптаны (#143, возврат): изогнуты (ломаная, а не прямая), к соседним рабочим местам —
+## развилкой от уже протоптанной тропы, а не каждая своей спицей от костра.
+func test_early_trails_branch() -> void:
+	var bent := 0
+	var forks := 0
+	for c in EARLY_CASES:
+		var lay = _make_early(c)
+		var doors := {}
+		for h in lay.houses:
+			doors[h.door] = true
+		for t in lay.paths:
+			if t.points.size() > 2:
+				bent += 1
+			var start: Vector2 = t.points[0]
+			if start == Vector2.ZERO or doors.has(start):
+				continue
+			# Начало тропы — посреди другой тропы: развилка.
+			for o in lay.paths:
+				if o == t:
+					continue
+				for i in o.points.size() - 1:
+					var a: Vector2 = o.points[i]
+					var b: Vector2 = o.points[i + 1]
+					var on := Geometry2D.get_closest_point_to_segment(start, a, b).distance_to(start) < 0.5
+					if (
+						on
+						and start.distance_to(o.points[0]) > 0.5
+						and start.distance_to(o.points[o.points.size() - 1]) > 0.5
+					):
+						forks += 1
+	runner._check(bent > 0, "early: тропы изогнуты (%d)" % bent)
+	runner._check(forks > 0, "early: тропы ветвятся (%d развилок)" % forks)
+
+
+func _reachable(lay, start: int) -> Dictionary:
+	var seen := {start: true}
+	var stack: Array = [start]
+	while not stack.is_empty():
+		var u: int = stack.pop_back()
+		for v in lay.adjacency[u]:
+			if not seen.has(v):
+				seen[v] = true
+				stack.append(v)
+	return seen

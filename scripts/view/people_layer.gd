@@ -66,6 +66,8 @@ const CARD_CHRONICLE := 3  # в карточке — столько послед
 var world
 var cell_px := 8.0
 var selected = null  # выбранная община (Community) или null
+## Рисует ли кольцо выбранной общины слой стоянок под постройками (CampLayer.ring_drawn): тогда здесь — нет.
+var ring_below := Callable()
 var _view := Rect2()
 var _zoom := 1.0
 var _alpha := 1.0
@@ -187,7 +189,8 @@ func _draw() -> void:
 		# Вблизи значков нет: выбранная стоянка обведена, её кочевье видно.
 		if has_trail(selected):
 			_draw_trail(selected, k, _blend)
-		_draw_camp_ring(selected, k, _blend)
+		if not (ring_below.is_valid() and ring_below.call(selected)):
+			_draw_camp_ring(selected, k, _blend)
 	if _alpha <= 0.0:
 		return
 	var font := ThemeDB.fallback_font

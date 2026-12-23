@@ -52,7 +52,6 @@ var market_pos := Vector2(640, 380)
 var field_pos := Vector2(190, 190)
 var forest_pos := Vector2(1090, 190)
 var _last_day := 1
-var _work_load := {}  # номер рабочего места -> сколько жителей там работает
 
 
 func _init(seed_value: int = 1, population: int = 24, p_biome := "meadow", water := "") -> void:
@@ -96,25 +95,18 @@ func _make_villager(i: int) -> Variant:
 
 
 ## Дать жителю рабочее место его профессии: самое свободное (при равенстве — с меньшим номером).
-## Место у работы — одна из точек этого места (на поле, у пня или козел).
+## Место у работы — первая свободная точка этого места (на поле, у пня или козел): двое на одной не стоят.
 func assign_work(v) -> void:
-	if v.workplace >= 0:
-		_work_load[v.workplace] = maxi(int(_work_load.get(v.workplace, 1)) - 1, 0)
+	layout.free_spot(Vector2i(v.workplace, v.work_spot))
 	v.workplace = -1
-	var best := -1
-	var best_load := 1 << 30
-	for i in layout.workplaces_for(PROFESSION_KEYS[v.profession]):
-		var load: int = _work_load.get(i, 0)
-		if load < best_load:
-			best_load = load
-			best = i
-	if best < 0:
+	v.work_spot = -1
+	var ws: Vector2i = layout.take_spot(PROFESSION_KEYS[v.profession])
+	if ws.x < 0:
 		v.work = field_pos if v.profession == Villager.Profession.FARMER else forest_pos
 		return
-	var spots: Array = layout.workplaces[best].spots
-	v.workplace = best
-	v.work = spots[best_load % spots.size()]
-	_work_load[best] = best_load + 1
+	v.workplace = ws.x
+	v.work_spot = ws.y
+	v.work = layout.workplaces[ws.x].spots[ws.y]
 
 
 ## Путь по дорожкам деревни (точки), последняя точка — to.

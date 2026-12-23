@@ -296,6 +296,7 @@ func _update_terrain(budget_ms: float) -> void:
 	_apply_daylight(t)
 	disaster_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	animal_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
+	camp_layer.selected = people_layer.selected
 	camp_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	people_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 
@@ -423,7 +424,12 @@ func _frame_selection(card: Rect2, close: bool) -> void:
 	_framed_selection = c
 	if c == null or not card.has_area() or not close:
 		return
-	camera.position = framed_camera_pos(people_layer.icon_center(c), card, get_viewport_rect().size, camera.zoom.x)
+	# Поселение вблизи шире стоянки: в середину свободной части — его постройки целиком (делянки, загон).
+	var target := people_layer.icon_center(c)
+	var spread: Rect2 = camp_layer.layout_bounds(c) if camp_layer != null else Rect2()
+	if spread.has_area():
+		target = spread.get_center()
+	camera.position = framed_camera_pos(target, card, get_viewport_rect().size, camera.zoom.x)
 	camera.call("_clamp_position")
 
 
@@ -497,6 +503,7 @@ func _build_map() -> void:
 	add_child(camp_layer)
 	people_layer = PeopleLayer.new()
 	people_layer.setup(world, CELL_PX)
+	people_layer.ring_below = func(c) -> bool: return camp_layer != null and camp_layer.ring_drawn(c)
 	add_child(people_layer)
 
 
