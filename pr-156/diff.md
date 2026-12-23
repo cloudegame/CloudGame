@@ -5,16 +5,18 @@
 На картинке-разнице: пурпурный — заметные изменения, жёлтый — мелкие отличия (часто шум анимации воды и ветра).
 Если `main/` снят до последних слияний в main, часть отличий может быть не от этого PR.
 
-**Изменились: 4**, без изменений: 120, новых: 3, пропало: 0.
+**Изменились: 6**, без изменений: 118, новых: 3, пропало: 0.
 
 ## Изменившиеся кадры
 
 | Кадр | Площадь | Сдвиг цвета | Разница |
 |---|---|---|---|
-| `world_political` | 0,82 % | 0,2 | `diff_world_political.png` |
-| `world_political_seed4` | 0,54 % | 0,2 | `diff_world_political_seed4.png` |
+| `world_political` | 1,01 % | 0,1 | `diff_world_political.png` |
+| `world_political_seed4` | 0,62 % | 0,2 | `diff_world_political_seed4.png` |
 | `world_political_close` | 0,35 % | 0,1 | `diff_world_political_close.png` |
 | `world_settlement_river` | 0,34 % | 0,2 | `diff_world_settlement_river.png` |
+| `world_jungle_close` | 0,00 % | 1,2 | `diff_world_jungle_close.png` |
+| `art_lab_animals_close` | 0,00 % | 1,1 | `diff_art_lab_animals_close.png` |
 
 ## Новые кадры (в main их нет)
 
