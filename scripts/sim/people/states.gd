@@ -882,10 +882,12 @@ func _age_ruler(s) -> void:
 	)
 
 
-## Новая династия: от рода нынешнего правителя, по его имени.
+## Новая династия: от рода нынешнего правителя, по его имени (и имя рода — для карточки и летописи).
 func _new_dynasty(s) -> void:
 	s.dynasty = int(s.ruler["clan"])
 	s.dynasty_name = s.ruler["name"]
+	s.dynasty_clan = s.ruler.get("clan_name", "")
+	s.dynasty_female = s.ruler.get("female", false)
 	s.dynasty_since = year
 
 

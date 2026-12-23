@@ -58,6 +58,10 @@ var _total := 0  # сколько событий записано за всё в
 var _dropped := 0  # сколько старых событий отброшено из events
 var _by_community := {}  # id общины → её события (от старых к новым)
 var _by_state := {}  # id государства → его события (от старых к новым; и где оно вторая сторона — other_state)
+## Сколько событий записано за всё время в летопись общины / государства id (список упирается в предел,
+## а счётчик растёт — по нему карточка узнаёт, что появилось новое событие).
+var _community_total := {}
+var _state_total := {}
 
 
 ## Записать событие kind года year про общину c; extra — поля события по виду.
@@ -113,6 +117,16 @@ func of_state(id: int) -> Array:
 	return _by_state.get(id, [])
 
 
+## Сколько событий за всё время попало в летопись общины id (растёт и тогда, когда список упёрся в предел).
+func community_count(id: int) -> int:
+	return _community_total.get(id, 0)
+
+
+## Сколько событий за всё время попало в летопись государства id.
+func state_count(id: int) -> int:
+	return _state_total.get(id, 0)
+
+
 ## События вида kind.
 func of_kind(kind: String) -> Array:
 	var out: Array = []
@@ -127,6 +141,7 @@ func _link(id: int, e: Dictionary) -> void:
 	if list.is_empty():
 		_by_community[id] = list
 	list.append(e)
+	_community_total[id] = _community_total.get(id, 0) + 1
 	if list.size() > COMMUNITY_EVENTS:
 		list.pop_front()
 
@@ -137,9 +152,10 @@ func _link_state(id: int, e: Dictionary) -> void:
 	var list: Array = _by_state.get(id, [])
 	if list.is_empty():
 		_by_state[id] = list
-	if not list.is_empty() and list.back() == e:
+	if not list.is_empty() and is_same(list.back(), e):
 		return  # событие уже в списке (state и other_state — одно государство)
 	list.append(e)
+	_state_total[id] = _state_total.get(id, 0) + 1
 	if list.size() > STATE_EVENTS:
 		list.pop_front()
 

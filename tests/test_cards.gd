@@ -26,6 +26,7 @@ func run_all() -> void:
 	test_state_chronicle()
 	test_icons_exist()
 	test_texts()
+	test_row_edges()
 	var w = StatesTests.new(runner)._world_with_state()
 	runner._check(w != null, "есть мир с государством для проверки карточек")
 	if w != null:
@@ -50,6 +51,16 @@ func test_state_chronicle() -> void:
 		ch.add(10 + k, Chronicle.RULER_CHANGED, com, {"state": 7, "state_name": "Мока"})
 	runner._check(ch.of_state(7).size() == Chronicle.STATE_EVENTS, "летопись государства не длиннее STATE_EVENTS")
 	runner._check(ch.of_state(7).back()["year"] == 10 + Chronicle.STATE_EVENTS + 4, "последнее событие — свежее")
+	var total := ch.state_count(7)
+	runner._check(total == Chronicle.STATE_EVENTS + 7, "счётчик событий государства растёт и за пределом: %d" % total)
+	var n_com := 3 + Chronicle.STATE_EVENTS + 5
+	runner._check(ch.community_count(com.id) == n_com, "счётчик событий общины: %d" % ch.community_count(com.id))
+	# Два разных события с одинаковыми полями — оба в летописи (дубль отсекается только для одного и того же).
+	ch.add(100, Chronicle.STATE_RISE, com, {"state": 7, "state_name": "Мока"})
+	ch.add(100, Chronicle.STATE_RISE, com, {"state": 7, "state_name": "Мока"})
+	runner._check(ch.state_count(7) == total + 2, "одинаковые по содержимому события — оба записаны")
+	var same = ch.add(101, Chronicle.STATE_MERGED, com, {"state": 7, "other_state": 7})
+	runner._check(ch.state_count(7) == total + 3 and ch.of_state(7).back() == same, "одно событие — один раз")
 
 
 ## Община-заглушка для летописи (id, name, cell).
@@ -90,6 +101,40 @@ func test_texts() -> void:
 	runner._check(InfoCard.settlements_text(1, 0) == "1 поселение", InfoCard.settlements_text(1, 0))
 	runner._check(InfoCard.settlements_text(0, 0) == "нет", "нет ни поселений, ни стоянок")
 	runner._check(InfoCard.years_text(24) == "24 года" and InfoCard.years_text(45) == "45 лет", "годы правителя")
+	var st := {"dynasty_name": "Квица", "dynasty_clan": "род Ципатль", "dynasty_since": 181, "dynasty_female": true}
+	var dyn := InfoCard.dynasty_text(st)
+	runner._check(dyn == "род Ципатль с 181 года, основательница — Квица", "династия по роду, как в летописи: " + dyn)
+	runner._check(InfoCard.ruler_number_text(2, true) == "2-я правительница государства", "номер правительницы")
+	runner._check(InfoCard.ruler_number_text(3, false) == "3-й правитель государства", "номер правителя")
+
+
+## Видимая часть сведений кончается на границе строки: края строк вложенных рядов, края узлов.
+func test_row_edges() -> void:
+	var root := Control.new()
+	var a := Control.new()
+	a.position = Vector2(0, 0)
+	a.size = Vector2(100, 20)
+	root.add_child(a)
+	var box := VBoxContainer.new()
+	box.position = Vector2(0, 24)
+	box.size = Vector2(100, 40)
+	root.add_child(box)
+	var b := Control.new()
+	b.position = Vector2(0, 0)
+	b.size = Vector2(100, 18)
+	box.add_child(b)
+	var c := Control.new()
+	c.position = Vector2(0, 22)
+	c.size = Vector2(100, 18)
+	box.add_child(c)
+	var hidden := Control.new()
+	hidden.visible = false
+	hidden.position = Vector2(0, 70)
+	hidden.size = Vector2(100, 10)
+	root.add_child(hidden)
+	var edges := InfoCard._row_bottoms(root)
+	runner._check(edges == [20.0, 42.0, 64.0], "края строк: %s" % [edges])
+	root.free()
 
 
 ## Карточка государства: название, столица, правитель, население, эпоха, технологии, летопись государства.
@@ -105,10 +150,20 @@ func test_state_card(w) -> void:
 	var key := "Правительница" if s.ruler.get("female", false) else "Правитель"
 	runner._check(card.facts.get(key, "").begins_with(s.ruler["name"]), "правитель: %s" % card.facts.get(key))
 	runner._check(card.facts.has("Династия") and card.facts.has("Население"), "династия и население")
+	runner._check(not s.dynasty_clan.is_empty(), "у династии есть род")
+	var dyn: String = card.facts.get("Династия", "")
+	runner._check(dyn.begins_with(s.dynasty_clan) and dyn.contains(s.dynasty_name), "род и основатель: " + dyn)
+	runner._check(not dyn.contains("правителей"), "число правителей — не в строке династии")
+	# Летопись о новой династии называет тот же род, что и карточка.
+	for e in w.chronicle.of_state(s.id):
+		if e["kind"] == Chronicle.RULER_CHANGED and not e.get("same_clan", true) and e["year"] == s.dynasty_since:
+			runner._check(e.get("clan_name", "") == s.dynasty_clan, "летопись и карточка: одна династия")
+	if s.rulers > 1:
+		runner._check(card.facts.get(key, "").contains("%d-" % s.rulers), "номер правителя — в строке правителя")
 	runner._check(card.facts.get("Эпоха", "") == s.era_title, "эпоха государства")
-	runner._check(
-		card.techs_text == Tech.title(s.techs[0]) or card.techs_text.begins_with(Tech.title(s.techs[0])), "технологии"
-	)
+	runner._check(not s.techs.is_empty(), "у государства есть технологии")
+	if not s.techs.is_empty():
+		runner._check(card.techs_text.begins_with(Tech.title(s.techs[0])), "технологии: " + card.techs_text)
 	var events: Array = w.chronicle.of_state(s.id)
 	runner._check(not events.is_empty(), "у государства есть летопись")
 	runner._check(card.chronicle_count == events.size(), "в карточке вся летопись государства")
@@ -184,14 +239,32 @@ func test_card_refresh(w) -> void:
 	var body: Node = layer.card.get_child(0)
 	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
 	runner._check(layer.card.get_child(0) == body, "без изменений карточка не пересобирается каждый кадр")
+	# Событие чужой общины, не из этого государства, — карточка государства не пересобирается.
+	var other = null
+	for c in w.people.communities:
+		if c.alive and not s.members.has(c.id):
+			other = c
+			break
+	if other != null:
+		w.chronicle.add(w.states.year, Chronicle.FAMINE, other, {"deaths": 1})
+		layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
+		runner._check(layer.card.get_child(0) == body, "событие чужой общины — карточка государства та же")
+	# Событие своей летописи — пересобрана в тот же год.
+	var cap = w.people.community_by_id(s.capital_id)
+	w.chronicle.add(w.states.year, Chronicle.STATE_RISE, cap, {"state": s.id, "state_name": s.name})
+	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
+	runner._check(layer.card.get_child(0) != body, "новое событие летописи государства — карточка пересобрана")
+	body = layer.card.get_child(0)
 	w.step_days(Calendar.DAYS_PER_YEAR)
+	runner._check(s.alive, "самое большое государство живо через год (иначе проверка ниже ничего не значит)")
 	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
 	if s.alive:
 		runner._check(layer.card.get_child(0) != body, "прошёл год — карточка пересобрана")
-	s.alive = false
-	layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
-	runner._check(layer.selected_state == null and not layer.card.visible, "государство исчезло — карточка закрыта")
-	s.alive = true
+		# Государство исчезло — карточка закрывается (флаг возвращаем: государство на деле живо).
+		s.alive = false
+		layer.update_view(Rect2(0, 0, 100, 100), 1.0, 0.0)
+		runner._check(layer.selected_state == null and not layer.card.visible, "государство исчезло — карточка закрыта")
+		s.alive = true
 	layer.free()
 
 

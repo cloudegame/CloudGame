@@ -7,8 +7,10 @@ extends PanelContainer
 ##   занятия и обмен, культура и вера, технологии, своя летопись;
 ## - карточка рода (клик по кочевой общине): то же для стоянки — численность, сытость, еда, кочевья.
 ## Только отображение: читает мир (world.people, world.states, world.chronicle). Карточка пересобирается,
-## когда меняются данные (раз в месяц мира для общины, раз в год для государства), а не каждый кадр.
+## когда меняются данные (раз в месяц мира для общины, раз в год для государства, или в её летописи новое
+## событие), а не каждый кадр.
 ## Высота карточки — до низа экрана: верх (сведения) прокручивается, если не влез, летопись занимает остаток.
+## Видимая часть сведений кончается на границе строки (не режет строку посередине).
 
 ## Нажат крестик.
 signal closed
@@ -125,10 +127,11 @@ func rect() -> Rect2:
 	return Rect2(position, size) if visible else Rect2()
 
 
+## Что показано и на какую дату: год (государство) или месяц (община) и число событий своей летописи.
 func _data_key() -> String:
 	if state != null:
-		return "s%d:%d:%d" % [state.id, world.states.year, world.chronicle.count()]
-	return "c%d:%d:%d" % [community.id, world.people.months, world.chronicle.count()]
+		return "s%d:%d:%d" % [state.id, world.states.year, world.chronicle.state_count(state.id)]
+	return "c%d:%d:%d" % [community.id, world.people.months, world.chronicle.community_count(community.id)]
 
 
 func _screen() -> Vector2:
@@ -183,7 +186,40 @@ func _upper_height(h: float) -> float:
 	var content := _body.get_combined_minimum_size().y + get_theme_stylebox("panel").get_minimum_size().y
 	var excess := content - h
 	var need := _upper_box.get_combined_minimum_size().y
-	return clampf(cur - excess, 0.0, need)
+	var fit := clampf(cur - excess, 0.0, need)
+	return fit if fit >= need else _row_edge(fit)
+
+
+## Нижний край последней строки сведений, которая целиком влезает в высоту fit (строки не режутся посередине).
+## Строка — ряд содержимого: строка факта, заголовок раздела, полоса долей, строка текста с переносами.
+## Ничего не влезло — fit как есть.
+func _row_edge(fit: float) -> float:
+	var edge := 0.0
+	for y in _row_bottoms(_upper_box):
+		if y <= fit + 0.5:
+			edge = maxf(edge, y)
+	return edge if edge > 0.0 else fit
+
+
+## Нижние края строк узла n (в его координатах): у текста с переносами — каждой строки текста, у ряда ссылок
+## (HFlowContainer) — каждой ссылки, у остального — всего узла.
+static func _row_bottoms(n: Control) -> Array:
+	var out: Array = []
+	for ch in n.get_children():
+		var c := ch as Control
+		if c == null or not c.visible:
+			continue
+		if c is VBoxContainer or c is HFlowContainer:
+			for y in _row_bottoms(c):
+				out.append(c.position.y + y)
+		elif c is Label and (c as Label).get_line_count() > 1:
+			var l := c as Label
+			var line_h := l.size.y / l.get_line_count()
+			for k in l.get_line_count():
+				out.append(l.position.y + line_h * (k + 1))
+		else:
+			out.append(c.position.y + c.size.y)
+	return out
 
 
 ## После раскладки (переносы строк известны по ширине) — уточнить высоту верхней части (дважды: после первого
@@ -227,11 +263,10 @@ func _build_state() -> Array:
 	_add_fact(box, "capital", "Столица", capital)
 	var female: bool = s.ruler.get("female", false)
 	var ruler := "%s, %s, правит с %d года" % [s.ruler.get("name", "—"), years_text(st.ruler_age(s)), s.ruler_since]
-	_add_fact(box, "leader", "Правительница" if female else "Правитель", ruler)
-	var dyn := "%s, с %d года" % [s.dynasty_name, s.dynasty_since] if s.dynasty_name != "" else "—"
 	if s.rulers > 1:
-		dyn += ", правителей: %d" % s.rulers
-	_add_fact(box, "founded", "Династия", dyn)
+		ruler += ", " + ruler_number_text(s.rulers, female)
+	_add_fact(box, "leader", "Правительница" if female else "Правитель", ruler)
+	_add_fact(box, "founded", "Династия", dynasty_text(s))
 	var towns := 0
 	var list: Array = []  # роды государства: столица первой, дальше по численности
 	for id in s.members:
@@ -404,6 +439,21 @@ static func settlements_text(towns: int, camps: int) -> String:
 	if camps > 0:
 		parts.append(InfoTexts.plural(camps, "стоянка", "стоянки", "стоянок"))
 	return " и ".join(parts) if not parts.is_empty() else "нет"
+
+
+## Династия так же, как в летописи (по роду), и её основатель: «род Ципатль с 181 года, основательница — Квица».
+static func dynasty_text(s) -> String:
+	if s.dynasty_name == "":
+		return "—"
+	if s.dynasty_clan == "":
+		return "%s, с %d года" % [s.dynasty_name, s.dynasty_since]
+	var who := "основательница" if s.dynasty_female else "основатель"
+	return "%s с %d года, %s — %s" % [s.dynasty_clan, s.dynasty_since, who, s.dynasty_name]
+
+
+## Какой по счёту правитель государства: «2-й правитель государства», «3-я правительница государства».
+static func ruler_number_text(n: int, female: bool) -> String:
+	return "%d-%s государства" % [n, "я правительница" if female else "й правитель"]
 
 
 ## «1 год», «24 года», «45 лет».
