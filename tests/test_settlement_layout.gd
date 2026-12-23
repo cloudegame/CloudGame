@@ -60,6 +60,7 @@ func run_all() -> void:
 	test_early_deterministic()
 	for c in EARLY_CASES:
 		test_early(c)
+	test_early_trails_branch()
 
 
 func _make(c: Array):
@@ -408,15 +409,19 @@ func test_early(c: Array) -> void:
 	runner._check(wet == 0, "%s: ничего не стоит в воде (%d углов)" % [name, wet])
 	var crossings := 0
 	for t in lay.paths:
-		var a: Vector2 = t.points[0]
-		var b: Vector2 = t.points[1]
-		for r in rects:
-			if r.grow(2.0).has_point(a) or r.grow(2.0).has_point(b):
-				continue
-			if SettlementLayout.seg_hits_rect(a, b, r):
-				crossings += 1
-		if water != 0.0 and (not _dry(a, water) or not _dry(b, water)):
-			wet += 1
+		# Тропа — ломаная (чуть изогнута): постройки, у которых она начинается и кончается, не в счёт.
+		var a0: Vector2 = t.points[0]
+		var b0: Vector2 = t.points[t.points.size() - 1]
+		for i in t.points.size() - 1:
+			var a: Vector2 = t.points[i]
+			var b: Vector2 = t.points[i + 1]
+			for r in rects:
+				if r.grow(2.0).has_point(a0) or r.grow(2.0).has_point(b0):
+					continue
+				if SettlementLayout.seg_hits_rect(a, b, r):
+					crossings += 1
+			if water != 0.0 and (not _dry(a, water) or not _dry(b, water)):
+				wet += 1
 	runner._check(crossings == 0, "%s: тропы не идут через постройки (%d)" % [name, crossings])
 	runner._check(wet == 0, "%s: тропы не уходят в воду" % name)
 	# Связность: от костра по графу — до каждого входа и каждой точки рабочих мест.
@@ -434,6 +439,45 @@ func test_early(c: Array) -> void:
 			lost += 1
 	runner._check(lost == 0, "%s: тропинки связывают жилища и рабочие места (не связано: %d)" % [name, lost])
 	runner._check(lay.nodes[lay.nearest_node(Vector2.ZERO)] == Vector2.ZERO, "%s: тропы сходятся у костра" % name)
+	if c[1] >= 2:
+		var rack := false
+		for o in lay.objects:
+			rack = rack or o.kind == "drying_rack"
+		runner._check(rack, "%s: у костра есть навес для сушки" % name)
+
+
+## Тропы протоптаны (#143, возврат): изогнуты (ломаная, а не прямая), к соседним рабочим местам —
+## развилкой от уже протоптанной тропы, а не каждая своей спицей от костра.
+func test_early_trails_branch() -> void:
+	var bent := 0
+	var forks := 0
+	for c in EARLY_CASES:
+		var lay = _make_early(c)
+		var doors := {}
+		for h in lay.houses:
+			doors[h.door] = true
+		for t in lay.paths:
+			if t.points.size() > 2:
+				bent += 1
+			var start: Vector2 = t.points[0]
+			if start == Vector2.ZERO or doors.has(start):
+				continue
+			# Начало тропы — посреди другой тропы: развилка.
+			for o in lay.paths:
+				if o == t:
+					continue
+				for i in o.points.size() - 1:
+					var a: Vector2 = o.points[i]
+					var b: Vector2 = o.points[i + 1]
+					var on := Geometry2D.get_closest_point_to_segment(start, a, b).distance_to(start) < 0.5
+					if (
+						on
+						and start.distance_to(o.points[0]) > 0.5
+						and start.distance_to(o.points[o.points.size() - 1]) > 0.5
+					):
+						forks += 1
+	runner._check(bent > 0, "early: тропы изогнуты (%d)" % bent)
+	runner._check(forks > 0, "early: тропы ветвятся (%d развилок)" % forks)
 
 
 func _reachable(lay, start: int) -> Dictionary:

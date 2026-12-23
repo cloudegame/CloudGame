@@ -132,6 +132,19 @@ const TRAIL_WIDTH := 6.0  # тропинка у стоянки (README набо�
 const EXIT_ANGLES := 64  # из стольких направлений выбирается, где тропа выходит из круга жилищ
 const EXIT_TRIES := 8  # тропа к цели пробует столько ближайших к ней выходов
 const EXIT_OUT := 14.0  # тропа выходит за самое дальнее жилище на столько
+## Тропы протоптаны, а не проведены по линейке: ломаная из кусков по TRAIL_STEP (не больше TRAIL_PIECES),
+## прогиб — доля длины TRAIL_BEND (не больше TRAIL_BEND_MAX), мелкая неровность — TRAIL_JITTER.
+const TRAIL_STEP := 24.0
+const TRAIL_PIECES := 8
+const TRAIL_BEND := 0.07
+const TRAIL_BEND_MAX := 9.0
+const TRAIL_JITTER := 1.2
+## Новая тропа ответвляется от уже протоптанной, если путь от костра так не длиннее своего выхода
+## больше чем в столько раз; ответвление не короче FORK_MIN.
+const TRAIL_SHARE_DETOUR := 1.3
+const FORK_MIN := 12.0
+const RACK_RING := [0.8, 0.7, 0.9, 1.0]  # навес для сушки — на такой доле круга жилищ (попытки по кругу)…
+const RACK_OUT := 18.0  # …или, если там тесно, за кругом жилищ на столько
 const EARLY_PLOT_RING := 124.0  # ближний край блока делянок — на столько от костра
 const EARLY_PLOT_GAP := 6.0  # зазор между плетнями соседних делянок
 const EARLY_PLOTS_PER_ROW := 3
@@ -218,12 +231,14 @@ var _cy := 0.0
 var _dry := Callable()  # точка (от костра) на суше: стоять можно
 var _forest := Callable()  # лесистость в точке (от костра), 0..1
 var _ring_out := 0.0  # куда выходят тропы из круга жилищ (от костра)
+var _ring_in := EARLY_RING.x  # ближний к костру край круга жилищ (вещи — ближе)
 var _exits := {}  # номер направления выхода → нарисована ли спица от костра
 var _open_exits: Array = []  # направления, где спица от костра минует жилища
 var _exits_ready := false  # _open_exits посчитаны
 var _cell := 0.0  # клетка мира в пикселях (суша проверяется по клеткам); 0 — неизвестна
 var _origin := Vector2.ZERO  # костёр в пикселях мира-сетки (клетки считаются от него)
 var _trails: Array = []  # нарисованные тропы [a, b] — вещи на них не ставятся
+var _outer: Array = []  # тропы от костра к рабочим местам {pts, base — путь от костра до их начала}
 var _plots_ang := 0.0
 ## Кто стоит на точках рабочих мест: Vector2i(место, точка) → сколько работников (take_spot / free_spot).
 var _spot_users := {}
@@ -857,6 +872,7 @@ func _early_dwellings(n: int, dsize: Vector2) -> void:
 	# Круг шире, если жилищ много: между ними остаётся место для троп.
 	var r0 := maxf(EARLY_RING.x, n * (dsize.x + EXIT_ROOM) / (TAU * RING_ROUND))
 	var grow := r0 - EARLY_RING.x + maxf(0.0, n - 6.0) * EARLY_RING_GROW
+	_ring_in = EARLY_RING.x + grow
 	var far := EARLY_RING.y
 	for i in n:
 		for t in EARLY_TRIES:
@@ -911,16 +927,54 @@ func _exit_point(k: int) -> Vector2:
 	return ring_point(TAU * k / EXIT_ANGLES, _ring_out).round()
 
 
-## Тропа от костра к точке to через выход k (спица рисуется один раз).
+## Тропа от костра к точке to: ответвлением от уже протоптанной тропы, если так ненамного дальше
+## (TRAIL_SHARE_DETOUR), иначе — через выход k (спица от костра рисуется один раз).
 func _trail_via_exit(k: int, to: Vector2) -> void:
+	var fresh := INF
+	if k >= 0:
+		var end := _exit_point(k)
+		fresh = end.length() + end.distance_to(to)
+	var fork := _fork_toward(to)
+	if not fork.is_empty() and (k < 0 or fork["len"] <= fresh * TRAIL_SHARE_DETOUR):
+		_outer_trail(fork["at"], to, fork["base"])
+		return
 	if k < 0:
-		_early_trail(Vector2.ZERO, to)
+		_outer_trail(Vector2.ZERO, to, 0.0)
 		return
 	var end := _exit_point(k)
 	if not _exits.has(k):
 		_exits[k] = true
-		_early_trail(Vector2.ZERO, end)
-	_early_trail(end, to)
+		_outer_trail(Vector2.ZERO, end, 0.0)
+	_outer_trail(end, to, end.length())
+
+
+## Тропа от костра к рабочему месту (её можно продолжить развилкой): base — путь от костра до её начала.
+func _outer_trail(a: Vector2, b: Vector2, base: float) -> void:
+	var pts := _early_trail(a, b)
+	if pts.size() >= 2:
+		_outer.append({"pts": pts, "base": base})
+
+
+## Развилка к точке to на уже протоптанной тропе: {at — где отходит, base — путь от костра до неё,
+## len — весь путь от костра до to}; ближайшая по пути, от которой новая тропа минует постройки и воду.
+## Пусто — развилки нет.
+func _fork_toward(to: Vector2) -> Dictionary:
+	var best := {}
+	for t in _outer:
+		var pts: PackedVector2Array = t["pts"]
+		var walked: float = t["base"]
+		for i in pts.size() - 1:
+			var a := pts[i]
+			var b := pts[i + 1]
+			var at := Geometry2D.get_closest_point_to_segment(to, a, b)
+			var total := walked + a.distance_to(at) + at.distance_to(to)
+			walked += a.distance_to(b)
+			if at.distance_to(to) < FORK_MIN or (not best.is_empty() and total >= best["len"]):
+				continue
+			if _seg_hits_solids(at, to) or not _dry_seg(at, to):
+				continue
+			best = {"at": at, "base": total - at.distance_to(to), "len": total}
+	return best
 
 
 ## Через какой выход провести тропу к точке to (ближайший к ней, от которого тропа не задевает построек):
@@ -1157,9 +1211,12 @@ func _early_things(nd: int, steppe: bool) -> void:
 	for j in things.size():
 		var kind: String = things[j]
 		var flip := _rng.randf() < 0.5
-		for t in EARLY_TRIES:
+		for t in EARLY_TRIES * 2:
 			var ang := base + TAU * (j + 0.5) / things.size() + t * 0.31
-			var r := EARLY_RING.x * (0.8 if kind == "drying_rack" else _rng.randf_range(0.4, 0.62))
+			var k: float = RACK_RING[t % RACK_RING.size()] if kind == "drying_rack" else _rng.randf_range(0.4, 0.62)
+			var r := _ring_in * k
+			if kind == "drying_rack" and t >= EARLY_TRIES:
+				r = _ring_out + RACK_OUT  # между жилищами и костром места нет — за кругом жилищ
 			var pos := ring_point(ang, r).round()
 			var rect := _early_foot(kind, pos)
 			if not _dry_rect(rect) or not _fits_solids(rect.grow(1.0)) or _hits_trails(rect):
@@ -1174,13 +1231,50 @@ func _early_foot(kind: String, pos: Vector2) -> Rect2:
 	return Rect2(pos - foot[1], foot[0])
 
 
-## Нарисованная тропа a → b (и ребро графа).
-func _early_trail(a: Vector2, b: Vector2) -> void:
+## Нарисованная тропа a → b (и рёбра графа): чуть изогнутая ломаная (протоптана, а не проведена
+## по линейке); если изгиб задел бы постройку или воду — прямая. Возвращает точки тропы.
+func _early_trail(a: Vector2, b: Vector2) -> PackedVector2Array:
 	if a == b:
-		return
-	paths.append({"points": PackedVector2Array([a, b]), "width": TRAIL_WIDTH, "style": STYLE_TRAIL})
-	_segments.append([a, b])
-	_trails.append([a, b])
+		return PackedVector2Array()
+	var pts := _trail_curve(a, b)
+	if not _curve_ok(pts):
+		pts = PackedVector2Array([a, b])
+	paths.append({"points": pts, "width": TRAIL_WIDTH, "style": STYLE_TRAIL})
+	for i in pts.size() - 1:
+		_segments.append([pts[i], pts[i + 1]])
+		_trails.append([pts[i], pts[i + 1]])
+	return pts
+
+
+## Изогнутая ломаная a → b: дуга (прогиб — доля длины, не больше TRAIL_BEND_MAX) и мелкая неровность.
+func _trail_curve(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array([a])
+	var n := clampi(ceili(a.distance_to(b) / TRAIL_STEP), 1, TRAIL_PIECES)
+	var bend := _rng.randf_range(-1.0, 1.0) * minf(a.distance_to(b) * TRAIL_BEND, TRAIL_BEND_MAX)
+	var side := (b - a).orthogonal().normalized()
+	for i in range(1, n):
+		var t := float(i) / n
+		var off := bend * sin(PI * t) + _rng.randf_range(-TRAIL_JITTER, TRAIL_JITTER)
+		pts.append((a.lerp(b, t) + side * off).snapped(Vector2(0.5, 0.5)))
+	pts.append(b)
+	return pts
+
+
+## Изогнутая тропа на суше и не задевает построек (кроме тех, у которых начинается и кончается).
+func _curve_ok(pts: PackedVector2Array) -> bool:
+	if pts.size() <= 2:
+		return true
+	var a := pts[0]
+	var b := pts[pts.size() - 1]
+	for i in pts.size() - 1:
+		if not _dry_seg(pts[i], pts[i + 1]):
+			return false
+		for s in _solids:
+			if s.grow(2.0).has_point(a) or s.grow(2.0).has_point(b):
+				continue
+			if seg_hits_rect(pts[i], pts[i + 1], s.grow(TRAIL_WIDTH * 0.5)):
+				return false
+	return true
 
 
 func _dry_point(p: Vector2) -> bool:

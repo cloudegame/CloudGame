@@ -363,11 +363,80 @@ func test_settlement_close() -> void:
 	layer._sync_clearings()
 	var radius := 0.0
 	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+	var by_layout := {}
 	for v in layer._clearings:
-		if Vector2(v.x, v.y).distance_to(center) < 1.0:
+		if v is Vector3 and Vector2(v.x, v.y).distance_to(center) < 1.0:
 			radius = v.z
+		elif v is Dictionary:
+			by_layout = v
 	runner._check(radius == CampLayer.CLEAR_SETTLED, "поляна поселения — CLEAR_SETTLED (%.0f)" % radius)
+	_check_layout_clearing(nodes, c, by_layout)
+	_check_ring_and_bounds(layer, c)
 	_teardown(nodes)
+
+
+## Поляна по планировке поселения (#143, возврат): под делянками, загоном, ямой и местами у леса нет ни
+## деревьев, ни травы, ниже построек (CLEAR_BELOW) деревьев нет; вдоль троп деревьев нет.
+func _check_layout_clearing(nodes: Array, c, v: Dictionary) -> void:
+	var terrain: TerrainChunks = nodes[0]
+	var layer: CampLayer = nodes[1]
+	var lay = layer.camp_of(c)["layout"]
+	runner._check(not v.is_empty(), "у построенного поселения поляна по планировке")
+	if v.is_empty():
+		return
+	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * TerrainChunks.LAB_CELL_PX
+	var bad := 0
+	for w in lay.workplaces:
+		var r: Rect2 = Rect2(w.rect.position + center, w.rect.size)
+		for p in [r.get_center(), r.position + Vector2(1, 1), r.end - Vector2(1, 1)]:
+			if not terrain.cleared(p, false) or not terrain.cleared(p, true):
+				bad += 1
+		var below := Vector2(r.get_center().x, r.end.y + CampLayer.CLEAR_BELOW - 2.0)
+		if not terrain.cleared(below, false):
+			bad += 1
+	runner._check(bad == 0, "под рабочими местами поселения и ниже них деревьев нет (мимо: %d)" % bad)
+	var off_trail := 0
+	var trail_pts := 0
+	for path in lay.paths:
+		var pts: PackedVector2Array = path.points
+		for i in pts.size() - 1:
+			var mid: Vector2 = (pts[i] + pts[i + 1]) * 0.5 + center
+			trail_pts += 1
+			var side: Vector2 = (pts[i + 1] - pts[i]).orthogonal().normalized() * (CampLayer.CLEAR_TRAIL - 2.0)
+			if not terrain.cleared(mid, true) or not terrain.cleared(mid + side, false):
+				off_trail += 1
+	runner._check(trail_pts > 0 and off_trail == 0, "вдоль троп деревьев и травы нет (мимо: %d)" % off_trail)
+	var far := center + Vector2(CampLayer.CLEAR_SETTLED * 4.0, 0.0)
+	runner._check(not terrain.cleared(far, false), "далеко от поселения растения не скрыты")
+
+
+## Кольцо выбранного поселения — в слое стоянки, под постройками, по основаниям жилищ; рамка поселения
+## для камеры охватывает жилища и делянки.
+func _check_ring_and_bounds(layer: CampLayer, c) -> void:
+	var lay = layer.camp_of(c)["layout"]
+	runner._check(not layer.ring_drawn(c), "кольцо не рисуется, пока община не выбрана")
+	layer.selected = c
+	layer._update_ring(4.0)
+	runner._check(layer.ring_drawn(c), "кольцо выбранного поселения рисует слой стоянок (под постройками)")
+	var inside := 0
+	for h in lay.houses:
+		if Vector2(h.base.x, h.base.y / PeopleLayer.CAMP_SQUASH).length() >= layer._ring_radius:
+			inside += 1
+	runner._check(inside == 0, "кольцо — за основаниями жилищ (r = %.0f)" % layer._ring_radius)
+	layer.selected = null
+	layer._update_ring(4.0)
+	runner._check(not layer.ring_drawn(c), "выбор снят — кольца нет")
+	var box: Rect2 = layer.layout_bounds(c)
+	var center := (Vector2(c.cell) + Vector2(0.5, 0.5)) * CELL_PX
+	var k := CELL_PX / TerrainChunks.LAB_CELL_PX
+	var missed := 0
+	for w in lay.workplaces:
+		if w.kind == "forest":
+			continue
+		var r := Rect2(w.rect.position * k + center, w.rect.size * k)
+		if not box.grow(0.01).encloses(r):
+			missed += 1
+	runner._check(box.has_area() and missed == 0, "рамка поселения охватывает делянки, загон и яму (мимо: %d)" % missed)
 
 
 ## Плетни делянок не пересекаются (#138): при любом числе делянок и любом направлении блока,

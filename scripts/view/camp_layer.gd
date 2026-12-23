@@ -16,7 +16,9 @@ extends Node2D
 ## (земледельцы — делянки, собиратели — край леса, охотники — лес, гончары — обжиговая яма у жилищ,
 ## скотоводы — загон); днём люди ходят по тропам от своих жилищ к своим местам, на точке — один человек.
 ## Община перекочевала — на старом месте остаётся остывшее кострище (пока виден пунктир кочевья).
-## Деревья и кусты местности на месте стоянки не растут (TerrainChunks.set_clearings).
+## Деревья и кусты местности на месте стоянки не растут (TerrainChunks.set_clearings); у поселения —
+## ещё и под постройками планировки и вдоль троп (_layout_clearing). Тропы изогнуты и ветвятся (генератор),
+## колей на них нет, ширина чуть гуляет. Кольцо выбранного поселения — под постройками (_update_ring).
 ## Спрайты живут в слое растений местности (сортировка по y вместе с деревьями), площадки — в слое
 ## следов на земле; координаты — пиксели местности (клетка мира = LAB_CELL_PX).
 
@@ -137,6 +139,19 @@ const WINDOW_GLOW_PX := 16.0
 const WINDOW_GLOW_ALPHA := 0.6
 ## Поляна поселения шире стоянки: жилища и делянки.
 const CLEAR_SETTLED := 210.0
+## Поляна по планировке поселения (_layout_clearing), пиксели местности: деревья и кусты отодвинуты от
+## построек на столько по бокам, выше и ниже (крона дерева снизу закрыла бы постройку), от троп — на CLEAR_TRAIL;
+## трава не растёт на самих постройках и ближе CLEAR_TRAIL_GRASS к середине тропы.
+const CLEAR_SIDE := 14.0
+const CLEAR_ABOVE := 6.0
+const CLEAR_BELOW := 36.0
+const CLEAR_TRAIL := 12.0
+const CLEAR_TRAIL_GRASS := 4.0
+## Кольцо выбранного поселения — дальше оснований жилищ на столько (пиксели местности).
+const RING_MARGIN := 10.0
+## Тропы поселения: колей нет (телег ещё нет), ширина чуть гуляет вдоль тропы — от и до (доля ширины).
+const TRAIL_WIDTH_VARY := Vector2(0.75, 1.15)
+const TRAIL_WIDTH_POINTS := 5
 
 var world
 var terrain  # TerrainChunks: слои растений и следов на земле
@@ -146,6 +161,7 @@ var animate := true  # в кадре скриншота огонь не мерц
 var night := false  # ночь: люди у огня и спят, костёр светится
 var glow_gain := 1.0  # сила света костров 0..1 (разгорается в сумерках по циклу дня и ночи, #105)
 var sprite_count := 0  # спрайтов стоянок сейчас (жилища, огонь, люди, вещи)
+var selected = null  # выбранная община (кольцо поселения рисуется здесь, под постройками)
 
 var _close: Node2D  # спрайты стоянок (в слое растений местности)
 var _decals: Node2D  # площадки (в слое следов на земле)
@@ -158,7 +174,13 @@ var _camps := {}
 var _ruins := {}
 var _textures := {}
 var _clearings: Array = []  # последний список полян, отданный местности
-var _clearings_stamp := Vector3i(-1, -1, -1)  # (день, год, общин), для которых поляны посчитаны
+var _clearings_stamp := Vector4i(-1, -1, -1, -1)  # (день, год, общин, планировок), для которых посчитаны поляны
+var _layout_rev := 0  # растёт, когда строится или убирается стоянка с планировкой (поляна по ней)
+var _ring: Node2D  # кольцо выбранного поселения (в слое следов на земле)
+var _ring_id := -1
+var _ring_key := Vector4(-1, -1, -1, -1)
+var _ring_radius := 0.0
+var _ring_width := 1.0
 var _time := 0.0
 var _anim_rng := RandomNumberGenerator.new()  # разброс мерцания огня (только отображение)
 
@@ -251,13 +273,12 @@ func set_glow(gain: float) -> void:
 
 ## Камера сдвинулась или прошёл день: какие стоянки держать вблизи.
 ## blend — сколько видно местности (0 — только карта, 1 — только местность).
-func update_view(view: Rect2, _z: float, blend: float) -> void:
+func update_view(view: Rect2, z: float, blend: float) -> void:
 	# Свет костров (свой CanvasLayer, поверх затемнения) гаснет вместе с местностью.
 	_glow_root.modulate.a = clampf(blend, 0.0, 1.0)
 	if blend <= 0.0:
 		_clear_all()
 		return
-	_sync_clearings()
 	var area := view.grow(VIEW_MARGIN_CELLS * cell_px)
 	var keep := {}
 	var ruins := {}
@@ -277,6 +298,9 @@ func update_view(view: Rect2, _z: float, blend: float) -> void:
 	for cell in _ruins.keys():
 		if not ruins.has(cell):
 			_drop_ruin(cell)
+	# Поляны — после стоянок: у построенного поселения поляна по его планировке.
+	_sync_clearings()
+	_update_ring(z)
 
 
 ## Остаётся ли на старом месте общины кострище: перекочевала недавно (пока виден пунктир кочевья)
@@ -328,9 +352,11 @@ func _process(delta: float) -> void:
 
 ## Отдать местности поляны всех стоянок и свежих кострищ (меняются только при кочевании и угасании общин,
 ## то есть с ходом дней: в один и тот же день список не пересчитывается).
+## У построенного поселения к кругу добавляется поляна по планировке (_layout_clearing): постройки
+## далеко за кругом (делянки, загон, место у леса) и тропы тоже без деревьев и кустов.
 func _sync_clearings() -> void:
 	var alive: Array = world.people.alive_communities()
-	var stamp := Vector3i(world.calendar.total_days, world.people.year, alive.size())
+	var stamp := Vector4i(world.calendar.total_days, world.people.year, alive.size(), _layout_rev)
 	if stamp == _clearings_stamp:
 		return
 	_clearings_stamp = stamp
@@ -339,12 +365,145 @@ func _sync_clearings() -> void:
 	for c in alive:
 		var p := _cell_center(c.cell)
 		list.append(Vector3(p.x, p.y, CLEAR_SETTLED if c.settlement != null else CLEAR_CAMP))
+		var camp: Dictionary = _camps.get(c.id, {})
+		if not camp.is_empty() and camp["layout"] != null:
+			list.append(_layout_clearing(camp["layout"], p))
 		if _has_ruin(c, lived):
 			var q := _cell_center(c.prev_cell)
 			list.append(Vector3(q.x, q.y, CLEAR_RUIN))
 	if list != _clearings:
 		_clearings = list
 		terrain.set_clearings(list)
+
+
+## Поляна по планировке поселения lay с костром в center (для TerrainChunks.set_clearings): под каждой
+## постройкой — прямоугольник без травы, а деревья и кусты отодвинуты ещё на CLEAR_SIDE по бокам,
+## CLEAR_ABOVE выше и CLEAR_BELOW ниже (крона дерева, растущего ниже, закрыла бы постройку);
+## вдоль троп деревьев и кустов нет на CLEAR_TRAIL, травы — на CLEAR_TRAIL_GRASS от середины тропы.
+func _layout_clearing(lay, center: Vector2) -> Dictionary:
+	var rects: Array = []
+	for h in lay.houses:
+		rects.append(h.rect)
+	for w in lay.workplaces:
+		rects.append(w.rect)
+	for pen in lay.pens:
+		rects.append(pen.rect)
+	for o in lay.objects:
+		rects.append(o.rect)
+	var plants: Array = []
+	var grass: Array = []
+	var bounds := Rect2(center, Vector2.ZERO)
+	for r in rects:
+		var q := Rect2(r.position + center, r.size)
+		var g := q.grow_individual(CLEAR_SIDE, CLEAR_ABOVE, CLEAR_SIDE, CLEAR_BELOW)
+		grass.append(q)
+		plants.append(g)
+		bounds = bounds.merge(g)
+	var segs: Array = []
+	for path in lay.paths:
+		var pts: PackedVector2Array = path.points
+		for i in pts.size() - 1:
+			var a := pts[i] + center
+			var b := pts[i + 1] + center
+			segs.append([a, b])
+			bounds = bounds.merge(Rect2(a, Vector2.ZERO).expand(b).grow(CLEAR_TRAIL))
+	return {
+		"bounds": bounds,
+		"rects": plants,
+		"grass": grass,
+		"segs": segs,
+		"r": CLEAR_TRAIL,
+		"grass_r": CLEAR_TRAIL_GRASS,
+	}
+
+
+## Сколько места на земле занимает поселение c (пиксели мира): жилища, вещи и постройки у них —
+## делянки, загон, яма (места у леса — нет: они в лесу, за краем кадра им быть можно). Пусто — не поселение.
+## Планировка — та же, что у стоянки (построена она или нет).
+func layout_bounds(c) -> Rect2:
+	if c == null or c.settlement == null:
+		return Rect2()
+	var camp: Dictionary = _camps.get(c.id, {})
+	var lay = camp.get("layout", null)
+	if lay == null:
+		lay = _make_layout(
+			c, Vector2i(dwellings_for(c.headcount()), people_for(c.headcount())), look_of(c), _camp_rng(c)
+		)
+	var box := Rect2()
+	for r in _core_rects(lay):
+		box = r if not box.has_area() else box.merge(r)
+	var k := cell_px / lab_cell_px
+	var center := _cell_center(c.cell)
+	return Rect2((box.position + center) * k, box.size * k)
+
+
+## Постройки планировки у жилищ (без мест у леса), от костра.
+static func _core_rects(lay) -> Array:
+	var out: Array = [Rect2(-8, -15, 16, 18)]  # костёр
+	for h in lay.houses:
+		out.append(h.rect)
+	for o in lay.objects:
+		out.append(o.rect)
+	for w in lay.workplaces:
+		if w.kind != "forest":
+			out.append(w.rect)
+	return out
+
+
+## --------------------------------------------------------------- кольцо выбранного поселения
+
+
+## Нарисовано ли кольцо выбранной общины c здесь, под постройками (тогда people_layer его не рисует).
+func ring_drawn(c) -> bool:
+	return c != null and _ring != null and _ring_id == c.id and _ring.visible
+
+
+## Кольцо выбранного поселения: пунктирный сплюснутый круг по основаниям жилищ (на RING_MARGIN дальше),
+## в слое следов на земле — под постройками, а не по их крышам. Только у построенного поселения;
+## z — масштаб (толщина на экране).
+func _update_ring(z: float) -> void:
+	var c = selected
+	var camp: Dictionary = _camps.get(c.id, {}) if c != null and c.alive else {}
+	var lay = camp.get("layout", null)
+	if lay == null:
+		if _ring != null:
+			_ring.visible = false
+		return
+	if _ring == null:
+		_ring = Node2D.new()
+		_ring.draw.connect(_draw_ring)
+		_decals.add_child(_ring)
+	var r := 0.0
+	# По основаниям жилищ: у дальних (выше костра) кольцо уходит под стену, у ближних — проходит перед входом.
+	for h in lay.houses:
+		r = maxf(r, Vector2(h.base.x, h.base.y / PeopleLayer.CAMP_SQUASH).length())
+	r = maxf(r, PeopleLayer.CAMP_RADIUS_CELLS * lab_cell_px * 0.5) + RING_MARGIN
+	var w := PeopleLayer.CAMP_RING_PX / maxf(z * terrain.scale.x, 0.001)
+	var key := Vector4(c.id, r, w, _cell_center(c.cell).x + _cell_center(c.cell).y)
+	_ring.visible = true
+	if key != _ring_key:
+		_ring_key = key
+		_ring_id = c.id
+		_ring_radius = r
+		_ring_width = w
+		_ring.position = _cell_center(c.cell)
+		_ring.queue_redraw()
+
+
+func _draw_ring() -> void:
+	var points := PackedVector2Array()
+	var seg := PeopleLayer.CAMP_RING_SEG
+	var total := float(PeopleLayer.CAMP_RING_DASHES * seg * 2)
+	for d in PeopleLayer.CAMP_RING_DASHES:
+		for q in seg:
+			var a0 := TAU * (d * seg * 2 + q) / total
+			var a1 := TAU * (d * seg * 2 + q + 1) / total
+			points.append(Vector2(cos(a0), sin(a0) * PeopleLayer.CAMP_SQUASH) * _ring_radius)
+			points.append(Vector2(cos(a1), sin(a1) * PeopleLayer.CAMP_SQUASH) * _ring_radius)
+	_ring.draw_multiline(
+		points, Color(PeopleLayer.RIM, 0.6), _ring_width * (PeopleLayer.CAMP_RING_PX + 2.0) / PeopleLayer.CAMP_RING_PX
+	)
+	_ring.draw_multiline(points, PeopleLayer.SELECT_RING, _ring_width)
 
 
 ## --------------------------------------------------------------- стоянка
@@ -409,25 +568,11 @@ func _build_settled(camp: Dictionary, c, center: Vector2, rng: RandomNumberGener
 	var kind: String = look[0]
 	var counts: Vector2i = camp["counts"]
 	var node: Node2D = camp["node"]
-	var lay = Layout.new(
-		rng,
-		{
-			"early": true,
-			"dwellings": counts.x,
-			"dwelling_size": DWELLING_SIZE.get(kind, DWELLING_SIZE[SETTLED_DWELLING]),
-			"plots": look[1],
-			"professions": professions_of(c),
-			"dry": func(p: Vector2) -> bool: return _walkable(center + p),
-			"forest": func(p: Vector2) -> float: return _forest_at(center + p),
-			"clear": CLEAR_SETTLED,
-			"cell": lab_cell_px,
-			"origin": center,
-			"steppe": camp_style(c.cell) == STYLE_STEPPE,
-		}
-	)
+	var lay = _make_layout(c, counts, look, rng)
 	camp["layout"] = lay
+	_layout_rev += 1
 	camp["patch"] = _patch(center, _patch_scale(center, PATCH_SCALE + PATCH_GROW * counts.x))
-	camp["trails"] = _trails(center, lay.paths)
+	camp["trails"] = _trails(center, lay.paths, rng)
 	_hearth(camp, center, rng)
 	var doors: Array = []
 	for h in lay.houses:
@@ -456,6 +601,35 @@ func _build_settled(camp: Dictionary, c, center: Vector2, rng: RandomNumberGener
 		_place_people(camp, center, counts.y, doors, rng)
 		return
 	_place_workers(camp, center, counts.y, lay, rng)
+
+
+## Планировка поселения c (Layout в режиме early) при counts (жилищ, людей) и виде look. Первое, что
+## берёт rng стоянки (_camp_rng): та же община — та же планировка, построена стоянка или нет.
+func _make_layout(c, counts: Vector2i, look: Array, rng: RandomNumberGenerator):
+	var center := _cell_center(c.cell)
+	return Layout.new(
+		rng,
+		{
+			"early": true,
+			"dwellings": counts.x,
+			"dwelling_size": DWELLING_SIZE.get(look[0], DWELLING_SIZE[SETTLED_DWELLING]),
+			"plots": look[1],
+			"professions": professions_of(c),
+			"dry": func(p: Vector2) -> bool: return _walkable(center + p),
+			"forest": func(p: Vector2) -> float: return _forest_at(center + p),
+			"clear": CLEAR_SETTLED,
+			"cell": lab_cell_px,
+			"origin": center,
+			"steppe": camp_style(c.cell) == STYLE_STEPPE,
+		}
+	)
+
+
+## Генератор случайностей стоянки общины c (только отображение): от seed мира, общины и её клетки.
+func _camp_rng(c) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([world.params.seed_value, c.id, c.cell.x, c.cell.y])
+	return rng
 
 
 ## Занятия общины c, у которых есть люди (id профессий; у кочевников земледельцев нет).
@@ -536,22 +710,28 @@ func _place_workers(camp: Dictionary, center: Vector2, n: int, lay, rng: RandomN
 
 
 ## Тропинки поселения (Line2D с шейдером дорожек) в слое следов на земле.
-func _trails(center: Vector2, paths: Array) -> Node2D:
+func _trails(center: Vector2, paths: Array, rng: RandomNumberGenerator) -> Node2D:
 	var root := Node2D.new()
 	root.position = center
 	_decals.add_child(root)
 	for p in paths:
 		var line := Line2D.new()
 		line.points = p.points
-		line.width = p.width
 		line.joint_mode = Line2D.LINE_JOINT_ROUND
 		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
 		line.end_cap_mode = Line2D.LINE_CAP_ROUND
 		line.texture_mode = Line2D.LINE_TEXTURE_TILE
 		line.texture = _white_tex()
+		var curve := Curve.new()
+		for i in TRAIL_WIDTH_POINTS:
+			var t := float(i) / (TRAIL_WIDTH_POINTS - 1)
+			curve.add_point(Vector2(t, rng.randf_range(TRAIL_WIDTH_VARY.x, TRAIL_WIDTH_VARY.y) / TRAIL_WIDTH_VARY.y))
+		line.width_curve = curve
+		line.width = p.width * TRAIL_WIDTH_VARY.y
 		var m := ShaderMaterial.new()
 		m.shader = SHADER_PATH
 		m.set_shader_parameter("style", p.style)
+		m.set_shader_parameter("ruts", 0.0)
 		line.material = m
 		root.add_child(line)
 	return root
@@ -576,8 +756,7 @@ func _forest_at(p: Vector2) -> float:
 
 
 func _build_camp(c, counts: Vector2i, look: Array) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([world.params.seed_value, c.id, c.cell.x, c.cell.y])
+	var rng := _camp_rng(c)
 	var center := _cell_center(c.cell)
 	var node := Node2D.new()
 	node.y_sort_enabled = true
@@ -803,6 +982,8 @@ func _drop_camp(id) -> void:
 	_free_node(camp["patch"])
 	if camp["trails"] != null:
 		_free_node(camp["trails"])
+	if camp["layout"] != null:
+		_layout_rev += 1
 	for g in camp["glows"]:
 		_free_node(g)
 	_camps.erase(id)
@@ -817,6 +998,8 @@ func _drop_ruin(cell: Vector2i) -> void:
 
 
 func _clear_all() -> void:
+	if _ring != null:
+		_ring.visible = false
 	for id in _camps.keys():
 		_drop_camp(id)
 	for cell in _ruins.keys():

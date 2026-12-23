@@ -179,7 +179,7 @@ var _river_layer: Node2D
 var _decal_layer: Node2D  # следы на земле (площадки стоянок): над землёй и водой, под растениями
 var _plant_layer: Node2D
 ## Поляны (пиксели местности): Vector3(x, y, радиус). Деревья, кусты и камни внутри радиуса не видны,
-## трава — внутри CLEAR_GRASS радиуса (стоянки общин, #116).
+## трава — внутри CLEAR_GRASS радиуса (стоянки общин, #116). Поляна поселения по его планировке — словарь (cleared).
 var _clearings: Array = []
 var _wind: ShaderMaterial
 var _textures := {}
@@ -235,7 +235,10 @@ func set_clearings(list: Array) -> void:
 		var rect: Rect2 = c["rect"]
 		var hit := false
 		for v in touched:
-			if rect.grow(v.z).has_point(Vector2(v.x, v.y)):
+			if v is Vector3 and rect.grow(v.z).has_point(Vector2(v.x, v.y)):
+				hit = true
+				break
+			if v is Dictionary and rect.intersects(v["bounds"]):
 				hit = true
 				break
 		if not hit:
@@ -249,11 +252,28 @@ func set_clearings(list: Array) -> void:
 			s.visible = not cleared(s.position, true)
 
 
-## Попадает ли точка p (пиксели местности) на поляну; трава (is_grass) — только у самой середины.
+## Попадает ли точка p (пиксели местности) на поляну; трава (is_grass) — только у самой середины круга.
+## Поляна — круг Vector3(x, y, радиус) или поляна по планировке поселения (словарь: bounds — где она,
+## rects и grass — прямоугольники без деревьев и кустов / без травы, segs — тропы [a, b], вдоль которых
+## деревьев и кустов нет на r, травы — на grass_r).
 func cleared(p: Vector2, is_grass: bool) -> bool:
 	for v in _clearings:
-		var r: float = v.z * (CLEAR_GRASS if is_grass else 1.0)
-		if p.distance_squared_to(Vector2(v.x, v.y)) <= r * r:
+		if v is Vector3:
+			var r: float = v.z * (CLEAR_GRASS if is_grass else 1.0)
+			if p.distance_squared_to(Vector2(v.x, v.y)) <= r * r:
+				return true
+		elif v["bounds"].has_point(p) and _in_layout_clearing(v, p, is_grass):
+			return true
+	return false
+
+
+static func _in_layout_clearing(v: Dictionary, p: Vector2, is_grass: bool) -> bool:
+	for r in v["grass"] if is_grass else v["rects"]:
+		if r.has_point(p):
+			return true
+	var rr: float = v["grass_r"] if is_grass else v["r"]
+	for s in v["segs"]:
+		if Geometry2D.get_closest_point_to_segment(p, s[0], s[1]).distance_squared_to(p) <= rr * rr:
 			return true
 	return false
 
