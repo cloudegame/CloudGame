@@ -21,6 +21,7 @@ const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
 const DayCycle = preload("res://scripts/view/day_cycle.gd")
+const StateLayer = preload("res://scripts/view/state_layer.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -83,6 +84,7 @@ var grid_layer: Node2D  # сетка участков (в координатах
 var terrain: TerrainChunks  # детальная местность вблизи
 var animal_layer: AnimalLayer  # животные: значки на карте, звери вблизи
 var people_layer: PeopleLayer  # люди: значки родовых общин и карточка общины
+var state_layer: StateLayer  # политическая карта: государства, границы, столицы, названия (H1)
 var camp_layer: CampLayer  # стоянки общин вблизи (#116)
 var night_modulate: CanvasModulate  # ночное затемнение по циклу дня и ночи
 var day_cycle := DayCycle.new()  # декоративный цикл дня и ночи карты (#105)
@@ -111,6 +113,7 @@ func _ready() -> void:
 	var continents := 1
 	var focus := ""
 	var measure := false
+	var political := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -124,6 +127,8 @@ func _ready() -> void:
 			focus = arg.get_slice("=", 1)
 		elif arg == "--measure":
 			measure = true
+		elif arg == "--political":
+			political = true
 		elif arg == "--night":
 			day_cycle.hour = DayCycle.MIDNIGHT
 		elif arg.begins_with("--hour="):
@@ -175,16 +180,18 @@ func _ready() -> void:
 	add_child(hud_layer)
 	hud = WorldHud.new(time)
 	hud_layer.add_child(hud)
+	hud.map_mode_changed.connect(set_political)
+	set_political(political)
 
 	if shot_path != "":
-		if focus in ["people", "nomads", "disaster", "settlement"]:
+		if focus in ["people", "nomads", "disaster", "settlement", "state"]:
 			# Люди кочуют, катаклизмы бросаются по годам: место для кадра — после прокрутки дней.
 			world.step_days(shot_days)
 			shot_days = 0
 			if focus == "disaster":
 				_step_to_disaster_year()
 		if shot_center.x < 0 and focus != "":
-			shot_center = _focus_cell(focus)
+			shot_center = _state_focus_cell() if focus == "state" else _focus_cell(focus)
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
 
 
@@ -299,6 +306,18 @@ func _update_terrain(budget_ms: float) -> void:
 	camp_layer.selected = people_layer.selected
 	camp_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
 	people_layer.update_view(camera.visible_world_rect(), camera.zoom.x, t)
+	if state_layer.political:
+		var view := get_viewport().get_canvas_transform()
+		var screen := Rect2(Vector2.ZERO, get_viewport_rect().size)
+		state_layer.update_view(camera.zoom.x, t, people_layer.icon_rects(view, screen))
+
+
+## Природная или политическая карта (кнопки «Природа / Политика», клавиша M, --political).
+func set_political(v: bool) -> void:
+	state_layer.set_political(v)
+	if hud != null:
+		hud.set_political(v)
+	_label_hud = []  # подписи карты разложить заново: названия государств заняли место
 
 
 func _redraw() -> void:
@@ -320,6 +339,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				time.set_speed_index(2)
 			KEY_N:
 				day_cycle.toggle()
+			KEY_M:
+				set_political(not state_layer.political)
 
 
 ## Свет по циклу дня и ночи: затемнение карты (издалека слабее, вблизи полностью — по blend местности),
@@ -393,6 +414,9 @@ func _update_hud(cell: Vector2i) -> void:
 			)
 		)
 	)
+	var states_line := states_text(world)
+	if states_line != "":
+		lines.append(states_line)
 	var disaster_line := DisasterLayer.hud_text(world.disasters.current())
 	if disaster_line != "":
 		lines.append(disaster_line)
@@ -413,6 +437,16 @@ func _update_hud(cell: Vector2i) -> void:
 	hud.info_panel.visible = not (card.has_area() and close)
 	hud.layout()
 	_frame_selection(card, close)
+
+
+## «Государства: 2 — Дава (союз племён, 146 чел.), Мока (раннее государство, 477 чел.)»; нет — пустая строка.
+static func states_text(w) -> String:
+	var parts: PackedStringArray = []
+	for s in w.states.alive_states():
+		parts.append("%s (%s, %d чел.)" % [s.name, s.kind_title(), int(round(w.states.population(s)))])
+	if parts.is_empty():
+		return ""
+	return "Государства: %d — %s" % [parts.size(), ", ".join(parts)]
 
 
 ## Выбрали общину вблизи — камера один раз переносит её в середину свободной части экрана
@@ -486,6 +520,10 @@ func _build_map() -> void:
 	map_fade_rect.material = mat.duplicate()
 	map_fade_rect.visible = false
 	add_child(map_fade_rect)
+	# Политическая карта — поверх карты и местности, под сеткой и значками (заливка, границы).
+	state_layer = StateLayer.new()
+	state_layer.setup(world, CELL_PX, data.height_texture())
+	add_child(state_layer)
 	grid_layer = Node2D.new()
 	add_child(grid_layer)
 	grid_layer.draw.connect(_draw_chunk_grid)
@@ -505,6 +543,7 @@ func _build_map() -> void:
 	people_layer.setup(world, CELL_PX)
 	people_layer.ring_below = func(c) -> bool: return camp_layer != null and camp_layer.ring_drawn(c)
 	add_child(people_layer)
+	add_child(state_layer.overlay)  # значки столиц и названия государств — поверх значков общин
 
 
 ## Подписи объектов: постоянного размера на экране; какие видны — решает LabelLayout
@@ -518,6 +557,7 @@ func _draw_labels() -> void:
 	var screen_rect := Rect2(Vector2.ZERO, screen)
 	hud_rect.append_array(people_layer.icon_rects(view, screen_rect))
 	hud_rect.append_array(animal_layer.icon_rects(view, screen_rect))
+	hud_rect.append_array(state_layer.name_rects())
 	if view != _label_view or screen != _label_screen or hud_rect != _label_hud:
 		_label_view = view
 		_label_screen = screen
@@ -697,6 +737,7 @@ func _largest_settled():
 ## disaster — самый большой катаклизм этого года (засуха или холодная зима);
 ## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
 ## salt_lake — самое большое солёное озеро (#55).
+## (state — середина земель самого населённого государства, _state_focus_cell, H1, вместе с --political.)
 func _focus_cell(kind: String) -> Vector2i:
 	var m = world.map
 	match kind:
@@ -760,6 +801,21 @@ func _focus_cell(kind: String) -> Vector2i:
 		"salt_lake":
 			return _salt_lake_cell(m)
 	return Vector2i(-1, -1)
+
+
+## Середина земель самого населённого государства (столица — если земель ещё нет); нет государств — (-1, -1).
+func _state_focus_cell() -> Vector2i:
+	var best = null
+	for s in world.states.alive_states():
+		if best == null or world.states.population(s) > world.states.population(best):
+			best = s
+	if best == null:
+		return Vector2i(-1, -1)
+	state_layer.refresh()
+	for l in state_layer.labels:
+		if l["state"] == best:
+			return Vector2i(l["cell"])
+	return world.people.community_by_id(best.capital_id).cell
 
 
 ## Самое большое солёное озеро (#55); если их нет — первая клетка солончака; нет и его — (-1, -1).

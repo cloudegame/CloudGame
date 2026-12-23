@@ -43,6 +43,10 @@ const METRICS := [
 	{"id": "exchange", "title": "люди: еды в обмене за год", "min": 0.0, "max": 1.0e5},
 	{"id": "chronicle", "title": "летопись: событий за год", "min": 0.0, "max": CHRONICLE_MAX},
 	{"id": "splits", "title": "люди: разделений поселений за всё время", "min": 0.0, "max": 1000.0},
+	# Этап H1: государства — сколько живых, доля суши под ними (не «съедают» мир), основано за всё время.
+	{"id": "states", "title": "государства: живых", "min": 0.0, "max": STATES_MAX},
+	{"id": "state_land", "title": "государства: доля суши", "min": 0.0, "max": STATE_LAND_MAX},
+	{"id": "states_founded", "title": "государства: основано за всё время", "min": 0.0, "max": 1000.0},
 ]
 
 ## Правила тревог.
@@ -50,6 +54,10 @@ const BOOM_FACTOR := 10.0  # численность выросла во стол
 const SPECIES_MAX_PER_CELL := 50.0  # зверей одного вида на клетку суши в среднем — больше быть не может
 const CROWD_MAX := 3.0  # людей в общине на ёмкость её угодий — больше быть не должно
 const CHRONICLE_MAX := 200.0  # событий летописи за год — больше: летопись засоряется
+const STATES_MAX := 40.0  # живых государств больше — объединение слишком лёгкое
+const STATE_LAND_MAX := 0.5  # государства заняли больше этой доли суши — «съели» мир
+## Прогон не короче стольких лет, а государств так и не было — тревога (H1: за 200 лет они появляются).
+const STATES_BY_YEAR := 200
 
 
 func _initialize() -> void:
@@ -142,6 +150,8 @@ func run_world(seed_value: int, continents: int, years: int, broken := "") -> Di
 				alarmed[id] = true
 				alarms.append(msg)
 		csv.append(",".join(row))
+	if years >= STATES_BY_YEAR and last.get("states_founded", 0.0) <= 0.0:
+		alarms.append("за %d лет не появилось ни одного государства" % years)
 	var rep: PackedStringArray = [
 		"## seed %d, континентов %d" % [seed_value, continents],
 		"",
@@ -234,7 +244,24 @@ static func _measure_people(w) -> Dictionary:
 		"exchange": traded,
 		"chronicle": float(chron - prev.get("chronicle", 0)),
 		"splits": float(w.chronicle.of_kind("split").size()),
+		"states": float(w.states.alive_states().size()),
+		"state_land": _state_land(w),
+		"states_founded": float(w.states.states.size()),
 	}
+
+
+## Доля суши (без моря) под государствами (H1).
+static func _state_land(w) -> float:
+	var m = w.map
+	var land := 0
+	var claimed := 0
+	for i in m.cell_count():
+		if (m.water[i] & m.WATER_SEA) != 0:
+			continue
+		land += 1
+		if w.states.regions[i] >= 0:
+			claimed += 1
+	return float(claimed) / float(maxi(land, 1))
 
 
 ## Среднее число технологий у живой общины (G3).
