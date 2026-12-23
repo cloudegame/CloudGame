@@ -1,8 +1,10 @@
 extends RefCounted
 ## Тесты графики первых эпох (задача #85): спрайты assets/sprites/early, точки привязки, кадры, пешеходы витрины.
+## Ещё — графика государства вблизи (этап H, #151): спрайты assets/sprites/state, привязки, кадры знамени.
 ## Только отображение, без окна. Подключены в run_tests.gd (test_early).
 
 const EarlyShowcase = preload("res://scripts/view/early_showcase.gd")
+const StateShowcase = preload("res://scripts/view/state_showcase.gd")
 const WALKERS := ["gatherer", "hunter"]
 
 var runner
@@ -17,6 +19,8 @@ func run_all() -> void:
 	test_frames_same_size()
 	test_walker_turns_back()
 	test_mipmaps_enabled()
+	test_state_sprites()
+	test_banner_cycle()
 
 
 ## Каждый спрайт набора загружается, точка привязки лежит внутри картинки; README описывает все файлы.
@@ -109,3 +113,50 @@ func _kind_of(name: String) -> String:
 		if name in EarlyShowcase.FRAMES[kind]:
 			return kind
 	return name
+
+
+## Набор state: каждый спрайт грузится, привязка внутри картинки, README описывает файл, mipmaps включены;
+## слои цвета государства (полотнище, ленты) одного размера с основой — ложатся ровно поверх неё.
+func test_state_sprites() -> void:
+	var readme := FileAccess.get_file_as_string(StateShowcase.STATE_DIR + "README.md")
+	runner._check(readme != "", "есть README набора state")
+	for file in StateShowcase.state_sprite_files():
+		var path: String = StateShowcase.STATE_DIR + file + ".svg"
+		var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
+		runner._check(tex != null, "спрайт %s загружается" % path)
+		runner._check(readme.contains("`%s`" % file), "README упоминает %s" % file)
+		var cfg := ConfigFile.new()
+		runner._check(cfg.load(path + ".import") == OK, "есть файл импорта %s" % path)
+		runner._check(cfg.get_value("params", "mipmaps/generate", false) == true, "mipmaps включены в %s" % path)
+		if tex == null:
+			continue
+		var anchor := StateShowcase.state_anchor(file)
+		runner._check(
+			Rect2(Vector2.ZERO, tex.get_size()).grow(0.5).has_point(anchor),
+			"точка привязки %s внутри картинки %s" % [anchor, path]
+		)
+	for pair in [["banner_pole", "banner_cloth_0"], ["banner_pole", "banner_cloth_2"], ["totem", "totem_ribbons"]]:
+		var a: Texture2D = load(StateShowcase.STATE_DIR + pair[0] + ".svg")
+		var b: Texture2D = load(StateShowcase.STATE_DIR + pair[1] + ".svg")
+		runner._check(a != null and b != null and a.get_size() == b.get_size(), "%s и %s одного размера" % pair)
+	# Секции частокола и ворота одной ширины шага: ворота встают вместо секции.
+	var h: Texture2D = load(StateShowcase.STATE_DIR + "palisade_h.svg")
+	var g: Texture2D = load(StateShowcase.STATE_DIR + "palisade_gate.svg")
+	runner._check(h != null and g != null and h.get_width() == g.get_width(), "ворота шириной с секцию частокола")
+
+
+## Знамя колышется по кругу кадров 0 → 1 → 2 → 1 и снова 0.
+func test_banner_cycle() -> void:
+	var show = StateShowcase.new()
+	for i in 3:
+		show.textures["banner_cloth_%d" % i] = load(StateShowcase.STATE_DIR + "banner_cloth_%d.svg" % i)
+	var s := Sprite2D.new()
+	var b := {"sprite": s, "step": 0, "timer": 0.0}
+	var seen: Array = []
+	for i in 4:
+		show.banner_step(b, 10.0)
+		seen.append(StateShowcase.BANNER_CYCLE[b.step])
+	runner._check(seen == [1, 2, 1, 0], "кадры знамени 1, 2, 1, 0 (вышло %s)" % str(seen))
+	runner._check(s.texture == show.textures["banner_cloth_0"], "после круга — снова кадр 0")
+	s.free()
+	show.free()

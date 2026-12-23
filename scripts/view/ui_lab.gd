@@ -5,16 +5,18 @@ extends Control
 ##
 ## Запуск:   godot --path . -- --ui-lab [--view=overview]
 ## Скриншот: godot --path . -- --ui-lab --screenshot=res://shots/ui_overview.png [--view=state]
-## Виды (--view, клавиши 1–6): overview — всё сразу, state — карточка государства, settlement — поселения,
-## nature — природного объекта, icons — все иконки, arms — гербы и флаги. Клавиша M — природа/политика.
+## Виды (--view, клавиши 1–7): overview — всё сразу, state — карточка государства, settlement — поселения,
+## nature — природного объекта, icons — все иконки, arms — гербы и флаги, arms_early — знаки рода ранних эпох
+## (тотемы на шкурах, знамёна) и значки столиц и поселений карты. Клавиша M — природа/политика.
 ##
 ## Тема: assets/ui/observer_theme.tres (собирается из scripts/view/ui/ui_theme.gd). Стиль — docs/art-style.md.
 
 const UI_THEME := preload("res://assets/ui/observer_theme.tres")
 const CoatOfArms = preload("res://scripts/view/ui/coat_of_arms.gd")
 const ShareBar = preload("res://scripts/view/ui/share_bar.gd")
+const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
 
-const VIEWS := ["overview", "state", "settlement", "nature", "icons", "arms"]
+const VIEWS := ["overview", "state", "settlement", "nature", "icons", "arms", "arms_early"]
 const ICON_DIR := "res://assets/ui/icons/%s/%s.svg"
 const ANIMAL_SPRITE := "res://assets/sprites/animals/%s_stand.svg"
 
@@ -29,6 +31,20 @@ const ERA_ICON := 26.0
 const EVENT_ICON := 22.0
 const ARMS_SIZE := Vector2(58, 68)
 const ARMS_SMALL := Vector2(26, 31)
+const TOTEM_NAMES := ["волк", "медведь", "олень", "птица", "рыба", "змея", "солнце", "спираль", "ладонь", "вода"]
+## Цвета государств политической карты (docs/art-style.md) — полотнища знамён.
+const STATE_PALETTE := [
+	Color("c8553d"),
+	Color("3f7cac"),
+	Color("8e6bb0"),
+	Color("d39b2a"),
+	Color("3c9a6e"),
+	Color("b8487a"),
+	Color("5c6fc2"),
+	Color("9c7a4a"),
+]
+const MARK_CELL := Vector2(72, 44)
+const MARK_SHEET_SCALE := 2.0  # значки карты на листе — вдвое крупнее, чем на карте
 const CONTROL_ICON := 24
 const BACKDROP_SIZE := Vector2i(640, 360)  # картинка «карты» под интерфейсом, растягивается на экран
 const BACKDROP_SEED := 7
@@ -232,6 +248,8 @@ func _set_view(v: String) -> void:
 			_icon_sheet()
 		"arms":
 			_arms_sheet()
+		"arms_early":
+			_arms_early_sheet()
 
 
 func _screen() -> Vector2:
@@ -749,3 +767,74 @@ func _arms_sheet() -> void:
 		s.custom_minimum_size = ARMS_SMALL
 		small.add_child(s)
 	col.add_child(small)
+
+
+## Знаки рода ранних эпох: тотем на шкуре для каждого из десяти знаков, знамёна в цветах государств, мелкий размер,
+## значки столиц и поселений карты.
+func _arms_early_sheet() -> void:
+	var col := _sheet("Знаки рода ранних эпох: союз племён и первые государства")
+	col.add_child(_section("", "Тотем охрой и сажей на шкуре (по номеру государства — свой знак и узор)"))
+	var hides := HBoxContainer.new()
+	hides.add_theme_constant_override("separation", 14)
+	for i in TOTEM_NAMES.size():
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 0)
+		var a := CoatOfArms.new()
+		a.setup_early(i * 5 + 2)
+		a.arms.totem = i
+		a.custom_minimum_size = Vector2(98, 92)
+		cell.add_child(a)
+		var cap := _label(TOTEM_NAMES[i], "Caption")
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cell.add_child(cap)
+		hides.add_child(cell)
+	col.add_child(hides)
+	col.add_child(_section("", "Знамя на древке: полотнище цвета государства, знак мелом или сажей"))
+	var banners := HBoxContainer.new()
+	banners.add_theme_constant_override("separation", 40)
+	for i in STATE_PALETTE.size():
+		var f := CoatOfArms.new()
+		f.shape = CoatOfArms.Shape.STANDARD
+		f.setup_early(i * 3 + 11, STATE_PALETTE[i])
+		f.custom_minimum_size = Vector2(84, 118)
+		banners.add_child(f)
+	col.add_child(banners)
+	col.add_child(_section("", "Мелкий размер (рядом с названием) и значки карты (×2)"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	for i in 8:
+		var s := CoatOfArms.new()
+		if i % 2 == 1:
+			s.shape = CoatOfArms.Shape.STANDARD
+		s.setup_early(i + 40, STATE_PALETTE[i])
+		s.custom_minimum_size = ARMS_SMALL + Vector2(4, 4)
+		row.add_child(s)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 30
+	row.add_child(gap)
+	# Значки карты: столица государства, ставка вождя, поселения от стоянки до города.
+	var marks := [["state", STATE_PALETTE[0]], ["chiefdom", STATE_PALETTE[1]], [0], [1], [2], [3]]
+	var mark_names := ["столица", "ставка вождя", "стоянка", "деревня", "село", "город"]
+	for i in marks.size():
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 0)
+		var m := Control.new()
+		m.custom_minimum_size = MARK_CELL
+		var spec: Array = marks[i]
+		m.draw.connect(_draw_mark.bind(m, spec))
+		cell.add_child(m)
+		var cap := _label(mark_names[i], "Caption")
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cell.add_child(cap)
+		row.add_child(cell)
+	col.add_child(row)
+
+
+## Значок карты в середине ячейки (MapMarks): spec — ["state"|"chiefdom", цвет] или [размер поселения].
+func _draw_mark(m: Control, spec: Array) -> void:
+	m.draw_set_transform(m.size * 0.5, 0.0, Vector2.ONE * MARK_SHEET_SCALE)
+	if spec[0] is String:
+		var kind := MapMarks.Capital.STATE if spec[0] == "state" else MapMarks.Capital.CHIEFDOM
+		MapMarks.draw_capital(m, spec[1], kind)
+	else:
+		MapMarks.draw_settlement(m, spec[0])

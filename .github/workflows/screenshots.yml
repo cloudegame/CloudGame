@@ -201,6 +201,15 @@ jobs:
           shoot ui_nature --ui-lab --view=nature
           shoot ui_icons --ui-lab --view=icons
           shoot ui_arms --ui-lab --view=arms
+          shoot ui_arms_early --ui-lab --view=arms_early
+          # Государство вблизи (этап H, #151): столица за частоколом, ставка вождя, капище, знамя, каталог, ночь.
+          shoot state --state-showcase
+          shoot state_capital --state-showcase --view=capital
+          shoot state_chiefdom --state-showcase --view=chiefdom
+          shoot state_close --state-showcase --view=close
+          shoot state_shrine --state-showcase --view=shrine
+          shoot state_catalog --state-showcase --view=catalog
+          shoot state_capital_night --state-showcase --view=capital --night
           ls -la shots
           if [ -n "$failed" ]; then
             echo "::error::Не сняты кадры:$failed"

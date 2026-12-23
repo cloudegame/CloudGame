@@ -10,6 +10,8 @@ extends Node
 ##   godot --path . -- --showcase
 ## Витрина графики первых эпох (scenes/early_showcase.tscn): стоянки племени, люди в шкурах, первые земледельцы:
 ##   godot --path . -- --early [--view=overview|forest|river|steppe|farmers|people|details|fire] [--night]
+## Витрина государства вблизи (scenes/state_showcase.tscn): столица за частоколом, дом правителя, капище, знамя, тотем:
+##   godot --path . -- --state-showcase [--view=overview|capital|chiefdom|close|shrine|catalog] [--night]
 ## Лаборатория карты мира художника (scenes/map_lab.tscn): природная и политическая карта, переход к местности:
 ##   godot --path . -- --map-lab
 ## Лаборатория интерфейса художника (scenes/ui_lab.tscn): карточки, панели, иконки, гербы на фиктивных данных:
@@ -24,6 +26,7 @@ extends Node
 ##                 [--view=world|mid|political|political_mid|transition|close]
 ##   звук:        --sound-lab --screenshot=res://shots/sound_lab.png [--biome=swamp] [--hour=22] [--weather=rain]
 ##   первые эпохи: --early --screenshot=res://shots/early.png [--view=forest] [--night] [--zoom=3] [--center=X,Y]
+##   государство: --state-showcase --screenshot=res://shots/state.png [--view=capital] [--night] [--zoom=3]
 ##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
 
 const WorldView = preload("res://scripts/view/world_view.gd")
@@ -31,6 +34,7 @@ const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
 const EARLY_SCENE := "res://scenes/early_showcase.tscn"
+const STATE_SCENE := "res://scenes/state_showcase.tscn"
 const MAP_LAB_SCENE := "res://scenes/map_lab.tscn"
 const UI_LAB_SCENE := "res://scenes/ui_lab.tscn"
 const SOUND_LAB_SCENE := "res://scenes/sound_lab.tscn"
@@ -49,6 +53,10 @@ func _ready() -> void:
 	# Витрина первых эпох художника.
 	if "--early" in args:
 		get_tree().change_scene_to_file.call_deferred(EARLY_SCENE)
+		return
+	# Витрина государства вблизи (этап H).
+	if "--state-showcase" in args:
+		get_tree().change_scene_to_file.call_deferred(STATE_SCENE)
 		return
 	# Лаборатория карты мира художника.
 	if "--map-lab" in args:
