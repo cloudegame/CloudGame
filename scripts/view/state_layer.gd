@@ -1,8 +1,9 @@
 extends Node2D
 ## Политическая карта (этап H1, #148): государства мира поверх природной карты — заливка своими цветами,
-## кайма и граница (political_map.gdshader художника, лаборатория карты), значки столиц и названия государств.
+## кайма и граница (political_map.gdshader художника, лаборатория карты) и названия государств.
+## Значки столиц и поселений (MapMarks художника, #154) рисует people_layer в политическом режиме.
 ## Только отображение: читает world.states (территория — regions, пересчитывается раз в несколько лет).
-## Сам узел — слой заливки (под значками общин); значки столиц и названия — отдельный узел overlay,
+## Сам узел — слой заливки (под значками общин); названия — отдельный узел overlay,
 ## его world_view кладёт поверх значков общин.
 
 const SHADER_POLITICAL := preload("res://assets/shaders/political_map.gdshader")
@@ -34,8 +35,6 @@ const NAME_SHIFTS := [
 	Vector2(0, 58),
 	Vector2(0, -58),
 ]
-const BADGE_OFFSET := Vector2(10, -13)  # значок столицы: правее и выше значка общины (пиксели экрана)
-const BADGE_R := 6.5
 const PALETTE_W := 16  # ширина картинки палитры (так читает шейдер)
 
 var world
@@ -173,22 +172,11 @@ func _draw_overlay() -> void:
 		return
 	var k := 1.0 / maxf(_zoom, 0.001)  # пиксель экрана в пикселях мира
 	var view := overlay.get_viewport().get_canvas_transform() if overlay.is_inside_tree() else Transform2D()
-	if _alpha > 0.01:
-		for s in world.states.alive_states():
-			var cap = world.people.community_by_id(s.capital_id)
-			if cap != null:
-				_draw_badge((Vector2(cap.cell) + Vector2(0.5, 0.5)) * cell_px, color_of(s), k)
 	var name_a := 1.0 - smoothstep(NAME_FADE[0], NAME_FADE[1], _zoom)
 	if name_a <= 0.01:
 		overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
-	var taken: Array = _icon_rects.duplicate()
-	# Значки столиц тоже заняты.
-	for s in world.states.alive_states():
-		var cap = world.people.community_by_id(s.capital_id)
-		if cap != null:
-			var p: Vector2 = view * ((Vector2(cap.cell) + Vector2(0.5, 0.5)) * cell_px) + BADGE_OFFSET
-			taken.append(Rect2(p - Vector2(BADGE_R, BADGE_R), Vector2(BADGE_R, BADGE_R) * 2.0))
+	var taken: Array = _icon_rects.duplicate()  # значки общин и столиц (people_layer), подписи, панели
 	for l in labels:
 		var s = l["state"]
 		var text: String = s.name.to_upper()
@@ -216,17 +204,6 @@ func _draw_overlay() -> void:
 		var ink := color_of(s).darkened(NAME_INK_DARKEN)
 		_draw_name(view.affine_inverse() * box.get_center(), text, size, spacing, ink, name_a, k)
 	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
-
-
-## Значок столицы (как в лаборатории карты): светлый круг с тёмным ободом и цветом государства внутри.
-func _draw_badge(pos: Vector2, color: Color, k: float) -> void:
-	overlay.draw_set_transform_matrix(Transform2D(Vector2(k, 0.0), Vector2(0.0, k), pos))
-	var a := _alpha
-	var p := BADGE_OFFSET
-	overlay.draw_circle(p + Vector2(1, 1.5), BADGE_R + 0.5, Color(0, 0, 0, 0.25 * a))
-	overlay.draw_circle(p, BADGE_R, Color(COLOR_PAPER, a))
-	overlay.draw_arc(p, BADGE_R - 0.5, 0.0, TAU, 24, Color(COLOR_INK, a), 1.6, true)
-	overlay.draw_circle(p, BADGE_R * 0.5, Color(color.darkened(0.25), a))
 
 
 ## Название государства прописными с разрядкой и светлой обводкой; середина — в точке мира pos.

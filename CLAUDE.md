@@ -85,6 +85,7 @@ godot --path . -- --screenshot=res://shots/settlement_close.png --seed=1 --days=
 godot --path . -- --screenshot=res://shots/political.png --seed=4 --days=72000 --political [--zoom=1.5 --focus=state]  # политическая карта: государства, границы, столицы (клавиша M — природа/политика)
 godot --path . -- --screenshot=res://shots/state_card.png --seed=4 --days=72000 --zoom=1.5 --focus=state --political --card=state  # карточка самого населённого государства (клик по его землям)
 godot --path . -- --screenshot=res://shots/legend.png --seed=1 --days=72000 --political --legend  # легенда карты (клавиша L; без --political — природная)
+godot --path . -- --screenshot=res://shots/capital.png --seed=4 --days=72000 --zoom=8 --focus=capital [--night]  # столица вблизи (--focus=chiefdom — ставка вождя союза племён)
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess

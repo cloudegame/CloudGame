@@ -21,6 +21,11 @@ extends Node2D
 ## колей на них нет, ширина чуть гуляет. Кольцо выбранного поселения — под постройками (_update_ring).
 ## Спрайты живут в слое растений местности (сортировка по y вместе с деревьями), площадки — в слое
 ## следов на земле; координаты — пиксели местности (клетка мира = LAB_CELL_PX).
+## Столица государства (#154, графика художника — assets/sprites/state/, README набора): у столицы раннего
+## государства — частокол с воротами на тропах, дом правителя (ночью свет в окнах), знамя у крыльца, капище
+## с идолом и огнями; у столицы союза племён — шатёр вождя, тотем и знамя, круг менгиров с огнём. Полотнище
+## знамени и ленты тотема — цвета государства на политической карте; знамя колышется (кадры 0 → 1 → 2 → 1).
+## Места построек считает генератор планировки (Layout, params.capital); у стоянки-столицы — _camp_capital.
 
 const DIR := "res://assets/sprites/early/"
 const TEX_GLOW := preload("res://assets/sprites/effects/glow.svg")
@@ -30,6 +35,32 @@ const Layout = preload("res://scripts/sim/settlement_layout.gd")
 const Society = preload("res://scripts/sim/people/society.gd")
 const SHADER_PATH := preload("res://assets/shaders/path.gdshader")
 const ANIMAL_DIR := "res://assets/sprites/settlement/"
+const STATE_DIR := "res://assets/sprites/state/"
+const State = preload("res://scripts/sim/people/state.gd")
+const StateLayer = preload("res://scripts/view/state_layer.gd")
+## Привязки спрайтов набора state (пиксели SVG, README набора).
+const STATE_ANCHORS := {
+	"palisade_h": Vector2(4, 78),
+	"palisade_v": Vector2(18, 54),
+	"palisade_gate": Vector2(4, 98),
+	"chief_house": Vector2(102, 152),
+	"chief_hut": Vector2(75, 136),
+	"idol": Vector2(21, 126),
+	"menhir": Vector2(18, 60),
+	"banner_pole": Vector2(27, 150),
+	"totem": Vector2(33, 150),
+}
+const CHIEF_WINDOWS := [Vector2(44, 117), Vector2(160, 117)]  # окна дома правителя (точки SVG)
+const CHIEF_WINDOW_GLOW_PX := 18.0
+const BANNER_CYCLE := [0, 1, 2, 1]  # кадры знамени: туда и обратно, без рывка
+const BANNER_FRAME_TIME := 0.4
+const SHRINE_FIRE_SCALE := 0.75  # огонь в яме капища — костёр помельче
+const CAPITAL_STATE := "state"  # вид столицы для планировки: раннее государство
+const CAPITAL_CHIEFDOM := "chiefdom"  # союз племён
+## Стоянка-столица (не поселение): круг менгиров — за кругом жилищ на столько, пробуя столько направлений.
+const CAMP_SHRINE_OUT := 70.0
+const CAMP_SHRINE_TRIES := 16
+const THING_SIZE := Vector2(36, 28)  # место вещи у костра (не больше навеса для сушки) — не в шатре вождя
 
 const SPRITE_SCALE := 1.0 / 3.0
 ## Точка основания спрайта в пикселях SVG (README набора).
@@ -259,7 +290,20 @@ func look_of(c) -> Array:
 	if plots > 0:
 		plot = plot_kind(world.people.foraging.season_month(c.cell, world.calendar.month()))
 	var profs: Array = professions_of(c) if c.settlement != null else []
-	return [dwelling_kind(c.era, c.settlement != null, camp_style(c.cell)), plots, plot, profs]
+	var cap := capital_of(c)
+	return [dwelling_kind(c.era, c.settlement != null, camp_style(c.cell)), plots, plot, profs, cap[0], cap[1]]
+
+
+## Столица ли община c: [вид для планировки ("" — не столица, CAPITAL_STATE, CAPITAL_CHIEFDOM), цвет государства].
+func capital_of(c) -> Array:
+	var st = world.get("states") if world != null else null
+	if st == null:
+		return ["", Color.WHITE]
+	var s = st.state_of(c)
+	if s == null or s.capital_id != c.id:
+		return ["", Color.WHITE]
+	var kind := CAPITAL_STATE if s.kind == State.KIND_EARLY else CAPITAL_CHIEFDOM
+	return [kind, StateLayer.color_of(s)]
 
 
 ## Включить или выключить ночь: стоянки пересобираются (люди у огня), свет костров.
@@ -356,6 +400,8 @@ func _process(delta: float) -> void:
 				g.modulate.a = FIRE_GLOW_ALPHA * glow_gain * (0.88 + 0.12 * sin(_time * 8.0 + f["phase"]))
 		for w in camp["walkers"]:
 			_walk_step(w, delta)
+		for b in camp["banners"]:
+			_banner_step(b, delta)
 
 
 ## --------------------------------------------------------------- поляны в лесу
@@ -401,6 +447,7 @@ func _layout_clearing(lay, center: Vector2) -> Dictionary:
 		rects.append(pen.rect)
 	for o in lay.objects:
 		rects.append(o.rect)
+	rects.append_array(capital_rects(lay.capital))
 	var plants: Array = []
 	var grass: Array = []
 	var bounds := Rect2(center, Vector2.ZERO)
@@ -458,6 +505,19 @@ static func _core_rects(lay) -> Array:
 	for w in lay.workplaces:
 		if w.kind != "forest":
 			out.append(w.rect)
+	out.append_array(capital_rects(lay.capital))
+	return out
+
+
+## Прямоугольники построек столицы cap (от костра): дом, знамя, тотем, капище, секции частокола.
+static func capital_rects(cap: Dictionary) -> Array:
+	var out: Array = []
+	for key in ["house", "banner", "totem", "shrine"]:
+		if cap.has(key):
+			out.append(cap[key]["rect"])
+	if cap.has("palisade"):
+		for sc in cap["palisade"]["sections"]:
+			out.append(sc["foot"])
 	return out
 
 
@@ -590,6 +650,9 @@ func _new_camp(c, counts: Vector2i, look: Array, node: Node2D) -> Dictionary:
 		"fires": [],
 		"windows": [],
 		"walkers": [],
+		"banners": [],
+		"decals": [],
+		"capital": look[4] if look.size() > 4 else "",
 		"people": 0,
 		"dwellings": 0,
 		"dwelling": look[0],
@@ -613,6 +676,7 @@ func _build_settled(camp: Dictionary, c, center: Vector2, rng: RandomNumberGener
 	camp["patch"] = _patch(center, _patch_scale(center, PATCH_SCALE + PATCH_GROW * counts.x))
 	camp["trails"] = _trails(center, lay.paths, rng)
 	_hearth(camp, center, rng)
+	_draw_capital(camp, center, lay.capital, look[5], rng)
 	var doors: Array = []
 	for h in lay.houses:
 		_put(node, kind, center + h.base, h.scale, h.flip)
@@ -661,6 +725,7 @@ func _make_layout(c, counts: Vector2i, look: Array, rng: RandomNumberGenerator):
 			"cell": lab_cell_px,
 			"origin": center,
 			"steppe": camp_style(c.cell) == STYLE_STEPPE,
+			"capital": look[4],
 		}
 	)
 
@@ -814,6 +879,12 @@ func _build_camp(c, counts: Vector2i, look: Array) -> Dictionary:
 	var base := rng.randf() * TAU
 	var grow := maxf(0.0, nd - 6.0) * RING_GROW
 	var doors: Array = []
+	# Стоянка-столица: шатёр вождя, тотем и знамя за костром; жилища на их месте не ставятся.
+	var cap: Dictionary = _camp_capital(center, look[4]) if look[4] != "" else {}
+	var taken: Array = []
+	for key in ["house", "banner", "totem"]:
+		if cap.has(key):
+			taken.append(Rect2(cap[key]["rect"].position + center, cap[key]["rect"].size).grow(4.0))
 	for i in nd:
 		var ang := base + TAU * i / nd + rng.randf_range(-0.25, 0.25)
 		var r := rng.randf_range(RING_RADIUS.x, RING_RADIUS.y) + grow
@@ -823,6 +894,8 @@ func _build_camp(c, counts: Vector2i, look: Array) -> Dictionary:
 			p = center + off * 0.7
 			if not _walkable(p):
 				continue
+		if _hits_any(p, DWELLING_SIZE.get(kind, DWELLING_SIZE[SETTLED_DWELLING]), taken):
+			continue
 		var k := rng.randf_range(0.9, 1.0)
 		_put(node, kind, p, k, off.x > 0.0)
 		if kind == SETTLED_DWELLING:
@@ -842,11 +915,137 @@ func _build_camp(c, counts: Vector2i, look: Array) -> Dictionary:
 		var ang := base + TAU * (j + 0.5) / things.size()
 		var r := RING_RADIUS.x * (0.8 if things[j] == "drying_rack" else rng.randf_range(0.4, 0.62))
 		var p := center + Vector2(cos(ang), sin(ang) * RING_SQUASH) * r
-		if _walkable(p):
+		if _walkable(p) and not _hits_any(p, THING_SIZE, taken):
 			_put(node, things[j], p, rng.randf_range(0.85, 1.0), rng.randf() < 0.5)
+	if not cap.is_empty():
+		_draw_capital(camp, center, cap, look[5], rng)
 	var fields: Array = _plots(camp, center, look[1], look[2], _plots_angle(center, look[1]), rng)
 	_place_people(camp, center, counts.y, doors, rng, fields)
 	return camp
+
+
+## Жилище размера size с основанием p задевает один из прямоугольников rects.
+static func _hits_any(p: Vector2, size: Vector2, rects: Array) -> bool:
+	var r := Rect2(p - Vector2(size.x * 0.5, size.y - 2.0), size)
+	for q in rects:
+		if r.intersects(q):
+			return true
+	return false
+
+
+## Столица-стоянка (не поселение, планировки нет): шатёр вождя за костром, тотем и знамя у входа, поодаль круг
+## менгиров с огнём — в том же виде, что Layout.capital (точки от костра center), только на суше.
+func _camp_capital(center: Vector2, kind: String) -> Dictionary:
+	var cap := {"kind": kind}
+	for t in Layout.CAPITAL_HOUSE_TRIES:
+		var ang := -PI * 0.5 + PI / 8.0 * ceili(t / 2.0) * (1.0 if t % 2 == 1 else -1.0)
+		var b := Layout.ring_point(ang, Layout.CAPITAL_HOUSE_R).round()
+		var rect := Layout.capital_foot("chief_hut", b)
+		if _rect_on_land(rect, center):
+			cap["house"] = {"kind": "chief_hut", "base": b, "rect": rect, "scale": 1.0}
+			break
+	if not cap.has("house"):
+		return {}
+	var hb: Vector2 = cap["house"]["base"]
+	var half: float = cap["house"]["rect"].size.x * 0.5
+	for pair in [["banner", "banner_pole", -1.0], ["totem", "totem", 1.0]]:
+		var w: float = Layout.CAPITAL_FOOT[pair[1]][0].x
+		var pos: Vector2 = (hb + Vector2(pair[2] * (half + Layout.CAPITAL_SIDE_GAP + w * 0.5), 4.0)).round()
+		var rect := Layout.capital_foot(pair[1], pos)
+		if _rect_on_land(rect, center):
+			cap[pair[0]] = {"pos": pos, "rect": rect}
+	var a0 := atan2(hb.y, hb.x) + PI * 0.75
+	for t in CAMP_SHRINE_TRIES:
+		var pos := Layout.ring_point(a0 + TAU * t / CAMP_SHRINE_TRIES, RING_RADIUS.y + CAMP_SHRINE_OUT).round()
+		var rect := Layout.capital_foot("shrine_ground", pos, Layout.CHIEFDOM_SHRINE_SCALE)
+		if not _rect_on_land(rect, center):
+			continue
+		var sh := {"center": pos, "rect": rect, "scale": Layout.CHIEFDOM_SHRINE_SCALE, "fires": [], "menhirs": []}
+		for m in Layout.MENHIRS:
+			sh["menhirs"].append(pos + m)
+		sh["fires"].append(pos + Layout.MENHIR_FIRE)
+		cap["shrine"] = sh
+		break
+	return cap
+
+
+## Прямоугольник rect (от костра center) на суше и не у самой реки: углы и середина.
+func _rect_on_land(rect: Rect2, center: Vector2) -> bool:
+	var r := Rect2(rect.position + center, rect.size)
+	for p in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.get_center()]:
+		if not _walkable(p):
+			return false
+	return true
+
+
+## Постройки столицы cap (Layout.capital или _camp_capital; точки от костра center) цвета color.
+func _draw_capital(camp: Dictionary, center: Vector2, cap: Dictionary, color: Color, rng) -> void:
+	if cap.is_empty():
+		return
+	var node: Node2D = camp["node"]
+	if cap.has("house"):
+		var h: Dictionary = cap["house"]
+		var hp: Vector2 = center + h["base"]
+		_sput(node, h["kind"], hp, h["scale"])
+		if h["kind"] == "chief_house":
+			for wpt in CHIEF_WINDOWS:
+				var gp: Vector2 = hp + (wpt - STATE_ANCHORS["chief_house"]) * SPRITE_SCALE * h["scale"]
+				var g := _glow(gp, CHIEF_WINDOW_GLOW_PX, Color(COLOR_WINDOW, WINDOW_GLOW_ALPHA * glow_gain))
+				camp["glows"].append(g)
+				camp["windows"].append(g)
+	if cap.has("banner"):
+		var pole := _sput(node, "banner_pole", center + cap["banner"]["pos"])
+		var step: int = rng.randi() % BANNER_CYCLE.size()
+		var cloth := _overlay(pole, "banner_cloth_%d" % BANNER_CYCLE[step], color)
+		camp["banners"].append({"sprite": cloth, "step": step, "timer": rng.randf() * BANNER_FRAME_TIME})
+	if cap.has("totem"):
+		_overlay(_sput(node, "totem", center + cap["totem"]["pos"]), "totem_ribbons", color)
+	if cap.has("shrine"):
+		var sh: Dictionary = cap["shrine"]
+		var g := Sprite2D.new()
+		g.texture = _tex("shrine_ground")
+		g.position = center + sh["center"]
+		g.scale = Vector2.ONE * SPRITE_SCALE * sh["scale"]
+		_decals.add_child(g)
+		camp["decals"].append(g)
+		if sh.has("idol"):
+			_sput(node, "idol", center + sh["idol"])
+		for m in sh["menhirs"]:
+			_sput(node, "menhir", center + m, rng.randf_range(0.85, 1.0), rng.randf() < 0.5)
+		for f in sh["fires"]:
+			_hearth(camp, center + f, rng)
+			var fire: Dictionary = camp["fires"][-1]
+			fire["sprite"].scale = Vector2.ONE * SPRITE_SCALE * SHRINE_FIRE_SCALE
+	if cap.has("palisade"):
+		for sc in cap["palisade"]["sections"]:
+			_sput(node, sc["kind"], center + sc["pos"])
+
+
+## Спрайт набора state (привязка — STATE_ANCHORS).
+func _sput(parent: Node2D, kind: String, pos: Vector2, k := 1.0, flip := false) -> Sprite2D:
+	return _put(parent, kind, pos, k, flip, STATE_ANCHORS[kind])
+
+
+## Серый слой (полотнище, ленты) поверх спрайта base, окрашенный цветом государства: дочерний спрайт с той же
+## привязкой — лежит ровно поверх и сортируется вместе с основой.
+func _overlay(base: Sprite2D, kind: String, color: Color) -> Sprite2D:
+	var o := Sprite2D.new()
+	o.texture = _tex(kind)
+	o.centered = false
+	o.offset = base.offset
+	o.modulate = color
+	base.add_child(o)
+	return o
+
+
+## Кадр знамени: 0 → 1 → 2 → 1 → 0; у каждого знамени свой разбег, чтобы не колыхались хором.
+func _banner_step(b: Dictionary, delta: float) -> void:
+	b["timer"] -= delta
+	if b["timer"] > 0.0:
+		return
+	b["step"] = (b["step"] + 1) % BANNER_CYCLE.size()
+	b["timer"] = BANNER_FRAME_TIME * _anim_rng.randf_range(0.8, 1.2)
+	(b["sprite"] as Sprite2D).texture = _tex("banner_cloth_%d" % BANNER_CYCLE[b["step"]])
 
 
 ## Делянки поселения за плетнём (места — _plot_spots); делянка, плетень которой заходит в воду, не ставится.
@@ -1029,6 +1228,8 @@ func _drop_camp(id) -> void:
 		_layout_rev += 1
 	for g in camp["glows"]:
 		_free_node(g)
+	for d in camp["decals"]:
+		_free_node(d)
 	_camps.erase(id)
 
 
@@ -1182,5 +1383,7 @@ func _tex(kind: String) -> Texture2D:
 		var path := DIR + kind + ".svg"
 		if not ResourceLoader.exists(path):
 			path = ANIMAL_DIR + kind + ".svg"  # животные загона — из набора деревни
+		if not ResourceLoader.exists(path):
+			path = STATE_DIR + kind + ".svg"  # столица государства (#154)
 		_textures[kind] = load(path)
 	return _textures[kind]

@@ -33,6 +33,8 @@ const EARLY_CASES := [
 	[6, 5, 0, ["gatherer", "hunter"], -90.0, true],
 	[7, 7, 3, ["gatherer", "hunter", "farmer", "potter"], 0.0, true],
 ]
+## Хэши Layout.signature() случаев EARLY_CASES до столиц (#154): обычные поселения не должны сдвинуться.
+const EARLY_SIGNATURES := [4010571484, 3211735554, 997289359, 331916020, 1045193309, 496460093, 507618405]
 const EARLY_KINDS := {"farmer": "plot", "herder": "pen", "potter": "kiln", "gatherer": "forest", "hunter": "forest"}
 
 var runner
@@ -61,6 +63,10 @@ func run_all() -> void:
 	for c in EARLY_CASES:
 		test_early(c)
 	test_early_trails_branch()
+	for c in EARLY_CASES:
+		for kind in ["state", "chiefdom"]:
+			test_early_capital(c, kind)
+	test_early_capital_deterministic()
 
 
 func _make(c: Array):
@@ -333,7 +339,7 @@ func _shared_spots(world) -> int:
 	return shared
 
 
-func _make_early(c: Array):
+func _make_early(c: Array, capital := ""):
 	var rng := RandomNumberGenerator.new()
 	rng.seed = c[0]
 	var water: float = c[4]
@@ -344,6 +350,7 @@ func _make_early(c: Array):
 		"plots": c[2],
 		"professions": c[3],
 		"clear": 210.0,
+		"capital": capital,
 	}
 	if water != 0.0:
 		params["dry"] = func(p: Vector2) -> bool: return _dry(p, water)
@@ -490,3 +497,81 @@ func _reachable(lay, start: int) -> Dictionary:
 				seen[v] = true
 				stack.append(v)
 	return seen
+
+
+## Столица (#154): у раннего государства — дом правителя, знамя, капище с идолом и огнями, частокол с воротами;
+## у союза племён — шатёр вождя, знамя, тотем, круг менгиров. Всё на суше, ничего не пересекается с
+## жилищами, вещами, рабочими местами и друг с другом; без столицы — словарь пуст.
+func test_early_capital(c: Array, kind: String) -> void:
+	var lay = _make_early(c, kind)
+	var name := "столица %s, seed %d" % [kind, c[0]]
+	var cap: Dictionary = lay.capital
+	runner._check(_make_early(c).capital.is_empty(), "не столица — построек столицы нет")
+	runner._check(cap.get("kind", "") == kind, name + ": вид столицы")
+	runner._check(cap.has("house"), name + ": есть дом правителя / шатёр вождя")
+	if not cap.has("house"):
+		return
+	var want := "chief_house" if kind == "state" else "chief_hut"
+	runner._check(cap["house"]["kind"] == want, name + ": " + cap["house"]["kind"])
+	runner._check(cap.has("banner"), name + ": есть знамя")
+	runner._check(cap.has("shrine"), name + ": есть капище")
+	if kind == "chiefdom":
+		runner._check(cap.has("totem"), name + ": есть тотем")
+		runner._check(not cap.has("palisade"), name + ": у союза племён стен нет")
+		if cap.has("shrine"):
+			runner._check(cap["shrine"]["menhirs"].size() >= 5, name + ": круг менгиров")
+	else:
+		runner._check(cap.has("palisade"), name + ": есть частокол")
+		if cap.has("shrine"):
+			runner._check(cap["shrine"].has("idol") and cap["shrine"]["fires"].size() == 2, name + ": идол и огни")
+	var rects: Array = []
+	for key in ["house", "banner", "totem", "shrine"]:
+		if cap.has(key):
+			rects.append([key, cap[key]["rect"]])
+	var gates := 0
+	var walls := 0
+	if cap.has("palisade"):
+		for sc in cap["palisade"]["sections"]:
+			rects.append([sc["kind"], sc["foot"]])
+			walls += 1
+			if sc["kind"] == "palisade_gate":
+				gates += 1
+		runner._check(walls >= 8, name + ": секций частокола %d" % walls)
+		runner._check(gates >= 1, name + ": в частоколе есть ворота")
+	var water: float = c[4]
+	var others: Array = []
+	for h in lay.houses:
+		others.append(h.rect)
+	for o in lay.objects:
+		others.append(o.rect)
+	for w in lay.workplaces:
+		others.append(w.rect)
+	for pen in lay.pens:
+		others.append(pen.rect)
+	var bad := 0
+	var wet := 0
+	for i in rects.size():
+		var r: Rect2 = rects[i][1]
+		if water != 0.0:
+			for q in [r.position, r.end, Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y)]:
+				if not _dry(q, water):
+					wet += 1
+		for o in others:
+			if r.intersects(o):
+				bad += 1
+		for j in range(i + 1, rects.size()):
+			if r.intersects(rects[j][1]):
+				bad += 1
+	runner._check(wet == 0, name + ": постройки столицы не в воде (%d углов в воде)" % wet)
+	runner._check(bad == 0, name + ": постройки столицы ни на что не налезают (%d)" % bad)
+
+
+func test_early_capital_deterministic() -> void:
+	for kind in ["state", "chiefdom"]:
+		var a = _make_early(EARLY_CASES[2], kind)
+		var b = _make_early(EARLY_CASES[2], kind)
+		runner._check(str(a.capital) == str(b.capital), "столица %s: одинаковый seed — те же постройки" % kind)
+	# Без столицы планировка та же, что до #154: хэши signature() всех EARLY_CASES сняты кодом main (68effd7^).
+	for k in EARLY_CASES.size():
+		var h: int = _make_early(EARLY_CASES[k]).signature().hash()
+		runner._check(h == EARLY_SIGNATURES[k], "без столицы — прежняя планировка (случай %d)" % k)
