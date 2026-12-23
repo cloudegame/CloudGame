@@ -59,6 +59,7 @@ func run_all() -> void:
 	test_secede()
 	test_breakaway()
 	test_merge()
+	test_no_remerge()
 	test_dynasty_no_heir()
 	test_summary()
 	test_decree()
@@ -747,6 +748,13 @@ func test_merge() -> void:
 		var t := Chronicle.text(ev[-1])
 		runner._check(t.contains(b.name + " мирно вошло в государство " + a.name), "строка: " + t)
 		runner._check(t.contains(a.ruler["name"]), "общий правитель в строке")
+		# Род слова — по правителю: «общий правитель», «общая правительница».
+		var e: Dictionary = ev[-1].duplicate()
+		e["female"] = false
+		runner._check(Chronicle.text(e).contains("; общий правитель — "), "правитель: " + Chronicle.text(e))
+		e["female"] = true
+		var tf := Chronicle.text(e)
+		runner._check(tf.contains("; общая правительница — ") and not tf.contains("общий"), "правительница: " + tf)
 		var hud: String = WorldView.states_event_text(w)
 		runner._check(hud.begins_with("Последнее: ") and hud.contains("мирно вошло"), "строка сведений: " + hud)
 		runner._check(hud.length() <= WorldView.STATES_EVENT_MAX, "строка сведений не длиннее предела")
@@ -767,6 +775,70 @@ func test_merge() -> void:
 			var x = st.found_state([other, c2])
 			st.add_tie(other, four[0], st.year)
 			runner._check(not st.neighbors(a, x), "неродственные государства не сливаются")
+
+
+## Только что отделившееся государство не сливается с прежним (и с тем, куда прежнее вошло) раньше
+## REMERGE_YEARS лет; слияние не собирает больше MERGE_MAX_MEMBERS (≤ CALM_MEMBERS) родов.
+func test_no_remerge() -> void:
+	runner._check(States.MERGE_MAX_MEMBERS <= States.CALM_MEMBERS, "слияние не больше CALM_MEMBERS родов")
+	var w = _world(2)
+	var pair := _tribe_pair(w)
+	if pair.is_empty():
+		runner._check(false, "нет пары родов для проверки слияния")
+		return
+	var st = w.states
+	for c in pair:
+		_resize(c, 70.0)
+	var parent = st.found_state(pair)
+	var extra: Array = []
+	for c in w.people.alive_communities():
+		if extra.size() < 2 and st.state_of(c) == null and st.related(c, pair[0]):
+			extra.append(c)
+	if extra.size() < 2:
+		runner._check(false, "нет родов для отделения")
+		return
+	for k in extra.size():
+		var c = extra[k]
+		c.cell = pair[0].cell + Vector2i(20 + k * 4, 0)
+		_resize(c, 60.0)
+		st.join(parent, c)
+	for c in extra:
+		st.leave(parent, c, "far")
+	st._split_off(parent, extra)
+	var child = st.states[-1]
+	if child.parent_id != parent.id:
+		runner._check(false, "отделение не состоялось")
+		return
+	st.add_tie(extra[0], pair[0], st.year)
+	runner._check(st.neighbors(parent, child), "прежнее и отделившееся — соседи")
+	runner._check(st.split_recently(child, parent), "отделилось недавно")
+	child.unrest_until = st.year + 1000  # смута — слияние вероятнее всего
+	for k in JOIN_TRIES:
+		st._try_merge()
+	runner._check(child.alive and parent.alive, "только что отделившееся не сливается обратно")
+	# Без parent_id: рода недавно ушли из прежнего государства — тоже не сливаются.
+	child.parent_id = 0
+	runner._check(st.split_recently(child, parent), "рода недавно ушли — не сливаются")
+	child.parent_id = parent.id
+	# Прежнее вошло в третье государство — с ним отделившееся тоже не сливается.
+	var third = State.new()
+	third.id = 9999
+	parent.alive = false
+	parent.merged_into = third.id
+	st.states.append(third)
+	runner._check(st.split_recently(child, third), "прежнее вошло в третье — с ним тоже не сливается")
+	st.states.erase(third)
+	parent.alive = true
+	parent.merged_into = 0
+	# Через REMERGE_YEARS (и REJOIN_YEARS) лет — можно.
+	st.year += maxi(States.REMERGE_YEARS, States.REJOIN_YEARS)
+	st.add_tie(extra[0], pair[0], st.year)
+	runner._check(not st.split_recently(child, parent), "через REMERGE_YEARS лет — уже не недавно")
+	for k in JOIN_TRIES:
+		st._try_merge()
+		if not child.alive or not parent.alive:
+			break
+	runner._check(not child.alive or not parent.alive, "через REMERGE_YEARS лет государства сливаются")
 
 
 ## Наследника нет: смута, новая династия из другого рода; правление — в списке и летописи.

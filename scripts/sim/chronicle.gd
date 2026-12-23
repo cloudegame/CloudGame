@@ -194,9 +194,9 @@ static func what(e: Dictionary) -> String:
 				t += " со столицей %s" % place
 			t += ", %s — %s" % ["правительница" if e.get("female", false) else "правитель", e.get("ruler", "")]
 		STATE_MERGED:
-			var who2 := "правительница" if e.get("female", false) else "правитель"
+			var who2 := "общая правительница" if e.get("female", false) else "общий правитель"
 			t = (
-				"%s мирно вошло в государство %s; общий %s — %s"
+				"%s мирно вошло в государство %s; %s — %s"
 				% [e.get("other_state_name", ""), sn, who2, e.get("ruler", "")]
 			)
 		STATE_ERA:

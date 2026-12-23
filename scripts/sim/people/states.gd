@@ -21,6 +21,8 @@ extends RefCounted
 ##   остальные становятся свободными и REJOIN_YEARS лет не возвращаются в прежнее государство;
 ## - мирное слияние: соседние государства родственных народов, связанные обменом, с шансом MERGE_CHANCE
 ##   (в смуту меньшего — больше) объединяются: меньшее входит в большее, общий правитель — правитель большего;
+##   не больше MERGE_MAX_MEMBERS родов вместе; отделившееся государство REMERGE_YEARS лет не сливается с тем,
+##   от которого отделилось (и с тем, куда оно вошло), и с государством, из которого недавно ушли его рода;
 ## - династии: наследник из рода правителя; с шансом NO_HEIR_CHANCE наследника нет — смута на UNREST_YEARS лет,
 ##   новая династия из другого рода; династия называется по имени основателя; правления — в списке reigns;
 ## - сводка раз в год: технологии (освоенные хоть одним родом), эпоха по ним, доли и преобладающие
@@ -102,7 +104,8 @@ const BREAK_YEARS := 10  # ушедшие из одного государств
 const MERGE_RADIUS := 60.0  # государства — соседи, если их рода (связанные обменом) не дальше стольких клеток
 const MERGE_CHANCE := 0.02  # в год для пары соседних родственных государств
 const MERGE_UNREST := 0.15  # прибавка к шансу, когда в меньшем государстве смута
-const MERGE_MAX_MEMBERS := 14  # слитое государство не больше стольких родов
+const MERGE_MAX_MEMBERS := CALM_MEMBERS  # слитое государство не больше стольких родов (иначе сразу распадается)
+const REMERGE_YEARS := REJOIN_YEARS  # отделившееся государство столько лет не сливается с прежним
 
 # --- Династии (H2) ---
 const NO_HEIR_CHANCE := 0.12  # правитель умер, а наследника в его роду нет
@@ -578,6 +581,8 @@ func _try_merge() -> void:
 				continue
 			if a.members.size() + b.members.size() > MERGE_MAX_MEMBERS or not neighbors(a, b):
 				continue
+			if split_recently(a, b) or split_recently(b, a):
+				continue
 			var big = a
 			var small = b
 			if population(b) > population(a):
@@ -586,6 +591,27 @@ func _try_merge() -> void:
 			var p := MERGE_CHANCE + (MERGE_UNREST if year <= small.unrest_until else 0.0)
 			if rng.randf() < p:
 				merge(big, small)
+
+
+## Государство a недавно (меньше REMERGE_YEARS лет) откололось от b — само (parent_id, в том числе если
+## прежнее государство с тех пор вошло в b) или его рода ушли из b меньше REJOIN_YEARS лет назад.
+## Тогда a и b не сливаются: иначе маятник «отделение → слияние → отделение».
+func split_recently(a, b) -> bool:
+	if a.parent_id != 0 and year - a.founded_year < REMERGE_YEARS:
+		var p = state_by_id(a.parent_id)
+		var guard := 0
+		while p != null and guard < 64:
+			if p == b:
+				return true
+			if p.alive or p.merged_into == 0:
+				break
+			p = state_by_id(p.merged_into)
+			guard += 1
+	for id in a.members:
+		var c = _community(id)
+		if c != null and _left_recently(c, b):
+			return true
+	return false
 
 
 ## Государства a и b — родственные соседи: народы столиц родственны, а какие-то их рода связаны обменом
