@@ -31,6 +31,7 @@ func run_all() -> void:
 	test_camp_select_close()
 	test_dwellings_by_era()
 	test_settlement_close()
+	test_plot_fences_apart()
 
 
 ## Жилища по эпохе (#135): родовая община — шалаши (в степи — чумы), племя — хижины, дальше —
@@ -365,3 +366,29 @@ func test_settlement_close() -> void:
 			radius = v.z
 	runner._check(radius == CampLayer.CLEAR_SETTLED, "поляна поселения — CLEAR_SETTLED (%.0f)" % radius)
 	_teardown(nodes)
+
+
+## Плетни делянок не пересекаются (#138): при любом числе делянок и любом направлении блока,
+## и блок не заходит на круг жилищ.
+func test_plot_fences_apart() -> void:
+	var center := Vector2(500, 400)
+	var bad := 0
+	var near := 0
+	for n in range(1, CampLayer.MAX_PLOTS + 1):
+		for d in CampLayer.PLOT_DIRECTIONS:
+			var spots: Array = CampLayer._plot_spots(center, n, TAU * d / CampLayer.PLOT_DIRECTIONS)
+			runner._check(spots.size() == n, "делянок столько, сколько просили (%d)" % n)
+			var rects: Array = spots.map(func(p): return CampLayer.plot_fence_rect(p))
+			for i in rects.size():
+				if rects[i].grow(-0.5).has_point(center) or _rect_dist(rects[i], center) < CampLayer.RING_RADIUS.y:
+					near += 1
+				for j in range(i + 1, rects.size()):
+					if rects[i].intersects(rects[j]):
+						bad += 1
+	runner._check(bad == 0, "плетни делянок не пересекаются (пересечений: %d)" % bad)
+	runner._check(near == 0, "делянки за кругом жилищ (ближе: %d)" % near)
+
+
+func _rect_dist(r: Rect2, p: Vector2) -> float:
+	var q := Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y))
+	return q.distance_to(p)
