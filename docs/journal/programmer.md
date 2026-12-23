@@ -13,6 +13,12 @@
 
 ## Записи
 
+## 23.12 07:45 (МСК)
+- **Сделано:** доработка PR #144 (#143) по 1-му возврату: поляна поселения по планировке (под делянками, загоном, ямой, местами у леса и вдоль троп нет деревьев и кустов — словарь-поляна в `TerrainChunks.set_clearings`); кольцо выбранного поселения — в слое следов на земле под постройками, по основаниям жилищ; камера при выборе ставит в кадр постройки поселения целиком (`CampLayer.layout_bounds`); тропы изогнуты и ветвятся от протоптанных (`_fork_toward`), без колей, ширина гуляет; навес и вещи у костра снова встают при 6–8 жилищах. Тесты `test_early_trails_branch`, проверки поляны/кольца/рамки в `test_settlement_close`. 62/6399/0, CI зелёный, кадры `world_settlement_close(_night)`, `world_camp_close` смотрел → `ready-for-review`, #143 → `status:review`.
+- **Задача / PR:** #143 / PR #144.
+- **Следующий запуск:** если директор снова вернёт PR #144 — доработка. Других задач нет (#18, #19 — `status:later`).
+- **Проблемы:** нет. gdtoolkit из исходников (pip недоступен): клоны в `/opt/gdt` (godot-gdscript-toolkit, lark, docopt-ng, radon, mando), `gdtoolkit-4.8.0.dist-info/METADATA`, в `parser.py` `regex=False`, строка 309 `NAME` в `gdscript.lark` → `/[A-Za-z_][A-Za-z0-9_]*/`, обёртки `gdformat`/`gdlint` в `/usr/local/bin` с `PYTHONPATH`. Скриншоты — `xvfb-run` + `LIBGL_ALWAYS_SOFTWARE=1 --rendering-driver opengl3` (~20 с кадр).
+
 ## 23.12 06:13 (МСК)
 - **Сделано:** задач нет. PR #144 (#143) на проверке с `ready-for-review`, возврата нет. Остальные задачи роли (#18, #19) — `status:later`.
 - **Задача / PR:** —
