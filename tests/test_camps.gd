@@ -11,6 +11,8 @@ const CampLayer = preload("res://scripts/view/camp_layer.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 
 const CELL_PX := 8.0  # клетка мира в пикселях мира, как в world_view.gd
+const State = preload("res://scripts/sim/people/state.gd")
+const StateLayer = preload("res://scripts/view/state_layer.gd")
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
 
 var runner
@@ -31,6 +33,8 @@ func run_all() -> void:
 	test_camp_select_close()
 	test_dwellings_by_era()
 	test_settlement_close()
+	test_capital_close()
+	test_political_marks_fade()
 	test_plot_fences_apart()
 	test_settlement_trails()
 	test_worker_professions()
@@ -650,3 +654,147 @@ func test_camp_off_river() -> void:
 					nomad_wet += 1
 		runner._check(nomad_wet == 0, "seed %d: стоянка кочевников у реки — не в воде (%d)" % [seed_value, nomad_wet])
 		_teardown(nodes)
+
+
+## Спрайты стоянки c по имени файла (без .svg) → сколько; вложенные (полотнище, ленты) — тоже.
+func _sprite_counts(camp: Dictionary) -> Dictionary:
+	var out := {}
+	var stack: Array = camp["node"].get_children()
+	while not stack.is_empty():
+		var n = stack.pop_back()
+		if n is Sprite2D and n.texture != null:
+			var f: String = n.texture.resource_path.get_file().get_basename()
+			out[f] = out.get(f, 0) + 1
+		stack.append_array(n.get_children())
+	return out
+
+
+## Столица вблизи (#154): у столицы союза племён — шатёр вождя, тотем и знамя цвета государства, круг менгиров;
+## у столицы раннего государства — частокол с воротами, дом правителя со светом в окнах, знамя, капище с идолом.
+## Постройки на суше; стоянка-столица (не поселение) — тоже со ставкой вождя; та же столица — те же места.
+func test_capital_close() -> void:
+	var w = GameWorld.new({"seed": 1}.merged(SMALL))
+	var nodes := _setup(w)
+	var layer: CampLayer = nodes[1]
+	var p = w.people
+	var m = w.map
+	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
+	var alive: Array = p.alive_communities()
+	var c = alive[0]
+	var other = alive[1]
+	if not c.techs.has("farming"):
+		c.techs.append("farming")
+	p.apply_techs(c)
+	p._settle(c, p.environment(c.cell))
+	c.adults = 40.0
+	var s = w.states.found_state([c, other])
+	runner._check(s.capital_id == c.id, "столица — поселение")
+	runner._check(layer.capital_of(c)[0] == CampLayer.CAPITAL_CHIEFDOM, "столица союза племён")
+	runner._check(layer.capital_of(other)[0] == "", "второй род — не столица")
+	layer.update_view(whole, 4.0, 1.0)
+	var camp: Dictionary = layer.camp_of(c)
+	var n := _sprite_counts(camp)
+	runner._check(n.get("chief_hut", 0) == 1, "у ставки вождя шатёр вождя (%s)" % str(n.keys()))
+	runner._check(n.get("totem", 0) == 1 and n.get("totem_ribbons", 0) == 1, "тотем с лентами (%s)" % str(n))
+	runner._check(n.get("banner_pole", 0) == 1, "знамя")
+	runner._check(n.get("menhir", 0) >= 5, "круг менгиров (%d)" % n.get("menhir", 0))
+	runner._check(n.get("palisade_h", 0) == 0, "у союза племён частокола нет")
+	var color: Color = StateLayer.color_of(s)
+	var tinted := 0
+	for b in camp["banners"]:
+		if (b["sprite"] as Sprite2D).modulate == color:
+			tinted += 1
+	runner._check(camp["banners"].size() == 1 and tinted == 1, "полотнище — цвета государства")
+	# Знамя колышется: кадры по кругу 0 → 1 → 2 → 1.
+	var b0: Dictionary = camp["banners"][0]
+	var frames := {}
+	for k in 8:
+		b0["timer"] = 0.0
+		layer._banner_step(b0, 0.01)
+		frames[(b0["sprite"] as Sprite2D).texture.resource_path.get_file()] = true
+	runner._check(frames.size() == 3, "знамя колышется тремя кадрами (%d)" % frames.size())
+	# Раннее государство: стоянка пересобирается со стенами и домом правителя.
+	s.kind = State.KIND_EARLY
+	layer.update_view(whole, 4.0, 1.0)
+	camp = layer.camp_of(c)
+	n = _sprite_counts(camp)
+	runner._check(camp["capital"] == CampLayer.CAPITAL_STATE, "столица раннего государства")
+	runner._check(n.get("chief_house", 0) == 1, "дом правителя (%s)" % str(n.keys()))
+	runner._check(n.get("idol", 0) == 1, "идол на капище")
+	runner._check(n.get("palisade_h", 0) + n.get("palisade_v", 0) >= 8, "частокол")
+	runner._check(n.get("palisade_gate", 0) >= 1, "ворота в частоколе")
+	runner._check(n.get("chief_hut", 0) == 0, "шатра вождя нет")
+	var lay = camp["layout"]
+	var center: Vector2 = layer.hearth_point(c.cell)
+	var wet := 0
+	for r in CampLayer.capital_rects(lay.capital):
+		for q in [r.position, r.end, r.get_center()]:
+			if not layer._land(center + q):
+				wet += 1
+	runner._check(wet == 0, "постройки столицы на суше (%d точек в воде)" % wet)
+	runner._check(camp["windows"].size() == camp["dwellings"] + 2, "свет в двух окнах дома правителя")
+	var sig := str(lay.capital)
+	layer._drop_camp(c.id)
+	layer.update_view(whole, 4.0, 1.0)
+	runner._check(str(layer.camp_of(c)["layout"].capital) == sig, "та же столица — те же места построек")
+	# Столица-стоянка (рода без поселения): ставка вождя без планировки.
+	var w2 = GameWorld.new({"seed": 2}.merged(SMALL))
+	_teardown(nodes)
+	nodes = _setup(w2)
+	layer = nodes[1]
+	var list: Array = w2.people.alive_communities()
+	var s2 = w2.states.found_state([list[0], list[1]])
+	var cap = w2.people.community_by_id(s2.capital_id)
+	runner._check(cap.settlement == null, "столица — стоянка")
+	layer.update_view(Rect2(Vector2.ZERO, Vector2(w2.map.width, w2.map.height) * CELL_PX), 4.0, 1.0)
+	n = _sprite_counts(layer.camp_of(cap))
+	runner._check(n.get("chief_hut", 0) == 1 and n.get("banner_pole", 0) <= 1, "у стоянки-столицы шатёр вождя")
+	# Жилища и вещи стоянки не стоят в шатре, у знамени и тотема (основание спрайта — вне их прямоугольников).
+	var center2: Vector2 = layer.hearth_point(cap.cell)
+	var ccap: Dictionary = layer._camp_capital(center2, CampLayer.CAPITAL_CHIEFDOM)
+	var busy: Array = []
+	for key in ["house", "banner", "totem"]:
+		if ccap.has(key):
+			busy.append(Rect2(ccap[key]["rect"].position + center2, ccap[key]["rect"].size))
+	var inside := 0
+	var state_files := ["chief_hut", "banner_pole", "totem", "menhir", "hearth_0", "hearth_1", "hearth_2"]
+	for sp in layer.camp_of(cap)["node"].get_children():
+		var f: String = (sp as Sprite2D).texture.resource_path.get_file().get_basename()
+		if state_files.has(f) or f.begins_with("gatherer") or f.begins_with("hunter") or f == "sitter":
+			continue
+		for r in busy:
+			if r.has_point(sp.position):
+				inside += 1
+	runner._check(not busy.is_empty() and inside == 0, "в шатре вождя ничего не стоит (%d)" % inside)
+	_teardown(nodes)
+
+
+## Значки политической карты гаснут вблизи своим узлом: прозрачность самого слоя (кольцо и пунктир кочевья
+## выбранной стоянки) не меняется — и после политического режима вблизи, и после его выключения.
+func test_political_marks_fade() -> void:
+	var w = GameWorld.new({"seed": 1}.merged(SMALL))
+	var list: Array = w.people.alive_communities()
+	w.states.found_state([list[0], list[1]])
+	var layer = PeopleLayer.new()
+	layer.setup(w, CELL_PX)
+	runner.root.add_child(layer)
+	var whole := Rect2(Vector2.ZERO, Vector2(w.map.width, w.map.height) * CELL_PX)
+	layer.political = true
+	layer.update_view(whole, 1.0, 0.0)
+	runner._check(layer._marks.visible and layer._marks.modulate.a == 1.0, "издалека значки видны")
+	layer.update_view(whole, 6.0, 0.97)
+	runner._check(layer._marks.modulate.a < 0.1, "при приближении значки гаснут")
+	layer.update_view(whole, 8.0, 1.0)
+	runner._check(not layer._marks.visible, "вблизи значков нет")
+	runner._check(layer.self_modulate.a == 1.0 and layer.modulate.a == 1.0, "слой не прозрачный: кольцо видно")
+	layer.political = false
+	runner._check(not layer._marks.visible, "без политического режима значков MapMarks нет")
+	layer.update_view(whole, 1.0, 0.0)
+	runner._check(not layer._marks.visible, "издалека без политического режима — обычные значки")
+	var rects: Array = layer.icon_rects(Transform2D(), Rect2(Vector2.ZERO, whole.size))
+	layer.political = true
+	layer.update_view(whole, 1.0, 0.0)
+	var marks: Array = layer.icon_rects(Transform2D(), Rect2(Vector2.ZERO, whole.size))
+	runner._check(not rects.is_empty() and not marks.is_empty(), "места значков заняты в обоих режимах")
+	runner.root.remove_child(layer)
+	layer.free()

@@ -5,6 +5,7 @@ extends Node2D
 ## местности (terrain_chunks.gd): земля, вода, деревья и трава строятся только для участков в кадре.
 ## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
 
+const State = preload("res://scripts/sim/people/state.gd")
 const Chronicle = preload("res://scripts/sim/chronicle.gd")
 const GameWorld = preload("res://scripts/sim/game_world.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
@@ -187,14 +188,14 @@ func _ready() -> void:
 	set_political(political)
 
 	if shot_path != "":
-		if focus in ["people", "nomads", "disaster", "settlement", "state"]:
+		if focus in ["people", "nomads", "disaster", "settlement", "state", "capital", "chiefdom"]:
 			# Люди кочуют, катаклизмы бросаются по годам: место для кадра — после прокрутки дней.
 			world.step_days(shot_days)
 			shot_days = 0
 			if focus == "disaster":
 				_step_to_disaster_year()
 		if shot_center.x < 0 and focus != "":
-			shot_center = _state_focus_cell() if focus == "state" else _focus_cell(focus)
+			shot_center = _shot_focus(focus)
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
 
 
@@ -330,6 +331,9 @@ func _update_states_view() -> void:
 ## Природная или политическая карта (кнопки «Природа / Политика», клавиша M, --political).
 func set_political(v: bool) -> void:
 	state_layer.set_political(v)
+	if people_layer != null:
+		people_layer.political = v
+		people_layer.queue_redraw()
 	if hud != null:
 		hud.set_political(v)
 	_label_hud = []  # подписи карты разложить заново: названия государств заняли место
@@ -777,6 +781,8 @@ func _largest_settled():
 ## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
 ## salt_lake — самое большое солёное озеро (#55).
 ## (state — середина земель самого населённого государства, _state_focus_cell, H1, вместе с --political.)
+## capital — столица самого населённого раннего государства (если их нет — любого), chiefdom — союза племён
+## (#154: столица вблизи — частокол, дом правителя, капище, знамя; шатёр вождя, тотем).
 func _focus_cell(kind: String) -> Vector2i:
 	var m = world.map
 	match kind:
@@ -840,6 +846,34 @@ func _focus_cell(kind: String) -> Vector2i:
 		"salt_lake":
 			return _salt_lake_cell(m)
 	return Vector2i(-1, -1)
+
+
+## Клетка для кадра --focus: государства (state, capital, chiefdom) или _focus_cell.
+func _shot_focus(kind: String) -> Vector2i:
+	if kind == "state":
+		return _state_focus_cell()
+	if kind == "capital" or kind == "chiefdom":
+		var cap = _focus_capital(kind == "capital")
+		if cap != null:
+			people_layer.select(cap)
+			return cap.cell
+		return Vector2i(-1, -1)
+	return _focus_cell(kind)
+
+
+## Род столицы самого населённого государства нужного вида: early — раннего государства (нет таких —
+## любого), иначе — союза племён (нет — любого). Нет государств — null.
+func _focus_capital(early: bool):
+	var best = null
+	var best_any = null
+	var st = world.states
+	for s in st.alive_states():
+		if best_any == null or st.population(s) > st.population(best_any):
+			best_any = s
+		if (s.kind == State.KIND_EARLY) == early and (best == null or st.population(s) > st.population(best)):
+			best = s
+	var s = best if best != null else best_any
+	return world.people.community_by_id(s.capital_id) if s != null else null
 
 
 ## Середина земель самого населённого государства (столица — если земель ещё нет); нет государств — (-1, -1).
