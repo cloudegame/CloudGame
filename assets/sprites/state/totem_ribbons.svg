@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="66" height="156" viewBox="0 0 66 156">
+  <!-- Ленты на тотемном столбе (серые: цвет государства — modulate). Ставь поверх totem с той же привязкой (33, 150). Сгенерировано tools/gen_state.py. -->
+  <path d="M26 50 Q33 52.4 40 50" fill="none" stroke="#5a5a5a" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 50 Q33 52.4 40 50" fill="none" stroke="#d6d6d6" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 51 Q24 63.0 30.0 76" fill="none" stroke="#5a5a5a" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 51 Q24 63.0 30.0 76" fill="none" stroke="#f2f2f2" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 51 Q35 67.0 30.5 84" fill="none" stroke="#5a5a5a" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 51 Q35 67.0 30.5 84" fill="none" stroke="#d6d6d6" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M37 51 Q42 61.0 34.5 72" fill="none" stroke="#5a5a5a" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M37 51 Q42 61.0 34.5 72" fill="none" stroke="#f2f2f2" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M39 51 Q37 65.0 40.0 80" fill="none" stroke="#5a5a5a" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M39 51 Q37 65.0 40.0 80" fill="none" stroke="#a8a8a8" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

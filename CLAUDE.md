@@ -86,6 +86,7 @@ godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess
 godot --path . -- --prototype --screenshot=res://shots/village.png --ticks=60 --seed=1 --biome=steppe [--water] [--zoom=2.5 --center=640,380]  # планировка деревни (#13): биом meadow|forest|taiga|steppe, река у южного края, приближение
+godot --path . -- --state-showcase --screenshot=res://shots/state.png [--view=capital|chiefdom|close|shrine|catalog] [--night]  # государство вблизи: частокол, дом правителя, капище, знамя
 godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water]            # лаборатория природы художника
 godot --path . -- --ui-lab --screenshot=res://shots/ui_overview.png [--view=state]          # лаборатория интерфейса
 ```

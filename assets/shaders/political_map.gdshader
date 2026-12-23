@@ -10,6 +10,7 @@
 // Границы без «лесенки»: доля каждого государства под точкой считается по 16 соседним клеткам (веса B-сплайна),
 // граница проходит там, где доли двух соседей равны, — плавная кривая. Море в доли не входит: вдоль моря
 // заливка обрезается по гладкому берегу из карты высот.
+// Вдоль границы с соседом или ничьей землёй: тёмная линия (тон цвета государства) и за ней светлая обводка цвета бумаги.
 // Граница и кайма считаются в пикселях экрана, поэтому одинаково тонкие на любом масштабе.
 // opacity — общая прозрачность слоя (режим карты «природа» ↔ «политика»).
 shader_type canvas_item;
@@ -28,6 +29,9 @@ uniform float band_alpha : hint_range(0.0, 1.0) = 0.55;    // кайма у гр
 uniform float band_px : hint_range(0.0, 30.0) = 9.0;       // ширина каймы в пикселях экрана
 uniform float border_px : hint_range(0.0, 4.0) = 1.4;      // полуширина линии границы
 uniform float border_wobble : hint_range(0.0, 1.5) = 0.55; // изрезанность границы (в клетках)
+uniform float halo_px : hint_range(0.0, 6.0) = 2.0;       // светлая обводка внутри границы (ширина в пикселях экрана)
+uniform float halo_alpha : hint_range(0.0, 1.0) = 0.5;
+uniform vec3 halo_color : source_color = vec3(0.965, 0.933, 0.851);  // бумага #f6eed9
 uniform float opacity : hint_range(0.0, 1.0) = 1.0;
 
 const int SEA = 0;
@@ -110,6 +114,14 @@ void fragment() {
 		// Издалека клетка мельче каймы: тогда кайма — вся зона, где чувствуется сосед (около клетки).
 		band = max(band, b >= 0 ? 1.0 - smoothstep(0.0, 1.0, s) : 0.0);
 		outc = vec4(sc, fill_alpha + (band_alpha - fill_alpha) * band);
+		// Лёгкая обводка: тонкая светлая полоска сразу за тёмной линией, со стороны своего государства, —
+		// граница читается и на тёмном лесе, и на соседней кайме того же тона. Кладётся поверх каймы.
+		float halo = smoothstep(border_px, border_px + 0.8, border_dist)
+				* (1.0 - smoothstep(border_px + halo_px, border_px + halo_px + 1.0, border_dist));
+		float ha = halo * halo_alpha;
+		float a_out = ha + outc.a * (1.0 - ha);
+		outc.rgb = (halo_color * ha + outc.rgb * outc.a * (1.0 - ha)) / max(a_out, 1e-4);
+		outc.a = a_out;
 		// Линия границы — только с другим государством или ничьей землёй (вдоль моря — одна кайма).
 		float line = 1.0 - smoothstep(border_px, border_px + 1.0, border_dist);
 		outc = mix(outc, vec4(sc * 0.42, 0.95), line);

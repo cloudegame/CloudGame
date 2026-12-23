@@ -4,6 +4,7 @@ extends RefCounted
 
 const UiTheme = preload("res://scripts/view/ui/ui_theme.gd")
 const CoatOfArms = preload("res://scripts/view/ui/coat_of_arms.gd")
+const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
 const ShareBar = preload("res://scripts/view/ui/share_bar.gd")
 const UiLab = preload("res://scripts/view/ui_lab.gd")
 const WorldHud = preload("res://scripts/view/ui/world_hud.gd")
@@ -40,6 +41,8 @@ func run_all() -> void:
 	test_icons_exist()
 	test_arms_deterministic_and_varied()
 	test_arms_tincture_rule()
+	test_arms_early()
+	test_map_marks_tiers()
 	test_share_bar_rest()
 	test_world_hud_time_buttons()
 	test_card_frames_selection()
@@ -108,6 +111,41 @@ func test_arms_tincture_rule() -> void:
 	var red := CoatOfArms.generate(5, Color(0.7, 0.2, 0.15))
 	var red_used: bool = red.field == CoatOfArms.TINCTURES[0] or red.charge_color == CoatOfArms.TINCTURES[0]
 	runner._check(red_used, "красное государство — червлёный герб")
+
+
+## Знаки рода ранних эпох: повторяются при том же seed, встречаются все тотемы; знак на знамени виден
+## (мел на тёмном полотнище, сажа на светлом); без заданного вида — шкура.
+func test_arms_early() -> void:
+	var totems := {}
+	for i in 200:
+		var a := CoatOfArms.generate_early(i)
+		runner._check(a == CoatOfArms.generate_early(i), "знак рода №%d повторяется при том же seed" % i)
+		totems[a.totem] = true
+	runner._check(totems.size() == CoatOfArms.Totem.size(), "все %d тотемов встречаются" % CoatOfArms.Totem.size())
+	var dark := CoatOfArms.generate_early(3, Color("3f7cac"))
+	runner._check(dark.cloth == Color("3f7cac") and dark.sign == CoatOfArms.CHALK, "синее знамя — знак мелом")
+	var light := CoatOfArms.generate_early(3, Color("e8d090"))
+	runner._check(light.sign == CoatOfArms.SOOT, "светлое знамя — знак сажей")
+	var arms := CoatOfArms.new()
+	arms.setup_early(7)
+	runner._check(arms.shape == CoatOfArms.Shape.HIDE, "ранний знак по умолчанию — на шкуре")
+	arms.size = Vector2(96, 96)
+	for shape in [CoatOfArms.Shape.HIDE, CoatOfArms.Shape.STANDARD]:
+		arms.shape = shape
+		runner._check(arms._outline(arms.size).size() >= 3, "контур вида %d построен" % shape)
+	arms.free()
+
+
+## Значок поселения растёт с численностью: стоянка → деревня → село → город.
+func test_map_marks_tiers() -> void:
+	runner._check(MapMarks.settlement_tier(10) == 0, "10 человек — стоянка")
+	runner._check(MapMarks.settlement_tier(MapMarks.SETTLEMENT_TIERS[0]) == 1, "порог деревни")
+	runner._check(MapMarks.settlement_tier(MapMarks.SETTLEMENT_TIERS[2] + 1) == 3, "больше порога города — город")
+	var last := 0
+	for n in range(0, 2000, 50):
+		var t := MapMarks.settlement_tier(n)
+		runner._check(t >= last, "размер значка не уменьшается с ростом (%d)" % n)
+		last = t
 
 
 ## Полоса долей дополняет остаток до 100% строкой «прочие».

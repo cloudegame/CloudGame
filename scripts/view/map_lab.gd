@@ -40,6 +40,7 @@ const GameWorld = preload("res://scripts/sim/game_world.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const NatureNoise = preload("res://scripts/view/nature_noise.gd")
+const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
 
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 const SHADER_POLITICAL := preload("res://assets/shaders/political_map.gdshader")
@@ -130,6 +131,7 @@ const FONT_CAPITAL := 15
 const FONT_TOWN := 12
 const FONT_SEA := 17
 const FONT_MOUNTAIN := 14
+const CAPITAL_LABEL_OFFSET := Vector2(0, -18)  # название столицы над значком (кольцо частокола ~10 px)
 const COLOR_PAPER := Color("f6eed9")
 const COLOR_BACKGROUND := Color("0e2236")
 const COLOR_INK := Color("2e2a24")
@@ -587,15 +589,14 @@ func _draw_overlay(c: Node2D) -> void:
 	var town_a := smoothstep(TOWN_LABEL_SHOW[0], TOWN_LABEL_SHOW[1], z)
 	for t in towns:
 		var p := Vector2(t.cell) + Vector2(0.5, 0.5)
-		_icon_town(c, p)
+		_icon_town(c, p, t.tier)
 		if town_a > 0.01:
 			_text(c, p, t.name, FONT_TOWN, COLOR_INK, Color(COLOR_PAPER, 0.85), Vector2.ZERO, town_a, Vector2(0, -12))
 	for s in states:
 		var p := Vector2(s.capital) + Vector2(0.5, 0.5)
-		_icon_capital(c, p, s.color)
-		_text(
-			c, p, s.capital_name, FONT_CAPITAL, COLOR_INK, Color(COLOR_PAPER, 0.9), Vector2.ZERO, 1.0, Vector2(0, -15)
-		)
+		_icon_capital(c, p, s.color, s.chiefdom)
+		var paper := Color(COLOR_PAPER, 0.9)
+		_text(c, p, s.capital_name, FONT_CAPITAL, COLOR_INK, paper, Vector2.ZERO, 1.0, CAPITAL_LABEL_OFFSET)
 	var state_a := 1.0 - smoothstep(STATE_LABEL_FADE[0], STATE_LABEL_FADE[1], z)
 	if state_a > 0.01:
 		for s in states:
@@ -737,20 +738,18 @@ func _box_cover(box: Rect2, region: int) -> float:
 	return float(hit) / float(nx * ny)
 
 
-func _icon_capital(c: Node2D, cell: Vector2, color: Color) -> void:
+## Значок столицы (MapMarks): кольцо частокола цвета государства или шатёр ставки вождя.
+func _icon_capital(c: Node2D, cell: Vector2, color: Color, chiefdom := false) -> void:
 	var z := camera.zoom.x
 	c.draw_set_transform_matrix(Transform2D(Vector2(1.0 / z, 0.0), Vector2(0.0, 1.0 / z), cell * CELL_PX))
-	c.draw_circle(Vector2(1, 1.5), 7.0, Color(0, 0, 0, 0.25))
-	c.draw_circle(Vector2.ZERO, 6.5, COLOR_PAPER)
-	c.draw_arc(Vector2.ZERO, 6.0, 0.0, TAU, 24, COLOR_INK, 1.6, true)
-	c.draw_circle(Vector2.ZERO, 3.2, color.darkened(0.25))
+	MapMarks.draw_capital(c, color, MapMarks.Capital.CHIEFDOM if chiefdom else MapMarks.Capital.STATE)
 
 
-func _icon_town(c: Node2D, cell: Vector2) -> void:
+## Значок поселения (MapMarks) размера tier: 0 — стоянка … 3 — город.
+func _icon_town(c: Node2D, cell: Vector2, tier := 1) -> void:
 	var z := camera.zoom.x
 	c.draw_set_transform_matrix(Transform2D(Vector2(1.0 / z, 0.0), Vector2(0.0, 1.0 / z), cell * CELL_PX))
-	c.draw_circle(Vector2.ZERO, 3.6, COLOR_PAPER)
-	c.draw_circle(Vector2.ZERO, 2.4, COLOR_INK)
+	MapMarks.draw_settlement(c, tier)
 
 
 # ---------- Данные: биомы, реки и озёра генератора; государства фиктивные ----------
@@ -845,6 +844,8 @@ func _build_states() -> void:
 					"color": STATE_COLORS[k % STATE_COLORS.size()],
 					"capital": capitals[k],
 					"capital_name": CAPITAL_NAMES[k % CAPITAL_NAMES.size()],
+					# для показа: каждое третье — ещё союз племён (ставка вождя), остальные — ранние государства
+					"chiefdom": k % 3 == 2,
 					"centroid": centroid,
 					"label_cell": centroid,
 					"font": FONT_STATE,
@@ -875,7 +876,9 @@ func _build_states() -> void:
 			continue
 		taken.append(p)
 		per_state[r] = per_state.get(r, 0) + 1
-		towns.append({"name": TOWN_NAMES[name_i % TOWN_NAMES.size()], "cell": p, "state": r - 2})
+		# размер поселения для показа: от стоянки до города (у первого в государстве — крупнее)
+		var tier: int = 3 - per_state[r] if per_state[r] <= 2 else name_i % 2
+		towns.append({"name": TOWN_NAMES[name_i % TOWN_NAMES.size()], "cell": p, "state": r - 2, "tier": tier})
 		name_i += 1
 
 
@@ -900,7 +903,7 @@ func _build_labels() -> void:
 	# Значки и названия столиц заняты заранее: на них подписи не ставим.
 	for s in states:
 		var cap := Vector2(s.capital) + Vector2(0.5, 0.5)
-		label_boxes.append(_label_box(cap, s.capital_name, FONT_CAPITAL, 0.0, 0.0, Vector2(0, -15)))
+		label_boxes.append(_label_box(cap, s.capital_name, FONT_CAPITAL, 0.0, 0.0, CAPITAL_LABEL_OFFSET))
 		label_boxes.append(_label_box(cap, "OO", 8, 0.0))
 	_build_sea_labels()
 	_build_state_labels()
