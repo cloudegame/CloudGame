@@ -32,6 +32,11 @@ const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
+const WorldGenerator = preload("res://scripts/sim/world_generator.gd")
+# Климат без прямых полос (#197), миры 256×128.
+const STRIPE_RUN := 16  # граница биомов по одной строке на столько клеток и больше — «прямая полоса»
+const STRIPE_MAX_SHARE := 0.025  # таких границ в среднем по трём мирам меньше этой доли (до #197 — около 0.05)
+const STRIPE_MAX_RUN := 30  # и ни одной прямее этого (до #197 — до 33)
 const AnimalsTests = preload("res://tests/test_animals.gd")
 const HistoryRun = preload("res://tests/history_run.gd")
 const PeopleTests = preload("res://tests/test_people.gd")
@@ -112,6 +117,10 @@ func _initialize() -> void:
 		"test_worldgen_nature_ranges",
 		"test_worldgen_climate",
 		"test_worldgen_climate_belts",
+		"test_worldgen_climate_no_stripes",
+		"test_worldgen_climate_coasts_and_interiors",
+		"test_climate_rain_shadow",
+		"test_climate_subtropical_coasts",
 		"test_worldgen_features",
 		"test_worldgen_extreme_params",
 		"test_ecotone",
@@ -939,6 +948,171 @@ func test_worldgen_climate_belts() -> void:
 	_done()
 
 
+## Биомы не лежат прямыми широтными полосами (#197): границы биомов рваные и гнутые.
+func test_worldgen_climate_no_stripes() -> void:
+	var share := 0.0
+	for s in [1, 2, 3]:
+		var r: Dictionary = WorldgenChecks.straight_biome_borders(_gen_world(s).map, STRIPE_RUN)
+		share += r["straight_share"] / 3.0
+		_check(
+			r["longest_run"] < STRIPE_MAX_RUN,
+			"seed %d: самая прямая граница биомов — %d клеток" % [s, r["longest_run"]]
+		)
+	_check(share < STRIPE_MAX_SHARE, "прямых широтных границ биомов мало (%.3f)" % share)
+	_done()
+
+
+## Влага приходит с моря (#197): берега влажнее глубины материка, пустыни дальше от моря, чем леса.
+func test_worldgen_climate_coasts_and_interiors() -> void:
+	var forests := [
+		WorldMap.BIOME_TAIGA, WorldMap.BIOME_MIXED_FOREST, WorldMap.BIOME_BROADLEAF_FOREST, WorldMap.BIOME_JUNGLE
+	]
+	for s in [1, 2, 3]:
+		var m = _gen_world(s).map
+		var dist := _sea_distance(m)
+		var coast := Vector2.ZERO  # (сумма влажности, клеток)
+		var inland := Vector2.ZERO
+		var desert := Vector2.ZERO  # (сумма расстояний до моря, клеток)
+		var forest := Vector2.ZERO
+		for i in m.cell_count():
+			var b: int = m.biome[i]
+			if b == WorldMap.BIOME_NONE:
+				continue
+			if dist[i] <= 3:
+				coast += Vector2(m.moisture[i], 1)
+			elif dist[i] >= 15:
+				inland += Vector2(m.moisture[i], 1)
+			if b == WorldMap.BIOME_DESERT or b == WorldMap.BIOME_HOT_DESERT:
+				desert += Vector2(dist[i], 1)
+			elif b in forests:
+				forest += Vector2(dist[i], 1)
+		var c := coast.x / maxf(coast.y, 1.0)
+		var n := inland.x / maxf(inland.y, 1.0)
+		_check(c > n * 1.2, "seed %d: у моря влажнее (%.2f), чем в глубине суши (%.2f)" % [s, c, n])
+		var d := desert.x / maxf(desert.y, 1.0)
+		var f := forest.x / maxf(forest.y, 1.0)
+		_check(d > f, "seed %d: пустыни дальше от моря (%.1f), чем леса (%.1f)" % [s, d, f])
+	_done()
+
+
+## Расстояние от клеток до моря (по 4 соседям), у моря — 0.
+func _sea_distance(m) -> PackedInt32Array:
+	var dist := PackedInt32Array()
+	dist.resize(m.cell_count())
+	dist.fill(-1)
+	var queue := PackedInt32Array()
+	for i in m.cell_count():
+		if (m.water[i] & WorldMap.WATER_SEA) != 0:
+			dist[i] = 0
+			queue.append(i)
+	var head := 0
+	while head < queue.size():
+		var i: int = queue[head]
+		head += 1
+		var x: int = i % m.width
+		var y: int = i / m.width
+		for d in DIRS8.slice(0, 4):
+			var nx: int = x + d.x
+			var ny: int = y + d.y
+			if m.in_bounds(nx, ny) and dist[m.index(nx, ny)] < 0:
+				dist[m.index(nx, ny)] = dist[i] + 1
+				queue.append(m.index(nx, ny))
+	return dist
+
+
+## Климат на придуманной карте w×h: суша там, где land(x, y) > 0 (высота — это значение), остальное море.
+## Возвращает карту с температурой и влажностью.
+func _synthetic_climate(w: int, h: int, land: Callable):
+	var g = WorldGenerator.new()
+	g.map = WorldMap.new(w, h, 16)
+	g.rng = RandomNumberGenerator.new()
+	g.rng.seed = 7
+	g.w = w
+	g.h = h
+	g.n = w * h
+	g.elevation.resize(w * h)
+	g.ocean.resize(w * h)
+	for y in h:
+		for x in w:
+			var e: float = land.call(x, y)
+			g.elevation[y * w + x] = e if e > 0.0 else -0.2
+			g.ocean[y * w + x] = 0 if e > 0.0 else 1
+	g.dist_to_ocean.resize(w * h)
+	for y in h:
+		for x in w:
+			var d := 0
+			while d < 64 and _all_land(g, x, y, d + 1):
+				d += 1
+			g.dist_to_ocean[y * w + x] = d + 1 if g.ocean[y * w + x] == 0 else 0
+	Climate.generate(g)
+	return g.map
+
+
+## Все клетки на расстоянии d (квадрат) — суша.
+func _all_land(g, x: int, y: int, d: int) -> bool:
+	for k in range(-d, d + 1):
+		for p in [Vector2i(x + k, y - d), Vector2i(x + k, y + d), Vector2i(x - d, y + k), Vector2i(x + d, y + k)]:
+			if p.x < 0 or p.y < 0 or p.x >= g.w or p.y >= g.h or g.ocean[p.y * g.w + p.x] == 1:
+				return false
+	return true
+
+
+## Средняя влажность прямоугольника карты.
+func _mean_moisture(m, r: Rect2i) -> float:
+	var sum := 0.0
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			sum += m.moisture[m.index(x, y)]
+	return sum / float(r.get_area())
+
+
+## Дождевая тень (#197): материк в поясе западных ветров (35–60° с. ш.) с хребтом с севера на юг —
+## наветренная сторона (запад) хребта влажнее подветренной (восток).
+func test_climate_rain_shadow() -> void:
+	var w := 192
+	var h := 128
+	var y0 := int((-60.0 + 90.0) / 180.0 * h)
+	var y1 := int((-35.0 + 90.0) / 180.0 * h)
+	var land := func(x: int, y: int) -> float:
+		if x < 24 or x >= 168 or y < y0 - 6 or y >= y1 + 6:
+			return 0.0
+		return 0.8 if absi(x - 80) <= 3 else 0.08
+	var m = _synthetic_climate(w, h, land)
+	var windward := _mean_moisture(m, Rect2i(62, y0, 12, y1 - y0))
+	var lee := _mean_moisture(m, Rect2i(88, y0, 12, y1 - y0))
+	_check(Climate.westerly(-45.0), "в умеренных широтах ветер с запада")
+	_check(windward > lee * 1.3, "за хребтом сухо: наветренный склон %.2f, подветренный %.2f" % [windward, lee])
+	# Тот же мир с теми же числами — тот же климат.
+	var m2 = _synthetic_climate(w, h, land)
+	_check(m2.moisture == m.moisture and m2.temperature == m.temperature, "климат детерминирован")
+	_done()
+
+
+## Субтропики (#197): материк у 15–35° с. ш. — восточный берег (пассаты с моря, тёплое течение) влажнее
+## западного (ветер с суши, холодное течение); у западного берега море холоднее, чем у восточного.
+func test_climate_subtropical_coasts() -> void:
+	var w := 192
+	var h := 128
+	var y0 := int((-35.0 + 90.0) / 180.0 * h)
+	var y1 := int((-15.0 + 90.0) / 180.0 * h)
+	var land := func(x: int, y: int) -> float:
+		return 0.08 if x >= 48 and x < 144 and y >= y0 - 4 and y < y1 + 4 else 0.0
+	var m = _synthetic_climate(w, h, land)
+	var west := _mean_moisture(m, Rect2i(48, y0, 6, y1 - y0))
+	var east := _mean_moisture(m, Rect2i(138, y0, 6, y1 - y0))
+	_check(east > west * 1.2, "восточный берег влажнее западного (%.2f против %.2f)" % [east, west])
+	var sea_w := 0.0
+	var sea_e := 0.0
+	for y in range(y0, y1):
+		sea_w += m.temperature[m.index(44, y)]
+		sea_e += m.temperature[m.index(147, y)]
+	_check(
+		sea_w < sea_e - 2.0 * (y1 - y0),
+		"у западного берега холодное течение (%.1f против %.1f °C)" % [sea_w / (y1 - y0), sea_e / (y1 - y0)]
+	)
+	_done()
+
+
 func test_worldgen_features() -> void:
 	var m = _gen_world(1, 1, false).map
 	for kind in ["continent", "range", "river", "lake"]:
@@ -1230,9 +1404,13 @@ func test_geo_feature_kinds() -> void:
 			kinds[f["kind"]] = true
 	for k in GeoNames.NAME_KINDS:
 		_check(kinds.has(k), "в мирах seed 1 и 2 есть объекты вида %s" % k)
-	var m = _gen_world(1, 1, false).map
 	var bad_river := 0
-	var tributaries := 0
+	var tributaries := 0  # притоки ищем в мирах seed 1–3: в отдельном мире их может не быть
+	for s in [1, 2, 3]:
+		for f in _gen_world(s, 1, false).map.features_of("river"):
+			if f.has("tributary_of"):
+				tributaries += 1
+	var m = _gen_world(1, 1, false).map
 	for f in m.features_of("river"):
 		var pts: PackedVector2Array = f.get("points", PackedVector2Array())
 		if pts.size() < 2:
@@ -1245,8 +1423,6 @@ func test_geo_feature_kinds() -> void:
 			if not m.is_river(int(p.x), int(p.y)):
 				bad_river += 1
 				break
-		if f.has("tributary_of"):
-			tributaries += 1
 	_check(bad_river == 0, "русла рек идут от устья по клеткам реки (нарушений %d)" % bad_river)
 	_check(tributaries > 0, "у крупных рек названы притоки (%d)" % tributaries)
 	var bad_angle := 0

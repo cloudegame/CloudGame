@@ -8,6 +8,7 @@ const Animals = preload("res://scripts/sim/animals.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 const Climate = preload("res://scripts/sim/climate.gd")
 const Scheduler = preload("res://scripts/sim/scheduler.gd")
+const WorldMap = preload("res://scripts/sim/world_map.gd")
 const MapData = preload("res://scripts/view/map_data.gd")
 const TerrainChunks = preload("res://scripts/view/terrain_chunks.gd")
 const AnimalLayer = preload("res://scripts/view/animal_layer.gd")
@@ -411,6 +412,17 @@ func test_view_close_animals() -> void:
 	terrain.free()
 
 
+## Сколько клеток моря и озёр в участке (cx, cy) и на получастка вокруг.
+func _chunk_water(m, cx: int, cy: int) -> int:
+	var cs: int = m.chunk_size
+	var n := 0
+	for y in range(cy * cs - cs / 2, (cy + 1) * cs + cs / 2):
+		for x in range(cx * cs - cs / 2, (cx + 1) * cs + cs / 2):
+			if not m.in_bounds(x, y) or (m.water[m.index(x, y)] & (WorldMap.WATER_SEA | WorldMap.WATER_LAKE)) != 0:
+				n += 1
+	return n
+
+
 ## Численность сменилась (новый месяц): оставшиеся звери на своих местах, меняется только хвост (#83).
 func test_view_count_change_keeps_animals() -> void:
 	var w = _world(1, SMALL)
@@ -427,12 +439,16 @@ func test_view_count_change_keeps_animals() -> void:
 	var a = w.animals
 	var m = w.map
 	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
-	# Участок, где оленей можно поставить хотя бы 3.
+	# Участок, где оленей можно поставить хотя бы 3; лучше — без воды вокруг: новые олени заходят издалека,
+	# а из воды не заходят (появляются сразу на месте), и проверке «приходят» нужна суша.
 	var key := Vector2i(-1, -1)
+	var key_wet := 1 << 30
 	for cy in m.chunks_y:
 		for cx in m.chunks_x:
-			if key.x < 0 and layer.first_group_cell(Vector2i(cx, cy), Animals.DEER).x >= 0:
+			var wet := _chunk_water(m, cx, cy)
+			if wet < key_wet and layer.first_group_cell(Vector2i(cx, cy), Animals.DEER).x >= 0:
 				key = Vector2i(cx, cy)
+				key_wet = wet
 	runner._check(key.x >= 0, "есть участок для оленей")
 	if key.x < 0:
 		_done_layer(layer, terrain)
