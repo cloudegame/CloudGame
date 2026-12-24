@@ -185,9 +185,9 @@ static func what(e: Dictionary) -> String:
 		FAMINE:
 			t = "голод: %s потерял %d чел." % [n, e.get("deaths", 0)]
 		DROUGHT:
-			t = "засуха: пострадали %s" % _names(e)
+			t = "засуха: %s %s" % [_suffered(e), _names(e)]
 		COLD_WINTER:
-			t = "холодная зима: пострадали %s" % _names(e)
+			t = "холодная зима: %s %s" % [_suffered(e), _names(e)]
 		ABANDONED:
 			t = "%s покинул поселение %s" % [n, place]
 			if e.has("new_place"):
@@ -238,11 +238,11 @@ static func what(e: Dictionary) -> String:
 		STATE_MERGED:
 			var who2 := "общая правительница" if e.get("female", false) else "общий правитель"
 			t = (
-				"%s мирно вошло в государство %s; %s — %s"
+				"государство %s мирно вошло в государство %s; %s — %s"
 				% [e.get("other_state_name", ""), sn, who2, e.get("ruler", "")]
 			)
 		STATE_ERA:
-			t = "%s вступило в эпоху «%s»" % [sn, e.get("era_title", "")]
+			t = "государство %s вступило в эпоху «%s»" % [sn, e.get("era_title", "")]
 		DECREE:
 			var who3 := "правительница" if e.get("female", false) else "правитель"
 			t = "%s: %s %s издал указ" % [sn, who3, e.get("ruler", "")]
@@ -265,6 +265,12 @@ static func _years(n: int) -> String:
 
 
 ## Имена родов события через запятую (не больше NAMES_SHOWN, остальные — «и ещё N»).
+## «пострадал род X» — один род, «пострадали род X, род Y» — несколько (#169).
+static func _suffered(e: Dictionary) -> String:
+	var names: Array = e.get("names", [e["name"]])
+	return "пострадал" if names.size() == 1 else "пострадали"
+
+
 static func _names(e: Dictionary) -> String:
 	var names: Array = e.get("names", [e["name"]])
 	var shown: PackedStringArray = []

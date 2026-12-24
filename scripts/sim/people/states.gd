@@ -85,10 +85,14 @@ const STEP_LAKE := 4
 const TERRITORY_YEARS := 5
 ## Сглаживание границ: столько проходов «большинства соседей» (3×3).
 const SMOOTH_PASSES := 1
-## Пересчёт территории идёт по дням (#162): за день — столько клеток поиска по цене пути (~0,5–1 мс)
-## и столько строк сглаживания. Границы на карте обновляются через несколько игровых дней после шага года.
+## Пересчёт территории идёт по дням (#162): за день — не меньше стольких клеток поиска по цене пути (~0,5–1 мс)
+## и строк сглаживания. Границы на карте обновляются через несколько игровых дней после шага года.
 const TERRITORY_CELLS_PER_DAY := 500
 const TERRITORY_ROWS_PER_DAY := 16
+## Большой пересчёт (много государств) не тянется неделями (#168): поиск укладывается примерно в столько дней
+## (бюджет дня — по числу занятых клеток), сглаживание — ещё в столько же.
+const TERRITORY_SEARCH_DAYS := 3
+const TERRITORY_SMOOTH_DAYS := 3
 const COLORS := 8  # цветов государств на карте (палитра художника)
 const COLOR_NEAR := 160.0  # государства ближе стольких клеток (столицы) не берут один цвет
 
@@ -198,7 +202,10 @@ func state_at(x: int, y: int):
 	if not map.in_bounds(x, y):
 		return null
 	var id := regions[map.index(x, y)]
-	return state_by_id(id) if id != NONE else null
+	if id == NONE:
+		return null
+	var s = state_by_id(id)
+	return s if s != null and s.alive else null
 
 
 ## Шаг года (подписка на планировщик, после развития общин).
@@ -973,7 +980,7 @@ func compute_territory() -> void:
 ## Сколько работы за день — константы TERRITORY_*_PER_DAY (не время: мир детерминирован).
 func step_day(_cal = null) -> void:
 	if not _job.is_empty():
-		_advance_territory(TERRITORY_CELLS_PER_DAY, TERRITORY_ROWS_PER_DAY)
+		_advance_territory(_job["cells_per_day"], _job.get("rows_per_day", TERRITORY_ROWS_PER_DAY))
 
 
 ## Идёт ли пересчёт территории (границы на карте — ещё прежние).
@@ -988,12 +995,16 @@ func _begin_territory() -> void:
 	territory_year = year
 	_cells = {}
 	_job = {}
+	_drop_dead_land()
 	var live := alive_states()
 	if live.is_empty():
 		regions.fill(NONE)
 		_box = Rect2i()
 		version += 1
 		return
+	# Бюджет дня — по занятым сейчас клеткам (поиск обходит примерно их): большой пересчёт не тянется неделями.
+	var claimed: int = regions.size() - regions.count(NONE)
+	var cells_per_day := maxi(TERRITORY_CELLS_PER_DAY, ceili(float(claimed) / TERRITORY_SEARCH_DAYS))
 	var top := int(TERR_MAX * CAPITAL_REACH * EARLY_REACH * STEP_FLAT) + 1
 	# Цена в очереди — «потрачено от запаса»: старт рода = top − досягаемость, клетка доступна до top.
 	var cost := PackedInt32Array()
@@ -1033,7 +1044,29 @@ func _begin_territory() -> void:
 		"pass": -1,  # проход сглаживания (-1 — ещё поиск)
 		"row": 0,
 		"out": PackedInt32Array(),
+		"cells_per_day": cells_per_day,
 	}
+
+
+## Земли исчезнувших государств — сразу, не дожидаясь пересчёта (#168): вошедшее в другое — земли того,
+## распавшееся — ничьи. Иначе карта неделями показывала бы государство, которого уже нет.
+func _drop_dead_land() -> void:
+	for s in states:
+		if s.alive or s.fell_year != year:
+			continue  # исчезло раньше — его земли уже убраны прошлыми пересчётами
+		var heir = state_by_id(s.merged_into) if s.merged_into != 0 else null
+		var guard := 0
+		while heir != null and not heir.alive and heir.merged_into != 0 and guard < 64:
+			heir = state_by_id(heir.merged_into)
+			guard += 1
+		var to: int = heir.id if heir != null and heir.alive else NONE
+		var i := regions.find(s.id)
+		if i < 0:
+			continue
+		while i >= 0:
+			regions[i] = to
+			i = regions.find(s.id, i + 1)
+		version += 1
 
 
 ## Продолжить пересчёт: не больше cells клеток поиска и rows строк сглаживания. Готово — новая территория.
@@ -1052,6 +1085,8 @@ func _advance_territory(cells: int, rows: int) -> void:
 		job["out"] = (job["reg"] as PackedInt32Array).duplicate()
 		job["buckets"] = []
 		job["cost"] = PackedInt32Array()
+		var box_h: int = (job["box"] as Rect2i).size.y
+		job["rows_per_day"] = maxi(TERRITORY_ROWS_PER_DAY, ceili(float(box_h * SMOOTH_PASSES) / TERRITORY_SMOOTH_DAYS))
 	var box: Rect2i = job["box"]
 	var y0 := maxi(1, box.position.y)
 	var y1 := mini(map.height - 1, box.end.y)

@@ -65,6 +65,7 @@ func run_all() -> void:
 	test_decree()
 	test_borders_snapshot()
 	test_territory_by_days()
+	test_dead_land_at_once()
 	test_life_long()
 
 
@@ -754,7 +755,7 @@ func test_merge() -> void:
 	runner._check(not ev.is_empty(), "слияние — в летописи")
 	if not ev.is_empty():
 		var t := Chronicle.text(ev[-1])
-		runner._check(t.contains(b.name + " мирно вошло в государство " + a.name), "строка: " + t)
+		runner._check(t.contains("государство " + b.name + " мирно вошло в государство " + a.name), "строка: " + t)
 		runner._check(t.contains(a.ruler["name"]), "общий правитель в строке")
 		# Род слова — по правителю: «общий правитель», «общая правительница».
 		var e: Dictionary = ev[-1].duplicate()
@@ -993,11 +994,69 @@ func test_territory_by_days() -> void:
 		w._step_states_day(cal)
 		days += 1
 	runner._check(days > 1, "пересчёт занял несколько дней (%d)" % days)
-	runner._check(days < 60, "и не больше двух месяцев (%d)" % days)
+	# Бюджет дня — по размеру задачи (#168): пересчёт кончается за несколько дней, а не неделями.
+	var limit: int = States.TERRITORY_SEARCH_DAYS + States.TERRITORY_SMOOTH_DAYS + 2
+	runner._check(days <= limit, "и не дольше %d дней (%d)" % [limit, days])
 	runner._check(st.regions == expected, "по дням — та же территория, что за один раз")
 	runner._check(st.version == v0 + 1, "версия территории — после готовности")
 	var b: Dictionary = w.history.last()["borders"]
 	runner._check(States.decode_borders(b) == st.regions, "снимок истории года — с новыми границами")
+
+
+## Исчезнувшее государство пропадает с карты в тот же шаг года, не дожидаясь пересчёта (#168): вошедшее
+## в другое — его земли сразу у того, распавшееся — ничьи; по клику (state_at) мёртвое не открывается.
+func test_dead_land_at_once() -> void:
+	var w = _world(1)
+	_prime(w, false)
+	var st = w.states
+	var p = w.people
+	var list: Array = p.alive_communities()
+	var six: Array = []
+	for c in list:
+		if c.people_id == list[0].people_id and six.size() < 6:
+			six.append(c)
+	if six.size() < 6:
+		runner._check(false, "нет шести родов одного народа")
+		return
+	for k in 6:
+		six[k].cell = six[0].cell + Vector2i(k * 10, 0)
+		_resize(six[k], 80.0)
+	var a = st.found_state([six[0], six[1]])
+	var b = st.found_state([six[2], six[3]])
+	var c = st.found_state([six[4], six[5]])
+	st.compute_territory()
+	var b_cells: Array = []
+	var c_cells: Array = []
+	for i in st.regions.size():
+		if st.regions[i] == b.id:
+			b_cells.append(i)
+		elif st.regions[i] == c.id:
+			c_cells.append(i)
+	runner._check(not b_cells.is_empty() and not c_cells.is_empty(), "у b и c есть земли")
+	st.merge(a, b)
+	# c распалось: рода ушли, государства нет (как в _update_members).
+	c.members = []
+	c.alive = false
+	c.fell_year = st.year
+	var v0: int = st.version
+	st._begin_territory()
+	runner._check(st.territory_pending(), "новая территория ещё считается")
+	runner._check(st.version > v0, "версия выросла сразу: карта перерисуется")
+	runner._check(st.regions.find(b.id) < 0 and st.regions.find(c.id) < 0, "клеток исчезнувших на карте нет")
+	var ok_b := true
+	for i in b_cells:
+		ok_b = ok_b and st.regions[i] == a.id
+	runner._check(ok_b, "земли вошедшего — сразу у того, куда вошло")
+	var ok_c := true
+	for i in c_cells:
+		ok_c = ok_c and st.regions[i] == States.NONE
+	runner._check(ok_c, "земли распавшегося — ничьи")
+	if not c_cells.is_empty():
+		var i: int = c_cells[0]
+		var m = w.map
+		st.regions[i] = c.id  # даже если клетка осталась за мёртвым — клик его не открывает
+		runner._check(st.state_at(i % m.width, i / m.width) == null, "state_at не отдаёт исчезнувшее")
+		st.regions[i] = States.NONE
 
 
 ## Долгая жизнь мира (60 лет, все системы): государства появляются, рода выходят и входят, число государств
