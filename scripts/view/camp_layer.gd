@@ -598,22 +598,23 @@ func _cell_center(cell: Vector2i) -> Vector2:
 
 
 ## Где на клетке cell костёр стоянки (пиксели местности): середина клетки, а если вода реки к ней ближе
-## HEARTH_KEEP_PX — ближайшая к середине точка на суше, от которой до реки не меньше (или самая далёкая
-## от реки из найденных). Не зависит от случайностей: та же клетка — то же место.
+## HEARTH_KEEP_PX или места сидящих у огня в воде — ближайшая к середине точка на суше с сухими местами
+## у огня, от которой до реки не меньше (или самая далёкая от реки из найденных).
+## Не зависит от случайностей: та же клетка — то же место.
 func hearth_point(cell: Vector2i) -> Vector2:
 	if _hearths.has(cell):
 		return _hearths[cell]
 	var mid := _cell_center(cell)
 	var best := mid
-	if terrain.river_gap(mid) < HEARTH_KEEP_PX:
-		var best_gap: float = terrain.river_gap(mid)
+	if terrain.river_gap(mid) < HEARTH_KEEP_PX or not _sitters_dry(mid):
+		var best_gap: float = terrain.river_gap(mid) if _sitters_dry(mid) else -INF
 		var best_d := INF
 		var n := ceili(HEARTH_SEARCH_CELLS * lab_cell_px / HEARTH_STEP_PX)
 		for j in range(-n, n + 1):
 			for i in range(-n, n + 1):
 				var p := mid + Vector2(i, j) * HEARTH_STEP_PX
 				var d := p.distance_squared_to(mid)
-				if not _land(p):
+				if not _land(p) or not _sitters_dry(p):
 					continue
 				var gap: float = minf(terrain.river_gap(p), HEARTH_KEEP_PX)
 				if gap > best_gap or (gap == best_gap and d < best_d):
@@ -622,6 +623,19 @@ func hearth_point(cell: Vector2i) -> Vector2:
 					best_d = d
 	_hearths[cell] = best
 	return best
+
+
+## У костра в точке p места сидящих (SITTER_SPOTS) — не в море и не в озере: у устья реки костёр,
+## отодвинутый от реки, мог оказаться у самого моря, и сидящий у огня — в воде.
+func _sitters_dry(p: Vector2) -> bool:
+	var m = world.map
+	for off in SITTER_SPOTS:
+		var q: Vector2 = p + off
+		var x := floori(q.x / lab_cell_px)
+		var y := floori(q.y / lab_cell_px)
+		if not m.in_bounds(x, y) or (m.water[m.index(x, y)] & (m.WATER_SEA | m.WATER_LAKE)) != 0:
+			return false
+	return true
 
 
 ## Вид стоянки на клетке: у воды, в лесу или в степи.
