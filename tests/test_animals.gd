@@ -333,6 +333,14 @@ func _check_icon_rects() -> void:
 	if not rects.is_empty():
 		var r: Rect2 = rects[0]
 		runner._check(r.size.x >= AnimalLayer.ICON_PX and r.size.y > AnimalLayer.ICON_PX, "место значка с числом")
+		# #178: под названием государства значок с числами скрыт, вне его — виден.
+		runner._check(not layer.hidden_at(r), "названий нет — значок виден")
+		var name_box := Rect2(r.get_center() - Vector2(40, 6), Vector2(80, 12))
+		layer.set_hide_under([name_box])
+		runner._check(layer.hidden_at(r), "значок под названием государства скрыт")
+		runner._check(not layer.hidden_at(Rect2(r.position + Vector2(500, 500), r.size)), "значок в стороне виден")
+		layer.set_hide_under([])
+		runner._check(not layer.hidden_at(r), "названия убраны — значок снова виден")
 	layer.free()
 
 

@@ -419,7 +419,8 @@ func _update_terrain(budget_ms: float) -> void:
 
 ## Значки общин, подписи катаклизмов, названия государств и подписи поселений не налезают друг на друга (#172).
 ## По порядку важности: значки и подписи столиц (people_layer.layout_marks) → подписи катаклизмов их обходят →
-## названия государств обходят и то и другое и панели интерфейса → остальные подписи поселений обходят всё это.
+## названия государств обходят и то и другое, значки стад и панели интерфейса → остальные подписи поселений
+## обходят всё это. Значки стад, на которые название всё же легло, скрыты (#178).
 func _update_states_view() -> void:
 	var view := get_viewport().get_canvas_transform()
 	var screen := Rect2(Vector2.ZERO, get_viewport_rect().size)
@@ -430,8 +431,11 @@ func _update_states_view() -> void:
 		avoid.append_array(hud.reserved_rects())  # и панели интерфейса: под ними не видно
 	taken.append_array(avoid)
 	if state_layer.political:
+		# Значки стад с числами названия тоже обходят (#178); не вышло — значки под названием скрыты.
+		taken.append_array(animal_layer.icon_rects(view, screen))
 		state_layer.update_view(camera.zoom.x, terrain_blend(camera.zoom.x), taken)
 		avoid.append_array(state_layer.name_rects())  # места названий с прошлого кадра: от подписей не зависят
+	animal_layer.set_hide_under(state_layer.name_rects())  # вне политического режима — пусто
 	people_layer.layout_labels(avoid)
 
 
