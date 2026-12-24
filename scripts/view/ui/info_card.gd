@@ -337,7 +337,7 @@ func _build_community() -> Array:
 		subtitle_text = "%s рода %s · основано в %d году" % [kind, c.name.trim_prefix("род "), town.founded_year]
 	else:
 		title_text = "Род " + c.name.trim_prefix("род ")
-		subtitle_text = "Стоянка · народ %s, %s семья" % [p.people_name(c), p.family_title(c)]
+		subtitle_text = "Стоянка · народ %s, %s" % [p.people_name(c), p.family_phrase(c)]
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
 	var state_row := CardKit.fact("capital", "Государство", "")
@@ -359,7 +359,7 @@ func _build_community() -> Array:
 	_add_fact(box, "population", "Жителей" if town != null else "Численность", InfoTexts.people_text(c.headcount()))
 	_add_fact(box, "", "Возрасты", ages)
 	if town != null:
-		_add_fact(box, "culture", "Народ", "%s, %s семья" % [p.people_name(c), p.family_title(c)])
+		_add_fact(box, "culture", "Народ", "%s, %s" % [p.people_name(c), p.family_phrase(c)])
 	_add_fact(
 		box,
 		"biome",

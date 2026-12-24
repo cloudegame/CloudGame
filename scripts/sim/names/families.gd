@@ -57,3 +57,9 @@ static func data(id: String) -> Dictionary:
 
 static func title(id: String) -> String:
 	return data(id)["title"]
+
+
+## Название семьи вместе со словом «семья» в правильном порядке:
+## «славянская семья», но «семья банту» (название — не прилагательное).
+static func phrase(id: String) -> String:
+	return data(id)["phrase"]

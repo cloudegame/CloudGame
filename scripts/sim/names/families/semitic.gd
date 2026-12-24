@@ -5,6 +5,7 @@ extends RefCounted
 
 const DATA := {
 	"title": "семитская",
+	"phrase": "семитская семья",
 	"onsets":
 	{
 		"б": 2,

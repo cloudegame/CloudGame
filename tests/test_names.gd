@@ -190,6 +190,14 @@ func test_families_data() -> void:
 	for family in Families.IDS:
 		var d: Dictionary = Families.data(family)
 		runner._check(d.get("title", "") != "", "у семьи %s есть название" % family)
+		var ph: String = d.get("phrase", "")
+		runner._check(
+			ph.contains(d.get("title", "?")) and ph.contains("семья"),
+			"у семьи %s есть словосочетание со словом «семья»: %s" % [family, ph]
+		)
+		# Название-существительное («банту») идёт после слова: «семья банту», не «банту семья»
+		if not d.get("title", "").ends_with("ая"):
+			runner._check(ph.begins_with("семья "), "семья %s: «%s» — слово «семья» впереди" % [family, ph])
 		runner._check(d["onsets"].size() >= Language.MIN_ONSETS, "у семьи %s хватает согласных" % family)
 		runner._check(d["vowels"].size() >= 4, "у семьи %s хватает гласных" % family)
 		var letters: Array = d["onsets"].keys() + d["clusters"] + d["vowels"].keys() + d["codas"]
