@@ -57,7 +57,13 @@ const Culture = preload("res://scripts/sim/people/culture.gd")
 const Faith = preload("res://scripts/sim/people/faith.gd")
 
 # --- Старт мира ---
-const START_COMMUNITIES := Vector2i(5, 15)  # сколько общин в начале (от и до)
+const START_COMMUNITIES := Vector2i(5, 15)  # сколько общин в начале (от и до) в мире обычного размера
+## Размер мира меняет масштаб истории, а не её плотность (#207): общин в начале во столько раз больше,
+## во сколько площадь карты больше обычной (START_REF_AREA клеток = 512×256). Доля суши у мира с тем же
+## числом материков почти не зависит от размера, так что на общину приходится столько же земли.
+const START_REF_AREA := 512 * 256
+## В малом мире общин в начале не меньше: из 3–5 общин государства порой не складываются.
+const START_MIN_COMMUNITIES := 6
 const START_SIZE := Vector2i(20, 60)  # людей в общине в начале (от и до)
 ## Возрастной состав в начале: доли детей, взрослых и стариков (в сумме 1).
 const START_CHILDREN := 0.38
@@ -477,14 +483,27 @@ func _place_communities() -> void:
 		if weights[k] >= best_place * PLACE_MIN_SHARE:
 			good.append(cand[k])
 			good_w.append(weights[k] * weights[k])  # лучшие места выбираются заметно чаще
-	var want := rng.randi_range(START_COMMUNITIES.x, START_COMMUNITIES.y)
+	var start_range := start_communities(map.width, map.height)
+	var want := rng.randi_range(start_range.x, start_range.y)
 	var dist := MIN_DIST
 	var picked := _pick_spread(good, good_w, want, dist)
-	while picked.size() < mini(want, START_COMMUNITIES.x) and dist > 1.0:
+	while picked.size() < mini(want, start_range.x) and dist > 1.0:
 		dist *= MIN_DIST_SHRINK
 		picked = _pick_spread(good, good_w, want, dist)
 	for i in picked:
 		_found(i)
+
+
+## Сколько общин в начале (от и до) в мире width × height клеток: START_COMMUNITIES в мире обычного
+## размера, пропорционально площади карты в остальных. Мир, где и верхняя граница меньше
+## START_MIN_COMMUNITIES, получает ровно START_MIN_COMMUNITIES общин.
+static func start_communities(width: int, height: int) -> Vector2i:
+	var k := float(width * height) / START_REF_AREA
+	var lo := roundi(START_COMMUNITIES.x * k)
+	var hi := roundi(START_COMMUNITIES.y * k)
+	if hi < START_MIN_COMMUNITIES:
+		return Vector2i(START_MIN_COMMUNITIES, START_MIN_COMMUNITIES)
+	return Vector2i(maxi(lo, mini(START_MIN_COMMUNITIES, START_COMMUNITIES.x)), hi)
 
 
 ## Выбрать до want клеток по весам так, чтобы любые две были не ближе dist клеток.

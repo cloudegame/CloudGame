@@ -75,6 +75,26 @@ func test_start() -> void:
 	# Маленький мир: места мало, но общин всё равно не меньше 5.
 	var small = _world(7, SMALL)
 	runner._check(small.people.communities.size() >= 5, "маленький мир: общин не меньше 5")
+	test_start_scales_with_world_size()
+
+
+## Размер мира меняет масштаб истории, а не плотность (#207): общин в начале — по площади карты.
+func test_start_scales_with_world_size() -> void:
+	var normal: Vector2i = People.start_communities(512, 256)
+	runner._check(normal == People.START_COMMUNITIES, "обычный мир: общин в начале как раньше, а не %s" % normal)
+	var big: Vector2i = People.start_communities(1024, 512)
+	runner._check(
+		big == People.START_COMMUNITIES * 4, "большой мир (в 4 раза больше): общин вчетверо больше, а не %s" % big
+	)
+	var small: Vector2i = People.start_communities(256, 128)
+	runner._check(
+		small.x == People.START_MIN_COMMUNITIES and small.y == People.START_MIN_COMMUNITIES,
+		"малый мир: общин в начале не меньше %d и не больше, чем нужно: %s" % [People.START_MIN_COMMUNITIES, small]
+	)
+	# Настоящий малый мир из меню: общин ровно столько, сколько задано для его площади.
+	var w = _world(1, MEDIUM)
+	var n: int = w.people.communities.size()
+	runner._check(n >= small.x and n <= small.y, "мир 256×128: общин в начале %d (ждали %s)" % [n, small])
 
 
 ## Места стоянок пригодны для жизни: умеренный климат, не горы и не снега, вода рядом.

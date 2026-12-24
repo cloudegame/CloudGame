@@ -19,6 +19,8 @@ const Tech = preload("res://scripts/sim/people/tech.gd")
 
 const MEDIUM := {"width": 256, "height": 128}
 const SEEDS := [1, 2, 3]
+const NORMAL := {"width": 512, "height": 256}
+const CLAN_SEEDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]  # где искать мир с несколькими родами одного народа
 const PRIME_TECHS := ["fishing", "shelters", "hides"]  # со стартовыми — 6 технологий: эпоха «племя»
 const FOUND_YEARS := 40  # лет на основание (вероятность FORM_CHANCE в год)
 const JOIN_TRIES := 200
@@ -111,21 +113,25 @@ func _world_with_state(seeds := SEEDS):
 	return null
 
 
-## Первый мир из SEEDS, где у народа первого рода не меньше n родов (число родов в начале случайно
-## и зависит от мира): [мир, первые n родов этого народа] (родов меньше n — если такого мира нет).
+## Мир, где у одного народа не меньше n родов, и n этих родов: [мир, рода] (рода — пустой список, если
+## не нашлось). Ищет по seed среди малых миров 256×128 (в них родов в начале мало, #207 — не у каждого seed
+## у одного народа их столько), потом среди миров обычного размера.
 func _world_with_clans(n: int) -> Array:
 	var w = null
-	var clans: Array = []
-	for s in SEEDS:
-		w = _world(s)
-		var list: Array = w.people.alive_communities()
-		clans = []
-		for c in list:
-			if c.people_id == list[0].people_id and clans.size() < n:
-				clans.append(c)
-		if clans.size() == n:
-			break
-	return [w, clans]
+	for size in [MEDIUM, NORMAL]:
+		for s in CLAN_SEEDS:
+			var d := {"seed": s}
+			d.merge(size)
+			w = GameWorld.new(d)
+			var by_people := {}
+			for c in w.people.alive_communities():
+				if not by_people.has(c.people_id):
+					by_people[c.people_id] = []
+				by_people[c.people_id].append(c)
+			for id in by_people:
+				if by_people[id].size() >= n:
+					return [w, by_people[id].slice(0, n)]
+	return [w, []]
 
 
 ## Объединяются только подходящие рода: эпоха не раньше «племени», связь обменом, родство, численность.

@@ -14,6 +14,7 @@ const Community = preload("res://scripts/sim/people/community.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const InfoTexts = preload("res://scripts/view/ui/info_texts.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
+const OVERGROWN_CAPACITY := 4.0  # test_hunger_weakens_then_kills: община больше ёмкости угодий во столько раз
 
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
 const MEDIUM := {"width": 256, "height": 128}
@@ -99,10 +100,11 @@ func test_hunger_weakens_then_kills() -> void:
 	var w = _world(2)
 	var p = w.people
 	var c = p.communities[0]
-	# Община разрослась в 8 раз: еды не хватает.
-	c.children *= 8.0
-	c.adults *= 8.0
-	c.elders *= 8.0
+	# Община разрослась в 8 раз (и не меньше чем вчетверо больше ёмкости угодий): еды не хватает.
+	var grow := maxf(8.0, OVERGROWN_CAPACITY * c.capacity / c.size())
+	c.children *= grow
+	c.adults *= grow
+	c.elders *= grow
 	var size0: float = c.size()
 	p.month = 7
 	p._eat(c)
