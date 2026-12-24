@@ -178,6 +178,11 @@ func test_feed_panel() -> void:
 	runner._check(not panel.scroll.visible and not panel.pause_check.visible, "свёрнута — только шапка")
 	panel.set_collapsed(false)
 	runner._check(panel.pause_check.visible, "развёрнута — флажок паузы виден")
+	panel.set_auto_collapsed(true)
+	runner._check(not panel.scroll.visible and panel.is_folded(), "карта свернула ленту на время")
+	runner._check(not panel.collapsed, "выбор игрока не изменился")
+	panel.set_auto_collapsed(false)
+	runner._check(panel.pause_check.visible, "карточка закрыта — лента снова развёрнута")
 	panel.free()
 
 

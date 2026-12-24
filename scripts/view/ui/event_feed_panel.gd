@@ -33,6 +33,9 @@ var pause_check: CheckBox
 var scroll: ScrollContainer
 var rows: VBoxContainer
 var collapsed := false
+## Свёрнута картой на время (вблизи с открытой карточкой лента закрывала бы поселение); выбор игрока (collapsed)
+## не меняется.
+var auto_collapsed := false
 var row_count := 0  # строк событий сейчас в ленте (для тестов)
 var _shown_key := []  # какие события показаны (чтобы не перестраивать строки каждый кадр)
 var _max_height := ROWS_MAX_HEIGHT
@@ -52,7 +55,7 @@ func _init() -> void:
 	title_button.tooltip_text = TITLE_TIP
 	title_button.focus_mode = Control.FOCUS_NONE
 	title_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_button.pressed.connect(func(): set_collapsed(not collapsed))
+	title_button.pressed.connect(func(): set_collapsed(not is_folded()))
 	head.add_child(title_button)
 	lists_button = Button.new()
 	lists_button.text = "Списки"
@@ -102,8 +105,25 @@ func set_events(items: Array) -> void:
 ## Свернуть ленту до шапки (клавиша E) или развернуть.
 func set_collapsed(v: bool) -> void:
 	collapsed = v
-	pause_check.visible = not v
-	scroll.visible = not v and _max_height >= ROWS_MIN_HEIGHT
+	_apply_collapse()
+
+
+## Свернуть ленту на время (карта: вблизи с открытой карточкой) или вернуть как было.
+func set_auto_collapsed(v: bool) -> void:
+	if v == auto_collapsed:
+		return
+	auto_collapsed = v
+	_apply_collapse()
+
+
+## Свёрнута ли лента сейчас (игроком или картой).
+func is_folded() -> bool:
+	return collapsed or auto_collapsed
+
+
+func _apply_collapse() -> void:
+	pause_check.visible = not is_folded()
+	scroll.visible = not is_folded() and _max_height >= ROWS_MIN_HEIGHT
 	reset_size()
 
 
@@ -121,7 +141,7 @@ func set_max_height(h: float) -> void:
 func _fit() -> void:
 	var want := minf(rows.get_combined_minimum_size().y, ROWS_MAX_HEIGHT)
 	scroll.custom_minimum_size.y = clampf(want, 0.0, maxf(_max_height, 0.0))
-	scroll.visible = not collapsed and _max_height >= ROWS_MIN_HEIGHT
+	scroll.visible = not is_folded() and _max_height >= ROWS_MIN_HEIGHT
 	reset_size()
 
 

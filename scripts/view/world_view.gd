@@ -592,7 +592,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_L:
 				hud.show_legend(not hud.legend.visible)
 			KEY_E:
-				hud.feed.set_collapsed(not hud.feed.collapsed)
+				hud.feed.set_collapsed(not hud.feed.is_folded())
 				hud.layout()
 			KEY_O:
 				toggle_lists()
@@ -875,6 +875,7 @@ func _update_hud(cell: Vector2i) -> void:
 	# а пергамент сведений закрывал бы поселение (#139). Подсказка клавиш — одна строка внизу.
 	var close := terrain_blend(camera.zoom.x) >= CARD_CLOSE_BLEND
 	hud.info_panel.visible = not (card.has_area() and close)
+	hud.feed.set_auto_collapsed(card.has_area() and close)  # и лента событий — до шапки (#190)
 	hud.layout()
 	_frame_selection(card, close)
 
