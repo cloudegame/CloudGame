@@ -8,6 +8,10 @@ const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
 const WorldMap = preload("res://scripts/sim/world_map.gd")
 const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience.gd")
 const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
+const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
+const SettlementPick = preload("res://scripts/view/audio/settlement_pick.gd")
+const WorldView = preload("res://scripts/view/world_view.gd")
+const GameWorld = preload("res://scripts/sim/game_world.gd")
 
 const AUDIO_ROOT := "res://assets/audio"
 const MIN_LOOP_SEC := 20.0
@@ -39,6 +43,8 @@ func run_all() -> void:
 	test_settlement_professions()
 	test_settlement_gain()
 	test_ui_sounds()
+	test_settlement_pick()
+	test_ui_events()
 
 
 ## Все аудиофайлы проекта загружаются, фоны природы — бесшовные циклы нужной длины.
@@ -356,4 +362,72 @@ func test_ui_sounds() -> void:
 			played += 1
 	runner._check(played == 3, "летопись: из 100 событий за 10 с звучит 3 (%d)" % played)
 	runner._check(ui.play("click", 0.0) and ui.play("click", 0.05), "быстрые клики слышны")
+	ui.free()
+
+
+## Подключение к игре (#175): поселение у центра экрана и его громкость.
+func test_settlement_pick() -> void:
+	var screen := Vector2(1280, 720)
+	runner._check(is_zero_approx(SettlementPick.dist_frac(screen * 0.5, screen)), "в центре экрана — расстояние 0")
+	runner._check(
+		is_equal_approx(SettlementPick.dist_frac(Vector2(640, 0), screen), 1.0), "у края меньшей стороны — расстояние 1"
+	)
+	var pts := [Vector2(100, 100), Vector2(700, 380), Vector2(640, 600)]
+	var best: Array = SettlementPick.nearest(pts, screen)
+	runner._check(best[0] == 1, "ближайшая к центру точка (%d)" % best[0])
+	runner._check(SettlementPick.nearest([Vector2(0, 0)], screen, 1.0)[0] == -1, "дальше предела — никого")
+	runner._check(SettlementPick.nearest([], screen)[0] == -1, "точек нет — никого")
+	# Общины мира: ближайшая к центру экрана — та, на чью клетку смотрит камера.
+	var w = GameWorld.new({"seed": 2, "width": 128, "height": 64, "chunk_size": 16})
+	var list: Array = w.people.alive_communities()
+	if list.size() < 2:
+		runner._check(false, "в мире хотя бы две общины")
+		return
+	var target = list[1]
+	var z := 6.0
+	var center := (Vector2(target.cell) + Vector2(0.5, 0.5)) * WorldView.CELL_PX
+	var view := Transform2D(0.0, Vector2(z, z), 0.0, screen * 0.5 - center * z)
+	var heard: Array = WorldView.nearest_community(list, view, screen, SettlementAmbience.DIST_SILENT)
+	runner._check(heard[0] == target, "слышна община под камерой")
+	runner._check(is_zero_approx(heard[1]), "она в центре экрана (%f)" % heard[1])
+	var g := SettlementAmbience.audible_gain(z, heard[1], target.headcount())
+	runner._check(g > 0.4, "вблизи поселение слышно (%.2f)" % g)
+	runner._check(SettlementAmbience.nature_duck(g) < 1.0, "природа под поселением притихает")
+	runner._check(SettlementAmbience.audible_gain(1.0, 0.0, 100) == 0.0, "издалека поселения не слышно")
+	runner._check(
+		SettlementAmbience.audible_gain(z, 0.5, 100) < SettlementAmbience.audible_gain(z, 0.0, 100),
+		"дальше от центра экрана — тише"
+	)
+
+
+## Подключение к игре (#175): какие звуки интерфейса звучат при изменениях состояния интерфейса.
+func test_ui_events() -> void:
+	var base := {"paused": false, "speed": 0, "political": false, "legend": false, "card": "", "chronicle": 0}
+	var ev := UiEvents.new()
+	runner._check(ev.events(base).is_empty(), "первый кадр — тишина")
+	runner._check(ev.events(base).is_empty(), "ничего не изменилось — тишина")
+	runner._check(ev.events(base, true) == ["click"], "нажатие без изменений — щелчок")
+	var steps := [
+		[{"paused": true}, ["pause"]],
+		[{"paused": false}, ["resume"]],
+		[{"speed": 2}, ["speed_up"]],
+		[{"speed": 1}, ["speed_down"]],
+		[{"political": true}, ["map_mode"]],
+		[{"legend": true}, ["map_mode"]],
+		[{"card": "c5", "chronicle": 3}, ["card_open"]],
+		[{"chronicle": 4}, ["chronicle"]],
+		[{"card": "s2", "chronicle": 9}, ["card_open"]],
+		[{"card": ""}, ["card_close"]],
+	]
+	var state := base.duplicate()
+	for step in steps:
+		state.merge(step[0], true)
+		var got: Array = ev.events(state.duplicate(), true)  # и с нажатой кнопкой — без лишнего щелчка
+		runner._check(got == step[1], "%s → %s (получено %s)" % [step[0], step[1], got])
+	# Все события интерфейса, которые шлёт подключение, есть в UiSounds; счётчик считает прозвучавшие.
+	var ui := UiSounds.new()
+	for e in ["click", "pause", "resume", "speed_up", "speed_down", "map_mode", "card_open", "card_close", "chronicle"]:
+		runner._check(UiSounds.EVENTS.has(e), "есть звук события " + e)
+		ui.play(e, 100.0)
+	runner._check(ui.counts.size() == 9, "счётчик: прозвучали все 9 событий (%d)" % ui.counts.size())
 	ui.free()
