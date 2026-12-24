@@ -101,6 +101,7 @@ godot --path . -- --state-showcase --screenshot=res://shots/state.png [--view=ca
 godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water]            # лаборатория природы художника
 godot --path . -- --ui-lab --screenshot=res://shots/ui_overview.png [--view=state]          # лаборатория интерфейса
 godot --path . -- --screenshot=res://shots/settings.png --seed=1 --overlay=settings|keys      # настройки / окно клавиш поверх карты (в меню: --menu --view=settings|keys)
+godot --path . -- --screenshot=res://shots/lists.png --seed=4 --days=72000 --overlay=lists [--lists=states|settlements|peoples]  # окно «Списки» (#190; клавиша O); лента событий справа — на всех кадрах карты (E — свернуть)
 ```
 Настройки игрока — `user://settings.cfg`, отчёты об ошибке — `user://reports` (#189); `user://` игры на Windows — `%APPDATA%\ObserverGame`.
 Игра без аргументов открывается главным меню («Новый мир» → карта мира); с любыми аргументами мира (`--seed`, `--screenshot`, …) — сразу на карте мира, как раньше. Прототип деревни (вселение) запускается только с `--prototype`.

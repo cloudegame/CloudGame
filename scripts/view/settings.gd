@@ -7,6 +7,7 @@ const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
 const PATH := "user://settings.cfg"
 const SECTION_AUDIO := "audio"
 const SECTION_DISPLAY := "display"
+const SECTION_GAME := "game"
 const MASTER := "Master"
 ## Ползунки громкости: [шина, надпись]. Шины — scripts/view/audio/audio_buses.gd.
 const VOLUMES := [
@@ -25,6 +26,7 @@ static var _current = null  # настройки этого запуска (од
 var volumes := {}  # шина → громкость 0..1
 var resolution := DEFAULT_RESOLUTION  # номер в RESOLUTIONS
 var fullscreen := false
+var pause_on_events := false  # лента событий (#190): пауза на важных событиях
 
 
 func _init() -> void:
@@ -51,6 +53,7 @@ func load_from(path := PATH) -> void:
 		int(cfg.get_value(SECTION_DISPLAY, "resolution", DEFAULT_RESOLUTION)), 0, RESOLUTIONS.size() - 1
 	)
 	fullscreen = bool(cfg.get_value(SECTION_DISPLAY, "fullscreen", false))
+	pause_on_events = bool(cfg.get_value(SECTION_GAME, "pause_on_events", false))
 
 
 func save_to(path := PATH) -> Error:
@@ -59,6 +62,7 @@ func save_to(path := PATH) -> Error:
 		cfg.set_value(SECTION_AUDIO, bus, volumes[bus])
 	cfg.set_value(SECTION_DISPLAY, "resolution", resolution)
 	cfg.set_value(SECTION_DISPLAY, "fullscreen", fullscreen)
+	cfg.set_value(SECTION_GAME, "pause_on_events", pause_on_events)
 	return cfg.save(path)
 
 
