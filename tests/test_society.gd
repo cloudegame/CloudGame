@@ -14,6 +14,7 @@ const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const InfoTexts = preload("res://scripts/view/ui/info_texts.gd")
 const Settlement = preload("res://scripts/sim/people/settlement.gd")
 const Tech = preload("res://scripts/sim/people/tech.gd")
+const Foraging = preload("res://scripts/sim/people/foraging.gd")
 
 const MEDIUM := {"width": 256, "height": 128}
 const SEEDS := [1, 2, 3]
@@ -32,6 +33,7 @@ func run_all() -> void:
 	test_split_inherits()
 	test_split_by_crowding()
 	test_move_out()
+	test_warm_homes()
 	test_hungry_nomad_settles()
 	test_exchange_food()
 	test_giver_keeps_food()
@@ -60,6 +62,34 @@ func _settled_with_home(w):
 		c.capacity = p.capacity_of(c)
 		return c
 	return null
+
+
+## Места для новых поселений считаются заранее по дням (#162): квадраты угодий вокруг поселения посчитаны,
+## а выбор места тот же, что без заготовки.
+func test_warm_homes() -> void:
+	var a = _world(2)
+	var b = _world(2)
+	var ca = _settled_with_home(a)
+	var cb = _settled_with_home(b)
+	runner._check(ca != null and cb != null, "есть осевшая община с местом рядом")
+	if ca == null or cb == null:
+		return
+	var p = a.people
+	p._camp_cache = {}
+	p._env_cache = {}
+	var blocks := (People.HOME_RADIUS * 2 + 1) * (People.HOME_RADIUS * 2 + 1)
+	var days := ceili(float(blocks) / People.WARM_BLOCKS_PER_DAY) + 1
+	for d in days:
+		p.step_day()
+	var bx: int = ca.cell.x / Foraging.BLOCK
+	var by: int = ca.cell.y / Foraging.BLOCK
+	var missing := 0
+	for y in range(maxi(0, by - People.HOME_RADIUS), mini(p.foraging.blocks_y, by + People.HOME_RADIUS + 1)):
+		for x in range(maxi(0, bx - People.HOME_RADIUS), mini(p.foraging.blocks_x, bx + People.HOME_RADIUS + 1)):
+			if not p._camp_cache.has(y * p.foraging.blocks_x + x):
+				missing += 1
+	runner._check(missing == 0, "квадраты вокруг поселения посчитаны за %d дней (не хватает %d)" % [days, missing])
+	runner._check(p.find_home(ca) == b.people.find_home(cb), "место для нового поселения то же, что без заготовки")
 
 
 ## Профессии — данные: доли по еде года, ремёсла только с технологией, сумма долей — 1.

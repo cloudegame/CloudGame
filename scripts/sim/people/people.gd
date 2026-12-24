@@ -162,6 +162,9 @@ const SPLIT_SHARE := 0.4
 const HOME_RADIUS := 5
 const HOME_MIN_ARABLE := 12
 const HOME_ARABLE_CAP := 40  # пашня в оценке места — не больше стольких клеток (больше не обработать)
+## Места для новых поселений вокруг поселения (квадраты угодий и что рядом с ними) считаются заранее,
+## понемногу по дням (#162): иначе год разделения подвисал на поиске места. Столько квадратов в день.
+const WARM_BLOCKS_PER_DAY := 2
 ## Поселение пустеет: сытость года ниже ABANDON_SATIETY ABANDON_YEARS лет подряд — община уходит,
 ## если новое место лучше нынешнего в MOVE_GAIN раз.
 const ABANDON_SATIETY := 0.8
@@ -209,6 +212,9 @@ var _ore_blocks := PackedByteArray()  # квадрат ORE_BLOCK → 0 не см
 var _env_cache := {}  # клетка → environment() (карта не меняется)
 var _biome_kind := PackedByteArray()  # биом → биты KIND_*
 var _camp_cache := {}  # квадрат угодий → лучшая клетка для стоянки в нём (-1 — нет)
+var _warm_queue := PackedInt32Array()  # квадраты угодий вокруг поселения, ещё не посчитанные заранее
+var _warm_at := 0  # сколько из очереди уже посчитано
+var _warm_next := 0  # следующее поселение (по списку settlements), вокруг которого считать
 
 
 func _init(world_map, world_rng: RandomNumberGenerator, world_animals = null, world_disasters = null) -> void:
@@ -221,6 +227,48 @@ func _init(world_map, world_rng: RandomNumberGenerator, world_animals = null, wo
 	chronicle = Chronicle.new()
 	_camp_cache = {}
 	_place_communities()
+
+
+## Шаг дня (подписка на планировщик): заранее посчитать места для новых поселений вокруг поселений
+## (кэши _camp_in_block и environment — от карты, она не меняется: на ход истории это не влияет).
+func step_day(_cal = null) -> void:
+	var budget := WARM_BLOCKS_PER_DAY
+	while budget > 0:
+		if _warm_at >= _warm_queue.size():
+			if not _queue_next_settlement():
+				return
+			continue
+		var b: int = _warm_queue[_warm_at]
+		_warm_at += 1
+		var cell := _camp_in_block(b)
+		if cell.x >= 0:
+			environment(cell)
+		budget -= 1
+
+
+## Поставить в очередь квадраты угодий вокруг следующего живого поселения (те, что ещё не посчитаны).
+## false — новых поселений нет.
+func _queue_next_settlement() -> bool:
+	while _warm_next < settlements.size():
+		var s = settlements[_warm_next]
+		_warm_next += 1
+		if not s.alive:
+			continue
+		_warm_queue = PackedInt32Array()
+		_warm_at = 0
+		var bx: int = s.cell.x / Foraging.BLOCK
+		var by: int = s.cell.y / Foraging.BLOCK
+		for nby in range(maxi(0, by - HOME_RADIUS), mini(foraging.blocks_y, by + HOME_RADIUS + 1)):
+			for nbx in range(maxi(0, bx - HOME_RADIUS), mini(foraging.blocks_x, bx + HOME_RADIUS + 1)):
+				var b: int = nby * foraging.blocks_x + nbx
+				if _camp_cache.has(b):
+					var cell: Vector2i = _camp_cache[b]
+					if cell.x < 0 or _env_cache.has(map.index(cell.x, cell.y)):
+						continue  # уже посчитан
+				_warm_queue.append(b)
+		if not _warm_queue.is_empty():
+			return true
+	return false
 
 
 ## Живые общины.

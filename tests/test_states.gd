@@ -64,6 +64,7 @@ func run_all() -> void:
 	test_summary()
 	test_decree()
 	test_borders_snapshot()
+	test_territory_by_days()
 	test_life_long()
 
 
@@ -489,6 +490,8 @@ func test_territory_after_move() -> void:
 	c.moved_year = cal.y
 	cal.y += 1
 	st.step_year(cal)
+	while st.territory_pending():  # пересчёт доделывают шаги дней (#162)
+		st.step_day()
 	runner._check(st.territory_year == cal.y, "после перехода рода территория пересчитана в следующем году")
 	runner._check(st.state_at(spot.x, spot.y) == s, "новое место рода — земля его государства")
 
@@ -956,6 +959,45 @@ func test_borders_snapshot() -> void:
 	runner._check(b2["version"] != b["version"], "после пересчёта — новый снимок")
 	runner._check(States.decode_borders(b) == regions_then, "старый снимок не изменился")
 	runner._check(States.decode_borders(b2) == st.regions, "новый снимок — новая территория")
+
+
+## Пересчёт территории по дням (#162): шаг года только начинает его, прежние границы видны, пока новые
+## не готовы; итог тот же, что за один раз; снимок истории этого года получает новые границы.
+func test_territory_by_days() -> void:
+	var w = _world_with_state()
+	if w == null:
+		runner._check(false, "нет мира с государством")
+		return
+	var st = w.states
+	var s = st.alive_states()[0]
+	var cap = st._community(s.capital_id)
+	st.compute_territory()
+	var before: PackedInt32Array = st.regions.duplicate()
+	_resize(cap, cap.size() * 3.0)
+	st.compute_territory()
+	var expected: PackedInt32Array = st.regions.duplicate()
+	runner._check(expected != before, "рост столицы меняет территорию")
+	_resize(cap, cap.size() / 3.0)
+	st.compute_territory()
+	runner._check(st.regions == before, "территория снова прежняя")
+	_resize(cap, cap.size() * 3.0)
+	var cal := YearCal.new()
+	cal.y = st.year
+	w.history.record(cal.y, w.people, w.disasters, st)
+	var v0: int = st.version
+	st._begin_territory()
+	runner._check(st.territory_pending(), "пересчёт начат")
+	runner._check(st.regions == before and st.version == v0, "пока считается — прежние границы")
+	var days := 0
+	while st.territory_pending() and days < 1000:
+		w._step_states_day(cal)
+		days += 1
+	runner._check(days > 1, "пересчёт занял несколько дней (%d)" % days)
+	runner._check(days < 60, "и не больше двух месяцев (%d)" % days)
+	runner._check(st.regions == expected, "по дням — та же территория, что за один раз")
+	runner._check(st.version == v0 + 1, "версия территории — после готовности")
+	var b: Dictionary = w.history.last()["borders"]
+	runner._check(States.decode_borders(b) == st.regions, "снимок истории года — с новыми границами")
 
 
 ## Долгая жизнь мира (60 лет, все системы): государства появляются, рода выходят и входят, число государств
