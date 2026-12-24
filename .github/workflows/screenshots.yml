@@ -140,6 +140,8 @@ jobs:
           shoot menu_keys --menu --view=keys
           shoot world_settings --seed=1 --days=40 --overlay=settings
           shoot world_keys --seed=1 --days=40 --overlay=keys
+          shoot world_charts --seed=4 --days=72000 --overlay=charts
+          shoot world_charts_eras --seed=4 --days=72000 --overlay=charts_eras
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1
