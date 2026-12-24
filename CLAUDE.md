@@ -93,6 +93,7 @@ godot --path . -- --screenshot=res://shots/legend.png --seed=1 --days=72000 --po
 godot --path . -- --screenshot=res://shots/capital.png --seed=4 --days=72000 --zoom=8 --focus=capital [--night]  # столица вблизи (--focus=chiefdom — ставка вождя союза племён)
 godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new|load]               # главное меню (--view=new — «Новый мир», load — список сохранений)
 godot --path . -- --screenshot=res://shots/saves.png --seed=1 --days=3600 --saves              # сохранения в игре: быстрое и новое, список поверх карты
+godot --path . -- --screenshot=res://shots/charts.png --seed=4 --days=72000 --overlay=charts  # графики истории (клавиша G; --overlay=charts_states|charts_famine|charts_eras — другие вкладки)
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess

@@ -50,6 +50,7 @@ var date_label: Label
 var speed_label: Label
 var time_buttons: Array[Button] = []
 var settings_button: Button  # «Настройки» (#189): карта подключает её сама (world_view.gd)
+var charts_button: Button  # «Графики истории» (#192): карта подключает её сама (world_view.gd)
 var nature_button: Button
 var politics_button: Button
 var info_label: Label
@@ -59,6 +60,8 @@ var info_panel: PanelContainer
 var controls_panel: PanelContainer
 var legend_button: Button
 var game_panel: PanelContainer  # кнопки игры слева сверху (#188)
+## Под кнопками игры — кнопка «Графики» (#192): в верхнем ряду при ширине 1280 места нет.
+var tools_panel: PanelContainer
 var save_button: Button
 var load_button: Button
 var menu_button: Button
@@ -107,6 +110,8 @@ func layout() -> void:
 	game_panel.reset_size()
 	notice.reset_size()
 	game_panel.position = Vector2(MARGIN, MARGIN)
+	tools_panel.reset_size()
+	tools_panel.position = Vector2(MARGIN, game_panel.position.y + game_panel.size.y + PANEL_GAP)
 	time_panel.position = Vector2(roundf((screen.x - time_panel.size.x) * 0.5), MARGIN)
 	mode_panel.position = Vector2(screen.x - mode_panel.size.x - MARGIN, MARGIN)
 	notice.position = Vector2(
@@ -163,7 +168,7 @@ func press_time_button(i: int) -> void:
 ## Прямоугольники панелей на экране: подписи карты их обходят.
 func reserved_rects() -> Array:
 	var out: Array = []
-	for p in [time_panel, mode_panel, info_panel, controls_panel, legend, game_panel, notice, feed]:
+	for p in [time_panel, mode_panel, info_panel, controls_panel, legend, game_panel, tools_panel, notice, feed]:
 		if p.visible:
 			out.append(Rect2(p.position, p.size))
 	return out
@@ -254,6 +259,12 @@ func _build_game_panel() -> void:
 	for b in [save_button, load_button, settings_button, menu_button]:
 		row.add_child(b)
 	add_child(game_panel)
+	tools_panel = PanelContainer.new()
+	tools_panel.theme_type_variation = "WoodPanel"
+	tools_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	charts_button = _icon_button("charts", "Графики", "Графики истории: население, государства, голод, эпохи (G)")
+	tools_panel.add_child(charts_button)
+	add_child(tools_panel)
 
 
 func _build_notice() -> void:

@@ -38,6 +38,7 @@ const StateLayer = preload("res://scripts/view/state_layer.gd")
 const Settings = preload("res://scripts/view/settings.gd")
 const SettingsPanel = preload("res://scripts/view/ui/settings_panel.gd")
 const KeysWindow = preload("res://scripts/view/ui/keys_window.gd")
+const HistoryCharts = preload("res://scripts/view/ui/history_charts.gd")
 const SaveSlots = preload("res://scripts/view/save_slots.gd")
 const SaveList = preload("res://scripts/view/ui/save_list.gd")
 const EventFeed = preload("res://scripts/view/event_feed.gd")
@@ -134,6 +135,7 @@ var overlay_layer: CanvasLayer  # окна поверх карты: настро
 var overlay_center: CenterContainer  # держит окна посередине экрана (и после смены размера окна)
 var settings_panel: SettingsPanel  # создаются при первом открытии
 var keys_window: KeysWindow
+var charts_window: HistoryCharts  # графики истории (#192), создаётся при первом открытии
 ## Готовый мир из сохранения (#188): карта открывается на нём, без генерации, время на паузе.
 var start_world = null
 var hud_layer: CanvasLayer
@@ -164,7 +166,7 @@ func _ready() -> void:
 	var political := false
 	var card := ""  # --card=state: открыть карточку государства (самого населённого или в --focus=state)
 	var legend := false  # --legend: показать легенду карты
-	var overlay := ""  # --overlay=settings|keys|lists: окно настроек, клавиш (#189) или списков (#190)
+	var overlay := ""  # --overlay=settings|keys|lists|charts[_states|_famine|_eras]: окно поверх карты (#189, #190, #192)
 	var lists_tab := WorldLists.STATES  # --lists=states|settlements|peoples: вкладка окна списков (#190)
 	var saves_shot := false  # --saves: сохранить мир (быстрое и новое) и открыть список сохранений (#188)
 	for arg in OS.get_cmdline_user_args():
@@ -273,6 +275,7 @@ func _ready() -> void:
 	pause_on_events = Settings.current().pause_on_events and shot_path == ""
 	hud.feed.pause_check.set_pressed_no_signal(pause_on_events)
 	hud.feed.pause_toggled.connect(set_pause_on_events)
+	hud.charts_button.pressed.connect(toggle_charts)
 	overlay_layer = CanvasLayer.new()
 	overlay_layer.layer = 2  # над панелями и карточками
 	add_child(overlay_layer)
@@ -304,6 +307,11 @@ func _ready() -> void:
 		elif overlay == "lists":
 			toggle_lists()
 			lists_window.set_tab(lists_tab)
+		elif overlay.begins_with("charts"):
+			# Мир для графиков прожит выше (--days) — шаг кадра не нужен, иначе окно поймает лишний год.
+			world.step_days(shot_days)
+			shot_days = 0
+			_open_charts_shot(overlay.trim_prefix("charts").trim_prefix("_"))
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
 
 
@@ -575,6 +583,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_keys()
 			KEY_F10:
 				toggle_settings()
+			KEY_G:
+				toggle_charts()
 			KEY_ESCAPE:
 				close_overlays()
 			KEY_SPACE:
@@ -670,9 +680,29 @@ func toggle_keys() -> void:
 	keys_window.visible = not keys_window.visible
 
 
+## Окно графиков истории (G, кнопка-значок на панели игры): открыть или закрыть.
+func toggle_charts() -> void:
+	if charts_window == null:
+		charts_window = HistoryCharts.new(world.history)
+		charts_window.closed.connect(func(): charts_window.visible = false)
+		charts_window.visible = false
+		overlay_center.add_child(charts_window)
+	charts_window.visible = not charts_window.visible
+	if charts_window.visible:
+		charts_window.refresh()
+
+
+## Кадр окна графиков: вкладка по имени (population, states, famine, eras; пусто — первая), мышь — на
+## трёх четвертях графика (видна подсказка года).
+func _open_charts_shot(tab_name: String) -> void:
+	toggle_charts()
+	charts_window.select_tab(HistoryCharts.TAB_NAMES.get(tab_name, HistoryCharts.Tab.POPULATION))
+	charts_window.hover_fraction(0.75)
+
+
 ## Esc: закрыть окна поверх карты.
 func close_overlays() -> void:
-	for w in [settings_panel, keys_window, save_list, lists_window]:
+	for w in [settings_panel, keys_window, save_list, charts_window, lists_window]:
 		if w != null:
 			w.visible = false
 
