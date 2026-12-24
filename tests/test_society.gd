@@ -469,6 +469,15 @@ func test_chronicle_and_history() -> void:
 	for o in p.alive_communities():
 		runner._check(ch.of_community(o.id)[-1] == g, "засуха в летописи каждого рода")
 	runner._check(ch.of_community(999).size() == 7, "вторая сторона события тоже видит его")
+	# Согласование (#169): один род — «пострадал», несколько — «пострадали».
+	var one: Dictionary = ch.add_group(7, Chronicle.DROUGHT, [c])
+	var t1 := Chronicle.text(one)
+	runner._check(t1 == "Год 7: засуха: пострадал %s" % c.name, "засуха, один род: " + t1)
+	var cold: Dictionary = ch.add_group(8, Chronicle.COLD_WINTER, [c])
+	runner._check(Chronicle.text(cold).contains("холодная зима: пострадал " + c.name), Chronicle.text(cold))
+	var era := {"year": 9, "kind": Chronicle.STATE_ERA, "name": c.name, "state_name": "Бран", "era_title": "медный век"}
+	var te := Chronicle.text(era)
+	runner._check(te == "Год 9: государство Бран вступило в эпоху «медный век»", "эпоха государства: " + te)
 
 
 ## Летопись: технология — в винительном падеже (#146): «освоил обработку меди», «освоил охоту»;

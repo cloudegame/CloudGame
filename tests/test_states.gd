@@ -754,7 +754,7 @@ func test_merge() -> void:
 	runner._check(not ev.is_empty(), "слияние — в летописи")
 	if not ev.is_empty():
 		var t := Chronicle.text(ev[-1])
-		runner._check(t.contains(b.name + " мирно вошло в государство " + a.name), "строка: " + t)
+		runner._check(t.contains("государство " + b.name + " мирно вошло в государство " + a.name), "строка: " + t)
 		runner._check(t.contains(a.ruler["name"]), "общий правитель в строке")
 		# Род слова — по правителю: «общий правитель», «общая правительница».
 		var e: Dictionary = ev[-1].duplicate()
