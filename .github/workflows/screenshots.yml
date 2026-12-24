@@ -143,6 +143,9 @@ jobs:
           # Звуковая лаборатория (этап K): панель фонов природы и шин (звук на кадре не слышен, проверяем, что сцена работает).
           shoot sound_lab --sound-lab
           shoot sound_lab_night --sound-lab --biome=swamp --hour=22 --weather=rain
+          # Поселения и интерфейс (#159): земледельцы днём и стоянка родовой общины ночью.
+          shoot sound_lab_settlement --sound-lab --view=settlements --era=farmers --pop=150 --zoom=6
+          shoot sound_lab_camp_night --sound-lab --view=settlements --era=clan --pop=25 --zoom=6 --hour=23
           # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
           shoot art_lab_animals --art-lab --view=animals
           shoot art_lab_animals_night --art-lab --view=animals --night

@@ -6,10 +6,13 @@ const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
 const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
 const WorldMap = preload("res://scripts/sim/world_map.gd")
+const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience.gd")
+const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
 
 const AUDIO_ROOT := "res://assets/audio"
 const MIN_LOOP_SEC := 20.0
 const MAX_LOOP_SEC := 60.0
+const UI_MAX_SEC := 2.5  # звуки интерфейса — короткие
 
 var runner
 
@@ -29,6 +32,13 @@ func run_all() -> void:
 	test_world_zoom_gain()
 	test_world_no_flicker()
 	test_ambience_gain()
+	test_settlement_sounds_exist()
+	test_settlement_eras()
+	test_settlement_night()
+	test_settlement_size()
+	test_settlement_professions()
+	test_settlement_gain()
+	test_ui_sounds()
 
 
 ## Все аудиофайлы проекта загружаются, фоны природы — бесшовные циклы нужной длины.
@@ -42,7 +52,11 @@ func test_all_audio_files_load() -> void:
 			continue
 		var length: float = stream.get_length()
 		runner._check(length > 0.0, "у звука есть длина: " + path)
-		if path.begins_with(NatureAmbience.NATURE_DIR):
+		if path.begins_with(UiSounds.UI_DIR):
+			runner._check(length <= UI_MAX_SEC, "звук интерфейса %s короткий (%.2f с)" % [path, length])
+			if stream is AudioStreamOggVorbis:
+				runner._check(not stream.loop, "звук интерфейса не зациклен: " + path)
+		elif path.begins_with(NatureAmbience.NATURE_DIR) or path.begins_with(SettlementAmbience.SETTLEMENT_DIR):
 			runner._check(
 				length >= MIN_LOOP_SEC and length <= MAX_LOOP_SEC,
 				"фон %s длиной %.1f с (нужно %d–%d)" % [path, length, MIN_LOOP_SEC, MAX_LOOP_SEC]
@@ -217,3 +231,129 @@ func test_ambience_gain() -> void:
 	amb.set_gain(2.0)
 	runner._check(amb.gain == 1.0, "общая громкость не больше 1")
 	amb.free()
+
+
+# ---------- Поселения и интерфейс (этап K2, #159) ----------
+
+
+## Каждый слой поселения и каждое событие интерфейса есть на диске и имеют громкость.
+func test_settlement_sounds_exist() -> void:
+	for layer in SettlementAmbience.LAYERS:
+		runner._check(ResourceLoader.exists(SettlementAmbience.file_of(layer)), "есть звук поселения " + layer)
+		runner._check(SettlementAmbience.SOUND_DB.has(layer), "у слоя %s задана громкость" % layer)
+		runner._check(SettlementAmbience.LAYER_GROUP.has(layer), "у слоя %s задана группа" % layer)
+		runner._check(
+			SettlementAmbience.SOUND_DB[layer] < NatureAmbience.SOUND_DB["forest"], "слой %s тише фона природы" % layer
+		)
+	for event in UiSounds.EVENTS:
+		runner._check(ResourceLoader.exists(UiSounds.file_of(event)), "есть звук интерфейса " + event)
+	for era in SettlementAmbience.ERAS:
+		runner._check(SettlementAmbience.ERA_LAYERS.has(era), "для эпохи %s заданы слои" % era)
+		runner._check(SettlementAmbience.FLINT_BY_ERA.has(era), "для эпохи %s задан камень" % era)
+	for phase in NatureAmbience.PHASES:
+		runner._check(SettlementAmbience.PHASE_GAIN.has(phase), "для времени суток %s заданы множители" % phase)
+	# Эпохи симуляции (data/tech/techs.json) все озвучены.
+	var file := FileAccess.open("res://data/tech/techs.json", FileAccess.READ)
+	if file != null:
+		var data = JSON.parse_string(file.get_as_text())
+		if data is Dictionary:
+			for e in data.get("eras", []):
+				runner._check(SettlementAmbience.ERA_LAYERS.has(e["id"]), "эпоха %s озвучена" % e["id"])
+
+
+## Эпоха: у родовой общины — костёр и камень, без зерна, скота и меди; в медном веке — медники.
+func test_settlement_eras() -> void:
+	var t := SettlementAmbience.targets_for("clan", 20, {}, "day")
+	runner._check(t["fire"] > 0.0 and t["flint"] > 0.0, "у стоянки слышны костёр и обработка камня")
+	var farm_sounds: float = t["quern"] + t["livestock"] + t["copper"]
+	runner._check(farm_sounds == 0.0, "у стоянки нет зерна, скота и меди")
+	runner._check(t["voices_few"] > 0.0, "у стоянки слышны голоса")
+	t = SettlementAmbience.targets_for("farmers", 100, {}, "day")
+	runner._check(t["quern"] > 0.0 and t["livestock"] > 0.0, "у земледельцев — зернотёрка и скот")
+	runner._check(t["copper"] == 0.0, "у первых земледельцев меди ещё нет")
+	t = SettlementAmbience.targets_for("copper", 100, {}, "day")
+	runner._check(t["copper"] > 0.0, "в медном веке слышны медники")
+	var clan_flint: float = SettlementAmbience.targets_for("clan", 20, {}, "day")["flint"]
+	runner._check(t["flint"] < clan_flint, "в медном веке камень звучит реже")
+	var unknown := SettlementAmbience.targets_for("iron", 20, {}, "day")
+	var clan := SettlementAmbience.targets_for("clan", 20, {}, "day")
+	runner._check(unknown["fire"] == clan["fire"], "неизвестная эпоха — как стоянка")
+
+
+## Ночью работа стоит и дети спят; костёр горит, голоса тише.
+func test_settlement_night() -> void:
+	var day := SettlementAmbience.targets_for("copper", 100, {}, "day")
+	var night := SettlementAmbience.targets_for("copper", 100, {}, "night")
+	for layer in ["flint", "chopping", "pottery", "quern", "copper", "children"]:
+		runner._check(night[layer] == 0.0, "ночью тихо: %s" % layer)
+	runner._check(night["fire"] > 0.0, "ночью горит костёр")
+	var night_voices: float = night["voices_few"] + night["voices_crowd"]
+	runner._check(night_voices < day["voices_few"] + day["voices_crowd"], "ночью голоса тише")
+	var evening := SettlementAmbience.targets_for("copper", 100, {}, "evening")
+	runner._check(evening["chopping"] < day["chopping"], "вечером работа стихает")
+
+
+## Размер: малая стоянка — разговор у костра, большое поселение — гул толпы и громче.
+func test_settlement_size() -> void:
+	var small := SettlementAmbience.targets_for("tribe", 15, {}, "day")
+	runner._check(small["voices_few"] == 1.0 and small["voices_crowd"] == 0.0, "15 человек — разговор у костра")
+	var big := SettlementAmbience.targets_for("tribe", 400, {}, "day")
+	runner._check(big["voices_crowd"] == 1.0 and big["voices_few"] == 0.0, "400 человек — гул толпы")
+	var mid := SettlementAmbience.targets_for("tribe", 100, {}, "day")
+	runner._check(mid["voices_few"] > 0.0 and mid["voices_crowd"] > 0.0, "100 человек — и то и другое")
+	runner._check(SettlementAmbience.size_gain(5) == SettlementAmbience.SIZE_GAIN_MIN, "маленькая стоянка тише")
+	runner._check(SettlementAmbience.size_gain(1000) == 1.0, "большое поселение — полная громкость")
+	runner._check(SettlementAmbience.size_gain(50) > SettlementAmbience.size_gain(20), "чем больше людей, тем громче")
+
+
+## Занятия общины задают слои работы: скотоводы — скот, без земледельцев — без зернотёрки.
+func test_settlement_professions() -> void:
+	var herders := {"gatherer": 0.3, "hunter": 0.2, "herder": 0.5}
+	var t := SettlementAmbience.targets_for("tribe", 60, herders, "day")
+	runner._check(t["livestock"] == SettlementAmbience.PROFESSION_MAX, "у скотоводов слышен скот")
+	runner._check(t["quern"] == 0.0, "без земледельцев нет зернотёрки")
+	runner._check(t["pottery"] == 0.0, "без гончаров нет гончаров")
+	var farmers := {"farmer": 0.2, "potter": 0.06}
+	t = SettlementAmbience.targets_for("farmers", 60, farmers, "day")
+	runner._check(t["quern"] > 0.0 and t["quern"] < SettlementAmbience.PROFESSION_MAX, "мало земледельцев — тише")
+	runner._check(t["pottery"] == SettlementAmbience.PROFESSION_MAX, "гончары слышны")
+	runner._check(t["livestock"] == 0.0, "без скотоводов нет скота")
+
+
+## Громкость: масштаб, расстояние, приглушение природы.
+func test_settlement_gain() -> void:
+	runner._check(SettlementAmbience.zoom_gain(1.0) == 0.0, "издалека поселения не слышно")
+	runner._check(SettlementAmbience.zoom_gain(8.0) == 1.0, "вблизи — полная громкость")
+	runner._check(
+		SettlementAmbience.zoom_gain(1.5) <= WorldAmbience.zoom_gain(1.5), "поселение проявляется позже природы"
+	)
+	runner._check(SettlementAmbience.distance_gain(0.0) == 1.0, "поселение в центре экрана — полная громкость")
+	runner._check(SettlementAmbience.distance_gain(1.5) == 0.0, "поселение за краем экрана не слышно")
+	runner._check(SettlementAmbience.audible_gain(8.0, 0.0, 1000) == 1.0, "большое поселение вблизи — полная громкость")
+	runner._check(SettlementAmbience.nature_duck(0.0) == 1.0, "без поселения природа как есть")
+	var duck_db := linear_to_db(SettlementAmbience.nature_duck(1.0))
+	runner._check(absf(duck_db - SettlementAmbience.NATURE_DUCK_DB) < 0.01, "природа тише на %.1f дБ" % duck_db)
+	runner._check(SettlementAmbience.player_db("fire", 1.0, 0.0) <= -80.0, "громкость 0 — звук остановлен")
+	var amb := SettlementAmbience.new()
+	amb.set_place("nonsense", -5, {})
+	runner._check(amb.era == SettlementAmbience.DEFAULT_ERA and amb.population == 0.0, "неверные данные не ломают")
+	amb.set_gain(3.0)
+	runner._check(amb.gain == 1.0, "общая громкость не больше 1")
+	amb.free()
+
+
+## Интерфейс: звуки тихие, частые повторы гасятся (летопись на большой скорости не звенит без конца).
+func test_ui_sounds() -> void:
+	for event in UiSounds.EVENTS:
+		var info: Dictionary = UiSounds.EVENTS[event]
+		runner._check(info["db"] <= -10.0, "звук интерфейса %s тихий (%.0f дБ)" % [event, info["db"]])
+	runner._check(UiSounds.can_play(-1000.0, 0.0, 0.1), "первый раз звук играет")
+	runner._check(not UiSounds.can_play(1.0, 1.05, 0.1), "повтор раньше промежутка гасится")
+	var ui := UiSounds.new()
+	var played := 0
+	for i in 100:  # 100 событий летописи за 10 секунд
+		if ui.play("chronicle", i * 0.1):
+			played += 1
+	runner._check(played == 3, "летопись: из 100 событий за 10 с звучит 3 (%d)" % played)
+	runner._check(ui.play("click", 0.0) and ui.play("click", 0.05), "быстрые клики слышны")
+	ui.free()
