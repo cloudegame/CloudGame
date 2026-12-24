@@ -411,6 +411,18 @@ func test_view_close_animals() -> void:
 	terrain.free()
 
 
+## Клеток суши (не вода) в участке (cx, cy) и соседних участках.
+static func _land_around_chunk(m, cx: int, cy: int) -> int:
+	var n := 0
+	var cs: int = m.chunk_size
+	for y in range(maxi(0, (cy - 1) * cs), mini(m.height, (cy + 2) * cs)):
+		for x in range(maxi(0, (cx - 1) * cs), mini(m.width, (cx + 2) * cs)):
+			var i: int = m.index(x, y)
+			if m.biome[i] != m.BIOME_NONE and m.water[i] == m.WATER_NONE:
+				n += 1
+	return n
+
+
 ## Численность сменилась (новый месяц): оставшиеся звери на своих местах, меняется только хвост (#83).
 func test_view_count_change_keeps_animals() -> void:
 	var w = _world(1, SMALL)
@@ -427,11 +439,18 @@ func test_view_count_change_keeps_animals() -> void:
 	var a = w.animals
 	var m = w.map
 	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
-	# Участок, где оленей можно поставить хотя бы 3.
+	# Участок, где оленей можно поставить хотя бы 3, — среди таких самый сухопутный вокруг (новым оленям
+	# есть откуда прийти: точка входа на воде — зверь появляется сразу на месте). Так тест не зависит
+	# от того, какой участок мира окажется первым.
 	var key := Vector2i(-1, -1)
+	var best_land := -1
 	for cy in m.chunks_y:
 		for cx in m.chunks_x:
-			if key.x < 0 and layer.first_group_cell(Vector2i(cx, cy), Animals.DEER).x >= 0:
+			if layer.first_group_cell(Vector2i(cx, cy), Animals.DEER).x < 0:
+				continue
+			var land := _land_around_chunk(m, cx, cy)
+			if land > best_land:
+				best_land = land
 				key = Vector2i(cx, cy)
 	runner._check(key.x >= 0, "есть участок для оленей")
 	if key.x < 0:

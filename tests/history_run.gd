@@ -5,6 +5,7 @@ extends SceneTree
 ## Запуск:
 ##   godot --headless -s res://tests/history_run.gd
 ##   godot --headless -s res://tests/history_run.gd -- --years=20 --worlds=1:1,3:4 --out=/tmp/history
+##   ... -- --worlds=1:1:256,1:1:1024   третье число — ширина карты (высота вдвое меньше; без него — обычный мир)
 ##   ... -- --break=deer   нарочно ломает метрику (проверка тревог: значение вне пределов)
 ## Код выхода 0 всегда: о тревогах сообщает alarms.txt (workflow заводит по ним задачу).
 
@@ -12,8 +13,9 @@ const GameWorld = preload("res://scripts/sim/game_world.gd")
 const Calendar = preload("res://scripts/sim/calendar.gd")
 
 const DEFAULT_YEARS := 200
-## Миры прогона: [seed, континентов].
-const DEFAULT_WORLDS := [[1, 1], [2, 1], [3, 4], [4, 1], [5, 4]]
+## Миры прогона: [seed, континентов] или [seed, континентов, ширина карты] (высота — вдвое меньше).
+## Последний — малый мир из меню (#207): в нём история не должна быть теснее, чем в обычном.
+const DEFAULT_WORLDS := [[1, 1], [2, 1], [3, 4], [4, 1], [5, 4], [1, 1, 256]]
 const DEFAULT_OUT := "user://history"
 
 ## Метрики мира. Новая система добавляет свои метрики одной строкой здесь и веткой в _measure_world().
@@ -76,7 +78,10 @@ func _initialize() -> void:
 		elif arg.begins_with("--worlds="):
 			worlds = []
 			for part in arg.get_slice("=", 1).split(","):
-				worlds.append([part.get_slice(":", 0).to_int(), maxi(1, part.get_slice(":", 1).to_int())])
+				var cfg := [part.get_slice(":", 0).to_int(), maxi(1, part.get_slice(":", 1).to_int())]
+				if part.get_slice_count(":") > 2:
+					cfg.append(maxi(16, part.get_slice(":", 2).to_int()))
+				worlds.append(cfg)
 		elif arg.begins_with("--out="):
 			out_dir = arg.get_slice("=", 1)
 		elif arg.begins_with("--break="):
@@ -86,13 +91,15 @@ func _initialize() -> void:
 	var all_alarms: PackedStringArray = []
 	var t_all := Time.get_ticks_msec()
 	for cfg in worlds:
-		var res := run_world(cfg[0], cfg[1], years, broken)
-		var tag := "seed%d_c%d" % [cfg[0], cfg[1]]
+		var width: int = cfg[2] if cfg.size() > 2 else 0
+		var res := run_world(cfg[0], cfg[1], years, broken, width)
+		var tag := "seed%d_c%d" % [cfg[0], cfg[1]] + ("_w%d" % width if width > 0 else "")
 		_write(out_dir.path_join("history_%s.csv" % tag), res["csv"])
 		report.append_array(res["report"])
+		var title := world_title(cfg[0], cfg[1], width)
 		for a in res["alarms"]:
-			all_alarms.append("seed %d, континентов %d: %s" % [cfg[0], cfg[1], a])
-		print("seed %d/%d: %d лет за %d мс, тревог %d" % [cfg[0], cfg[1], years, res["ms"], res["alarms"].size()])
+			all_alarms.append("%s: %s" % [title, a])
+		print("%s: %d лет за %d мс, тревог %d" % [title, years, res["ms"], res["alarms"].size()])
 	var head: PackedStringArray = [
 		"# Ночной прогон истории мира",
 		"",
@@ -114,10 +121,23 @@ func _initialize() -> void:
 	quit()
 
 
+## Название мира в отчёте: «seed 1, континентов 1» (+ «карта 256×128», если размер не обычный).
+static func world_title(seed_value: int, continents: int, width := 0) -> String:
+	var t := "seed %d, континентов %d" % [seed_value, continents]
+	if width > 0:
+		t += ", карта %d×%d" % [width, width / 2]
+	return t
+
+
 ## Прогон одного мира. Возвращает {"csv", "report" (строки Markdown), "alarms", "ms"}.
-func run_world(seed_value: int, continents: int, years: int, broken := "") -> Dictionary:
+## width > 0 — ширина карты (высота вдвое меньше), 0 — мир обычного размера.
+func run_world(seed_value: int, continents: int, years: int, broken := "", width := 0) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
-	var w = GameWorld.new({"seed": seed_value, "continents": continents})
+	var params := {"seed": seed_value, "continents": continents}
+	if width > 0:
+		params["width"] = width
+		params["height"] = width / 2
+	var w = GameWorld.new(params)
 	var metrics := METRICS.duplicate(true)
 	metrics.append_array(_species_metrics(w))
 	var ids: PackedStringArray = []
@@ -158,7 +178,7 @@ func run_world(seed_value: int, continents: int, years: int, broken := "") -> Di
 	if years >= STATES_BY_YEAR and last.get("states_founded", 0.0) <= 0.0:
 		alarms.append("за %d лет не появилось ни одного государства" % years)
 	var rep: PackedStringArray = [
-		"## seed %d, континентов %d" % [seed_value, continents],
+		"## " + world_title(seed_value, continents, width),
 		"",
 		"| метрика | в начале | через %d лет | мин | макс |" % years,
 		"|---|---|---|---|---|",

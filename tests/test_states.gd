@@ -18,7 +18,9 @@ const Disasters = preload("res://scripts/sim/disasters.gd")
 const Tech = preload("res://scripts/sim/people/tech.gd")
 
 const MEDIUM := {"width": 256, "height": 128}
+const NORMAL := {"width": 512, "height": 256}
 const SEEDS := [1, 2, 3]
+const KIN_SEEDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]  # где искать мир с несколькими родами одного народа
 const PRIME_TECHS := ["fishing", "shelters", "hides"]  # со стартовыми — 6 технологий: эпоха «племя»
 const FOUND_YEARS := 40  # лет на основание (вероятность FORM_CHANCE в год)
 const JOIN_TRIES := 200
@@ -98,6 +100,32 @@ func _prime(w, ties := true) -> void:
 func _years(w, years: int) -> void:
 	for k in years:
 		w.states.step_year(w.calendar)
+
+
+## Мир (после _prime без связей), где у одного народа не меньше n родов: {"w", "kin" — n родов народа}
+## или пустой словарь. Ищет по seed: в малом мире 256×128 родов в начале мало (#207), не у каждого seed
+## у одного народа их столько; не нашлось — ищет в мире обычного размера.
+func _world_with_kin(n: int, seeds := KIN_SEEDS) -> Dictionary:
+	# Сначала малые миры (быстрее), потом мир обычного размера: в нём родов втрое больше.
+	var worlds: Array = []
+	for s in seeds:
+		worlds.append([s, MEDIUM])
+	for s in seeds:
+		worlds.append([s, NORMAL])
+	for ws in worlds:
+		var d := {"seed": ws[0]}
+		d.merge(ws[1])
+		var w = GameWorld.new(d)
+		var by_people := {}
+		for c in w.people.alive_communities():
+			if not by_people.has(c.people_id):
+				by_people[c.people_id] = []
+			by_people[c.people_id].append(c)
+		for id in by_people:
+			if by_people[id].size() >= n:
+				_prime(w, false)
+				return {"w": w, "kin": by_people[id].slice(0, n)}
+	return {}
 
 
 ## Мир с хотя бы одним государством (после _prime и FOUND_YEARS лет) или null.
@@ -750,18 +778,15 @@ func test_breakaway() -> void:
 
 ## Два соседних родственных государства, связанные обменом, мирно сливаются: меньшее входит в большее.
 func test_merge() -> void:
-	var w = _world(1)
-	_prime(w, false)
+	var found := _world_with_kin(4)
+	if found.is_empty():
+		runner._check(false, "нет четырёх родов одного народа")
+		return
+	var w = found["w"]
 	var st = w.states
 	var p = w.people
 	var list: Array = p.alive_communities()
-	var four: Array = []
-	for c in list:
-		if c.people_id == list[0].people_id and four.size() < 4:
-			four.append(c)
-	if four.size() < 4:
-		runner._check(false, "нет четырёх родов одного народа")
-		return
+	var four: Array = found["kin"]
 	for k in 4:
 		four[k].cell = four[0].cell + Vector2i(k * 8, 0)
 		_resize(four[k], 80.0 if k < 2 else 40.0)
@@ -1035,18 +1060,13 @@ func test_territory_by_days() -> void:
 ## Исчезнувшее государство пропадает с карты в тот же шаг года, не дожидаясь пересчёта (#168): вошедшее
 ## в другое — его земли сразу у того, распавшееся — ничьи; по клику (state_at) мёртвое не открывается.
 func test_dead_land_at_once() -> void:
-	var w = _world(1)
-	_prime(w, false)
-	var st = w.states
-	var p = w.people
-	var list: Array = p.alive_communities()
-	var six: Array = []
-	for c in list:
-		if c.people_id == list[0].people_id and six.size() < 6:
-			six.append(c)
-	if six.size() < 6:
+	var found := _world_with_kin(6)
+	if found.is_empty():
 		runner._check(false, "нет шести родов одного народа")
 		return
+	var w = found["w"]
+	var st = w.states
+	var six: Array = found["kin"]
 	for k in 6:
 		six[k].cell = six[0].cell + Vector2i(k * 10, 0)
 		_resize(six[k], 80.0)
