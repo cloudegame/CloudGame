@@ -10,7 +10,10 @@
 - стык цикла: скачок между последним и первым отсчётом не больше обычного соседнего шага,
   «щелчок» (энергия перепада в 3 мс вокруг стыка) не выше 99-го процентиля по файлу,
   громкость последних и первых 0,1 с (у плотных фонов) отличается не больше чем на 4 дБ;
-- писки: узкий тональный пик выше 9 кГц не выделяется над соседними частотами больше чем на 25 дБ.
+- короткие звуки интерфейса (папка ui/) — не циклы: длина 0,03–2,5 с, пик, начало и конец
+  без щелчка (первые и последние 3 отсчёта тише -40 dBFS), писки; стык не проверяется;
+- писки: узкий тональный пик выше 9 кГц не выделяется над соседними частотами больше чем на 25 дБ
+  (если он вообще слышен: не тише -70 дБ от громкого места спектра).
 """
 
 import os
@@ -28,8 +31,16 @@ SEAM_RMS_DIFF_DB = 4.0
 SPARSE_BELOW_DB = 10.0  # окно тише средней громкости файла на столько — это пауза, не фон
 SEAM_WINDOW = 0.1  # с: окно громкости у конца и начала цикла
 CLICK_PERCENTILE = 99.0
+UI_DIR = "ui"  # папка коротких звуков интерфейса
+UI_MIN_SEC = 0.03
+UI_MAX_SEC = 2.5
+UI_EDGE_SEC = 0.0001  # первые и последние 3 отсчёта: звук начинается и кончается с нуля
+UI_EDGE_DB = -40.0
 SQUEAL_FREQ = 9000.0
 SQUEAL_PROMINENCE_DB = 25.0
+# Пик тише самого громкого места спектра больше чем на столько — не слышен (это «пол» кодека Vorbis
+# над срезанными частотами), писком не считается.
+SQUEAL_AUDIBLE_DB = -70.0
 
 
 def decode(path):
@@ -42,7 +53,59 @@ def db(x):
     return 20 * np.log10(max(x, 1e-12))
 
 
+def check_one_shot(path):
+    """Короткий звук интерфейса: длина, пик, тихие края, писки."""
+    x = decode(path)
+    problems = []
+    n = x.shape[1]
+    sec = n / SR
+    if not np.all(np.isfinite(x)):
+        problems.append("есть NaN/inf")
+    peak = db(np.max(np.abs(x)))
+    if not UI_MIN_SEC <= sec <= UI_MAX_SEC:
+        problems.append("длина %.2f с вне %.2f–%.1f с" % (sec, UI_MIN_SEC, UI_MAX_SEC))
+    if peak > PEAK_LIMIT_DB:
+        problems.append("пик %.1f dBFS выше %.0f" % (peak, PEAK_LIMIT_DB))
+    edge = int(UI_EDGE_SEC * SR)
+    head = db(np.max(np.abs(x[:, :edge])))
+    tail = db(np.max(np.abs(x[:, -edge:])))
+    if head > UI_EDGE_DB or tail > UI_EDGE_DB:
+        problems.append("щелчок на краю: начало %.1f, конец %.1f dBFS" % (head, tail))
+    squeal = squeal_problem(x)
+    if squeal:
+        problems.append(squeal)
+    info = "%d отсч.  %5.2f с  пик %6.1f dBFS  края %5.1f/%5.1f" % (n, sec, peak, head, tail)
+    return info, problems
+
+
+def squeal_problem(x):
+    """Писк: спектр средней мощности, пик против медианы в окне ±500 Гц; пусто, если писка нет."""
+    n = x.shape[1]
+    seg = 4096 if n >= 4096 else 1024
+    mono = x.mean(axis=0)
+    if n < seg:
+        mono = np.pad(mono, (0, seg - n))
+        n = seg
+    frames_m = mono[: (n // seg) * seg].reshape(-1, seg) * np.hanning(seg)
+    psd = np.mean(np.abs(np.fft.rfft(frames_m, axis=1)) ** 2, axis=0)
+    freqs = np.fft.rfftfreq(seg, 1.0 / SR)
+    worst = 0.0
+    worst_f = 0.0
+    half = int(500 / (SR / seg))
+    audible = psd.max() * 10 ** (SQUEAL_AUDIBLE_DB / 10)
+    for i in np.where((freqs > SQUEAL_FREQ) & (psd > audible))[0]:
+        lo, hi = max(0, i - half), min(len(psd), i + half)
+        prom = 10 * np.log10(psd[i] / (np.median(psd[lo:hi]) + 1e-20) + 1e-20)
+        if prom > worst:
+            worst, worst_f = prom, freqs[i]
+    if worst > SQUEAL_PROMINENCE_DB:
+        return "писк %.0f Гц (+%.0f дБ над соседями)" % (worst_f, worst)
+    return ""
+
+
 def check(path):
+    if os.path.basename(os.path.dirname(path)) == UI_DIR:
+        return check_one_shot(path)
     x = decode(path)
     problems = []
     n = x.shape[1]
@@ -81,22 +144,9 @@ def check(path):
     if dense and abs(head - tail) > SEAM_RMS_DIFF_DB:
         problems.append("громкость конца %.1f и начала %.1f dBFS различается" % (tail, head))
 
-    # Писки: спектр средней мощности, пик против медианы в окне ±500 Гц.
-    seg = 4096
-    mono = x.mean(axis=0)
-    frames_m = mono[: (n // seg) * seg].reshape(-1, seg) * np.hanning(seg)
-    psd = np.mean(np.abs(np.fft.rfft(frames_m, axis=1)) ** 2, axis=0)
-    freqs = np.fft.rfftfreq(seg, 1.0 / SR)
-    worst = 0.0
-    worst_f = 0.0
-    half = int(500 / (SR / seg))
-    for i in np.where(freqs > SQUEAL_FREQ)[0]:
-        lo, hi = max(0, i - half), min(len(psd), i + half)
-        prom = 10 * np.log10(psd[i] / (np.median(psd[lo:hi]) + 1e-20) + 1e-20)
-        if prom > worst:
-            worst, worst_f = prom, freqs[i]
-    if worst > SQUEAL_PROMINENCE_DB:
-        problems.append("писк %.0f Гц (+%.0f дБ над соседями)" % (worst_f, worst))
+    squeal = squeal_problem(x)
+    if squeal:
+        problems.append(squeal)
     info = "%d отсч.  %5.1f с  пик %6.1f  RMS %6.1f dBFS  стык: шаг %.4f/%.4f, перепад %4.1f%%, начало/конец %5.1f/%5.1f" % (
         n,
         sec,

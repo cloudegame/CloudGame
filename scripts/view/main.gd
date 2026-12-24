@@ -4,8 +4,9 @@ extends Node
 ##   godot --path . -- --prototype
 ## Лаборатория природы художника (scenes/art_lab.tscn):
 ##   godot --path . -- --art-lab
-## Звуковая лаборатория (scenes/sound_lab.tscn): фоны природы, время суток, погода, шины:
-##   godot --path . -- --sound-lab
+## Звуковая лаборатория (scenes/sound_lab.tscn): фоны природы, время суток, погода, шины;
+## вторая страница (Tab) — звуки поселений по эпохе и размеру, звуки интерфейса:
+##   godot --path . -- --sound-lab [--view=settlements]
 ## Витрина деталей поселения (scenes/settlement_showcase.tscn):
 ##   godot --path . -- --showcase
 ## Витрина графики первых эпох (scenes/early_showcase.tscn): стоянки племени, люди в шкурах, первые земледельцы:
@@ -25,6 +26,7 @@ extends Node
 ##   карта (лаб.): --map-lab --screenshot=res://shots/map_world.png [--seed=1] [--zoom=0.2] [--center=X,Y]
 ##                 [--view=world|mid|political|political_mid|transition|close]
 ##   звук:        --sound-lab --screenshot=res://shots/sound_lab.png [--biome=swamp] [--hour=22] [--weather=rain]
+##                [--view=settlements] [--era=clan|tribe|farmers|copper] [--pop=150] [--zoom=6] [--jobs=herders]
 ##   первые эпохи: --early --screenshot=res://shots/early.png [--view=forest] [--night] [--zoom=3] [--center=X,Y]
 ##   государство: --state-showcase --screenshot=res://shots/state.png [--view=capital] [--night] [--zoom=3]
 ##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
