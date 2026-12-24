@@ -8,6 +8,7 @@ signal closed
 ## Нажата «Клавиши»: показать окно клавиш.
 signal keys_requested
 
+const THEME := preload("res://assets/ui/observer_theme.tres")
 const Settings = preload("res://scripts/view/settings.gd")
 const ErrorReport = preload("res://scripts/view/error_report.gd")
 
@@ -33,6 +34,7 @@ var close_button: Button
 
 
 func _init(p_settings = null, close_text := "Назад") -> void:
+	theme = THEME  # поверх карты окно не внутри HUD — тема своя
 	settings = p_settings if p_settings != null else Settings.new()
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(WIDTH, 0)

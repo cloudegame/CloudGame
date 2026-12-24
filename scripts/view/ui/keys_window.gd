@@ -4,6 +4,7 @@ extends PanelContainer
 signal closed
 
 ## [клавиша, что делает]
+const THEME := preload("res://assets/ui/observer_theme.tres")
 const KEYS := [
 	["Пробел", "пауза / продолжить"],
 	["1, 2, 3", "скорость: 1, 2 или 5 дней в секунду"],
@@ -25,6 +26,7 @@ var close_button: Button
 
 
 func _init() -> void:
+	theme = THEME  # поверх карты окно не внутри HUD — тема своя
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(WIDTH, 0)
 	box.add_theme_constant_override("separation", 10)
