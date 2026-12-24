@@ -36,6 +36,7 @@ var time  # TimeControl
 var date_label: Label
 var speed_label: Label
 var time_buttons: Array[Button] = []
+var settings_button: Button  # «Настройки» (#189): карта подключает её сама (world_view.gd)
 var nature_button: Button
 var politics_button: Button
 var info_label: Label
@@ -178,6 +179,8 @@ func _build_mode_panel() -> void:
 	legend_button.toggle_mode = true
 	legend_button.toggled.connect(show_legend)
 	row.add_child(legend_button)
+	settings_button = _icon_button("", "Настройки", "Звук, экран, клавиши, отчёт об ошибке (F10; F1 — все клавиши)")
+	row.add_child(settings_button)
 	add_child(mode_panel)
 
 

@@ -2,7 +2,7 @@ extends Node
 ## Точка входа игры. Без аргументов открывается главное меню (#187): «Новый мир» → карта мира с выбранными
 ## seed, числом континентов и размером. С любыми аргументами мира (--seed, --screenshot, …) карта мира
 ## открывается сразу, как раньше. Меню в режиме скриншотов:
-##   godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new]
+##   godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new|settings|keys]
 ## Прототип деревни (рынок, сон, вселение) скрыт и запускается только аргументом --prototype:
 ##   godot --path . -- --prototype
 ## Лаборатория природы художника (scenes/art_lab.tscn):
@@ -36,6 +36,7 @@ extends Node
 
 const WorldView = preload("res://scripts/view/world_view.gd")
 const MainMenu = preload("res://scripts/view/ui/main_menu.gd")
+const Settings = preload("res://scripts/view/settings.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
@@ -52,6 +53,7 @@ var menu: MainMenu
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
+	_apply_settings(args)
 	# Лаборатория природы художника: отдельная сцена, переходим в неё целиком.
 	if "--art-lab" in args:
 		get_tree().change_scene_to_file.call_deferred(ART_LAB_SCENE)
@@ -86,6 +88,16 @@ func _ready() -> void:
 		_show_menu(args)
 	else:
 		add_child(WorldView.new())
+
+
+## Настройки игрока (#189): громкость — всегда, размер окна и полный экран — кроме кадров (их размер постоянный).
+func _apply_settings(args: PackedStringArray) -> void:
+	var s = Settings.current()
+	s.apply_audio()
+	for arg in args:
+		if arg.begins_with("--screenshot="):
+			return
+	s.apply_display(get_window())
 
 
 ## Главное меню на своём слое экрана. В режиме скриншота (--screenshot=) снимает кадр и закрывает игру.

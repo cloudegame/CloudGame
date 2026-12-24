@@ -95,5 +95,6 @@ func test_menu_emits_params() -> void:
 	menu.seed_edit.text = ""
 	var p := menu.current_params()
 	runner._check(int(p["seed"]) >= 0 and menu.seed_edit.text == str(p["seed"]), "пустое поле — случайный seed в поле")
-	runner._check(menu.load_button.disabled and menu.settings_button.disabled, "«Загрузить», «Настройки» — пока выкл.")
+	runner._check(menu.load_button.disabled, "«Загрузить» — пока выкл.")
+	runner._check(not menu.settings_button.disabled, "«Настройки» включена (#189)")
 	menu.free()
