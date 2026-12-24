@@ -364,13 +364,14 @@ func test_nomads_leave_depleted_places() -> void:
 	w2.people.months = 100
 	w2.people._eat(c2)
 	runner._check(not w2.people._wants_to_move(c2), "сытая община на свежем месте остаётся")
-	# За 20 лет общины кочуют сами.
+	# За 40 лет общины кочуют сами. Стоянки в 10–20 человек (#210) истощают угодья медленно и в первые
+	# десятилетия уходят реже, чем прежние в 20–60: кочевья набирают силу по мере роста общин.
 	var w3 = _world(3)
-	w3.step_days(Calendar.DAYS_PER_YEAR * 20)
+	w3.step_days(Calendar.DAYS_PER_YEAR * 40)
 	var moves := 0
 	for c in w3.people.communities:
 		moves += c.moves
-	runner._check(moves >= w3.people.communities.size(), "за 20 лет общины кочуют: переходов %d" % moves)
+	runner._check(moves * 2 >= w3.people.communities.size(), "за 40 лет общины кочуют: переходов %d" % moves)
 
 
 ## Катаклизмы детерминированы по seed: тот же seed — те же события, другой — другие.
