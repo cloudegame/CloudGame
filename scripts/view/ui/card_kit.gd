@@ -19,8 +19,8 @@ const LINK_COLOR := Color("8b2e1f")  # ссылка (государство в �
 const LINK_HOVER := Color("b8452a")
 ## Эпохи данных (data/tech/techs.json) → иконки художника (assets/ui/icons/era).
 const ERA_ICONS := {"clan": "clan", "tribe": "tribe", "farmers": "first_farmers", "copper": "copper_age"}
-## Технологии без своего медальона — ближайшая по смыслу иконка (группа/имя). Медальоны рыболовства, шалашей,
-## обработки шкур и скотоводства художник ещё не рисовал.
+## Технологии без своего медальона — ближайшая по смыслу иконка (группа/имя). Сейчас у всех технологий
+## data/tech/techs.json медальоны есть (#161); запас — на случай, если файла нет.
 const TECH_FALLBACK := {
 	"fishing": "stat/river",
 	"shelters": "stat/settlement",
