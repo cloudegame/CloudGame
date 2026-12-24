@@ -2,7 +2,7 @@ extends Node
 ## Точка входа игры. Без аргументов открывается главное меню (#187): «Новый мир» → карта мира с выбранными
 ## seed, числом континентов и размером. С любыми аргументами мира (--seed, --screenshot, …) карта мира
 ## открывается сразу, как раньше. Меню в режиме скриншотов:
-##   godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new]
+##   godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new|load]
 ## Прототип деревни (рынок, сон, вселение) скрыт и запускается только аргументом --prototype:
 ##   godot --path . -- --prototype
 ## Лаборатория природы художника (scenes/art_lab.tscn):
@@ -36,6 +36,7 @@ extends Node
 
 const WorldView = preload("res://scripts/view/world_view.gd")
 const MainMenu = preload("res://scripts/view/ui/main_menu.gd")
+const SaveSlots = preload("res://scripts/view/save_slots.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
@@ -48,6 +49,7 @@ const MENU_SHOT_SEED := "123456"  # seed в поле на кадре меню: �
 
 var menu_layer: CanvasLayer
 var menu: MainMenu
+var view: WorldView  # открытая карта мира (из меню или загрузки)
 
 
 func _ready() -> void:
@@ -85,7 +87,7 @@ func _ready() -> void:
 	elif args.is_empty() or "--menu" in args:
 		_show_menu(args)
 	else:
-		add_child(WorldView.new())
+		_open_view(WorldView.new())
 
 
 ## Главное меню на своём слое экрана. В режиме скриншота (--screenshot=) снимает кадр и закрывает игру.
@@ -96,6 +98,7 @@ func _show_menu(args: PackedStringArray) -> void:
 	menu_layer.add_child(menu)
 	menu.new_world.connect(_start_world)
 	menu.quit_requested.connect(get_tree().quit)
+	menu.load_world.connect(_load_world)
 	var shot_path := ""
 	var view := "main"
 	for arg in args:
@@ -124,9 +127,50 @@ func _menu_screenshot(path: String) -> void:
 func _start_world(params: Dictionary) -> void:
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	menu_layer.queue_free()
+	_close_menu()
+	var v := WorldView.new()
+	v.start_params = params
+	_open_view(v)
+
+
+## Загрузить сохранение (из меню, из списка в игре или F9) и открыть карту загруженного мира.
+## Не вышло — причина в меню или сообщением на карте, текущий мир остаётся.
+func _load_world(path: String) -> void:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw  # дорисовать «Загружаем мир…»
+	var res := SaveSlots.load_world(path)
+	if res.has("error"):
+		if menu != null:
+			menu.show_load_error(res["error"])
+		elif view != null:
+			view.show_load_error(res["error"])
+		return
+	_close_menu()
+	if view != null:
+		view.queue_free()
+		view = null
+	var v := WorldView.new()
+	v.start_world = res["world"]
+	_open_view(v)
+
+
+## «В меню»: закрыть карту мира и показать главное меню.
+func _back_to_menu() -> void:
+	if view != null:
+		view.queue_free()
+		view = null
+	_show_menu(PackedStringArray())
+
+
+func _open_view(v: WorldView) -> void:
+	view = v
+	v.load_requested.connect(_load_world)
+	v.menu_requested.connect(_back_to_menu)
+	add_child(v)
+
+
+func _close_menu() -> void:
+	if menu_layer != null:
+		menu_layer.queue_free()
 	menu_layer = null
 	menu = null
-	var view := WorldView.new()
-	view.start_params = params
-	add_child(view)

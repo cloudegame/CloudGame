@@ -4,6 +4,13 @@ extends Node2D
 ## сетка участков, дата и скорость времени. При сильном приближении карта растворяется в детальной
 ## местности (terrain_chunks.gd): земля, вода, деревья и трава строятся только для участков в кадре.
 ## Только отображение и ввод: мир живёт в scripts/sim (GameWorld), здесь он только читается.
+## Сохранения (#188): F5 — быстрое сохранение, F9 — загрузить быстрое, кнопки «Сохранить», «Загрузить», «В меню»,
+## автосохранение раз в SaveSlots.AUTOSAVE_YEARS лет. Загрузку и выход в меню делает main.gd по сигналам.
+
+## Загрузить сохранение (файл path): main.gd заменит эту карту картой загруженного мира.
+signal load_requested(path: String)
+## Выйти в главное меню.
+signal menu_requested
 
 const State = preload("res://scripts/sim/people/state.gd")
 const Chronicle = preload("res://scripts/sim/chronicle.gd")
@@ -28,6 +35,8 @@ const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
 const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
 const DayCycle = preload("res://scripts/view/day_cycle.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
+const SaveSlots = preload("res://scripts/view/save_slots.gd")
+const SaveList = preload("res://scripts/view/ui/save_list.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -50,6 +59,7 @@ const STATES_LINE_TOP := 3  # в строке «Государства» — с�
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
+const SHOT_SAVES_DIR := "user://shot_saves"  # --saves: сохранения кадра отдельно от сохранений игрока
 const RIVER_SEED_SALT := 7919  # генератор сдвига точек рек: seed мира × это (рисунок рек не меняется)
 
 # Подписи географических объектов: размер шрифта на экране и цвет.
@@ -112,6 +122,11 @@ var labels: Array = []  # {text, pos (пиксели мира), angle, font, col
 var fit_zoom := 1.0
 ## Параметры мира из главного меню (#187): seed, continents, width, height. Пусто — из командной строки.
 var start_params := {}
+## Готовый мир из сохранения (#188): карта открывается на нём, без генерации, время на паузе.
+var start_world = null
+var hud_layer: CanvasLayer
+var save_list: SaveList  # список сохранений поверх карты (кнопка «Загрузить»), создаётся при первом открытии
+var saves_dir := SaveSlots.DIR  # папка сохранений (тесты подменяют)
 var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
 var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
@@ -134,6 +149,7 @@ func _ready() -> void:
 	var political := false
 	var card := ""  # --card=state: открыть карточку государства (самого населённого или в --focus=state)
 	var legend := false  # --legend: показать легенду карты
+	var saves_shot := false  # --saves: сохранить мир (быстрое и новое) и открыть список сохранений (#188)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -153,6 +169,8 @@ func _ready() -> void:
 			card = arg.get_slice("=", 1)
 		elif arg == "--legend":
 			legend = true
+		elif arg == "--saves":
+			saves_shot = true
 		elif arg == "--night":
 			day_cycle.hour = DayCycle.MIDNIGHT
 		elif arg.begins_with("--hour="):
@@ -172,11 +190,21 @@ func _ready() -> void:
 		world_params["seed"] = randi() % 1000000
 	seed_value = int(world_params["seed"])
 	var started := Time.get_ticks_msec()
-	world = GameWorld.new(world_params)
+	if start_world != null:
+		world = start_world
+		time.paused = true  # загруженный мир ждёт наблюдателя
+	else:
+		world = GameWorld.new(world_params)
 	print(
 		(
-			"Мир seed=%d (%dx%d) создан за %d мс"
-			% [seed_value, world.map.width, world.map.height, Time.get_ticks_msec() - started]
+			"Мир seed=%d (%dx%d) %s за %d мс"
+			% [
+				world.params.seed_value,
+				world.map.width,
+				world.map.height,
+				"загружен" if start_world != null else "создан",
+				Time.get_ticks_msec() - started,
+			]
 		)
 	)
 	_build_map()
@@ -208,11 +236,14 @@ func _ready() -> void:
 	labels_canvas.add_child(label_layer)
 	label_layer.draw.connect(_draw_labels)
 
-	var hud_layer := CanvasLayer.new()
+	hud_layer = CanvasLayer.new()
 	add_child(hud_layer)
 	hud = WorldHud.new(time)
 	hud_layer.add_child(hud)
 	hud.map_mode_changed.connect(set_political)
+	hud.save_pressed.connect(func(): save_to(SaveSlots.new_manual_slot(saves_dir)))
+	hud.load_pressed.connect(open_save_list)
+	hud.menu_pressed.connect(func(): menu_requested.emit())
 	set_political(political)
 	hud.show_legend(legend)
 
@@ -227,7 +258,22 @@ func _ready() -> void:
 			shot_center = _shot_focus(focus)
 		if card == "state":
 			people_layer.select_state(_most_populous_state())
+		if saves_shot:
+			_prepare_saves_shot(shot_days)
+			shot_days = 0
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
+
+
+## Кадр списка сохранений: прожить дни, сохранить в отдельную папку кадра (быстрое и новое) и открыть список.
+func _prepare_saves_shot(days: int) -> void:
+	world.step_days(days)
+	saves_dir = SHOT_SAVES_DIR
+	for f in SaveSlots.files(saves_dir):
+		DirAccess.remove_absolute(saves_dir.path_join(f))
+	save_to(SaveSlots.QUICK)
+	world.step_days(Calendar.DAYS_PER_YEAR)
+	save_to(SaveSlots.new_manual_slot(saves_dir))
+	open_save_list()
 
 
 ## Кадр катаклизма: если в этом году ни засухи, ни холодной зимы — листаем по году (тот же день года),
@@ -295,7 +341,10 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 
 
 func _process(delta: float) -> void:
+	var year_before: int = world.calendar.year()
 	world.step_days(time.advance(delta))
+	if not _shot_mode and SaveSlots.autosave_due(year_before, world.calendar.year()):
+		save_to(SaveSlots.AUTO)
 	var mouse_cell := _cell_at(camera.screen_to_world(get_viewport().get_mouse_position()))
 	if _shot_mode:
 		mouse_cell = Vector2i(-1, -1)  # в кадре нет строки про клетку под мышью: кадр не зависит от мыши (#26)
@@ -489,6 +538,59 @@ func _unhandled_input(event: InputEvent) -> void:
 				set_political(not state_layer.political)
 			KEY_L:
 				hud.show_legend(not hud.legend.visible)
+			KEY_F5:
+				save_to(SaveSlots.QUICK)
+			KEY_F9:
+				quick_load()
+			KEY_ESCAPE:
+				if save_list != null and save_list.visible:
+					save_list.visible = false
+
+
+## Сохранить мир в слот и показать сообщение. Возвращает "" или текст ошибки.
+func save_to(slot: String) -> String:
+	var err := SaveSlots.save(world, slot, saves_dir)
+	if err == "":
+		hud.show_notice("Сохранено: %s (%s)" % [SaveSlots.slot_title(slot), world.calendar.date_string()])
+	else:
+		hud.show_notice("Не сохранено: " + err)
+		push_warning("Сохранение %s: %s" % [slot, err])
+	if save_list != null and save_list.visible:
+		save_list.refresh()
+	return err
+
+
+## F9: загрузить быстрое сохранение, если оно есть.
+func quick_load() -> void:
+	var path := SaveSlots.slot_path(SaveSlots.QUICK, saves_dir)
+	if not FileAccess.file_exists(path):
+		hud.show_notice("Быстрого сохранения нет — сначала F5")
+		return
+	hud.show_notice("Загружаем мир…")
+	load_requested.emit(path)
+
+
+## Список сохранений поверх карты (кнопка «Загрузить»). Время встаёт на паузу.
+func open_save_list() -> void:
+	if save_list == null:
+		save_list = SaveList.new("Закрыть")
+		save_list.dir = saves_dir
+		save_list.closed.connect(func(): save_list.visible = false)
+		save_list.load_requested.connect(func(path: String): load_requested.emit(path))
+		hud_layer.add_child(save_list)
+	time.paused = true
+	hud.refresh_time()
+	save_list.refresh()
+	save_list.visible = true
+	save_list.reset_size()
+	save_list.position = ((get_viewport_rect().size - save_list.size) * 0.5).round()
+
+
+## Загрузка не удалась: причина — в списке (если открыт) и сообщением.
+func show_load_error(text: String) -> void:
+	hud.show_notice("Не загружено: " + text)
+	if save_list != null and save_list.visible:
+		save_list.show_status(text)
 
 
 ## Свет по циклу дня и ночи: затемнение карты (издалека слабее, вблизи полностью — по blend местности),

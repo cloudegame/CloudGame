@@ -65,6 +65,8 @@ jobs:
           # Главное меню (#187): кнопки меню и страница «Новый мир» (seed, континенты, размер, «Скопировать seed»).
           shoot menu --menu
           shoot menu_new_world --menu --view=new
+          shoot menu_load --menu --view=load
+          shoot world_saves --seed=1 --days=3600 --saves
           shoot world_close --seed=1 --days=40 --zoom=2
           # Генерация мира (этап B): ещё два seed и мир с четырьмя континентами.
           shoot world_seed2 --seed=2

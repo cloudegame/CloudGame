@@ -14,6 +14,7 @@ const History = preload("res://scripts/sim/history.gd")
 const Lakes = preload("res://scripts/sim/lakes.gd")
 const Disasters = preload("res://scripts/sim/disasters.gd")
 const States = preload("res://scripts/sim/people/states.gd")
+const SAVE_SKIP := ["scheduler"]  # подписки планировщика — Callable, их восстанавливает rewire()
 
 var params
 var rng := RandomNumberGenerator.new()
@@ -30,7 +31,10 @@ var lakes  # наполненность солёных озёр по годам 
 
 
 ## params — WorldParams или словарь с теми же ключами (см. WorldParams.from_dict).
-func _init(p = null) -> void:
+## generate = false — пустой мир без генерации: его заполняет загрузка сохранения (SaveCodec), затем rewire().
+func _init(p = null, generate := true) -> void:
+	if not generate:
+		return
 	if p == null:
 		params = WorldParams.new()
 	elif p is Dictionary:
@@ -42,25 +46,32 @@ func _init(p = null) -> void:
 	map = WorldMap.new(params.width, params.height, params.chunk_size)
 	WorldGenerator.generate(map, params, rng)
 	calendar = Calendar.new()
-	scheduler = Scheduler.new(calendar)
 	animals = Animals.new(map, rng)
-	scheduler.subscribe(Scheduler.Period.MONTHLY, animals.step_month)
 	# Порядок месячного шага: звери (урожайность года) → катаклизмы (в январе — новые) → еда людей.
 	disasters = Disasters.new(map, rng, animals)
-	scheduler.subscribe(Scheduler.Period.MONTHLY, disasters.step_month)
 	people = People.new(map, rng, animals, disasters)
+	states = States.new(map, rng, people)
+	chronicle = people.chronicle
+	history = History.new()
+	history.record(calendar.year(), people, disasters, states)
+	lakes = Lakes.new(map, rng, disasters)
+	rewire()
+
+
+## Подписать системы на шаги планировщика (новый планировщик на календаре мира). Порядок подписки —
+## порядок вызова в одном дне, от него зависит история мира. Вызывается при создании и после загрузки
+## (подписки — Callable, они не сохраняются).
+func rewire() -> void:
+	scheduler = Scheduler.new(calendar)
+	scheduler.subscribe(Scheduler.Period.MONTHLY, animals.step_month)
+	scheduler.subscribe(Scheduler.Period.MONTHLY, disasters.step_month)
 	scheduler.subscribe(Scheduler.Period.MONTHLY, people.step_month)
 	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_year)
 	scheduler.subscribe(Scheduler.Period.YEARLY, people.step_develop)  # технологии, оседание, рост (G3–G4)
 	scheduler.subscribe(Scheduler.Period.DAILY, people.step_day)  # места для новых поселений — заранее (#162)
-	states = States.new(map, rng, people)
 	scheduler.subscribe(Scheduler.Period.YEARLY, states.step_year)  # государства (H1), после развития общин
 	scheduler.subscribe(Scheduler.Period.DAILY, _step_states_day)  # пересчёт территории — понемногу по дням (#162)
-	chronicle = people.chronicle
-	history = History.new()
-	history.record(calendar.year(), people, disasters, states)
 	scheduler.subscribe(Scheduler.Period.YEARLY, _record_history)
-	lakes = Lakes.new(map, rng, disasters)
 	scheduler.subscribe(Scheduler.Period.YEARLY, lakes.step_year)
 
 

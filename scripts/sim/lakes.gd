@@ -20,7 +20,10 @@ var disasters  # катаклизмы (засуха); null — без засух
 var _chunk := PackedInt32Array()  # участок озера (по средней клетке воды); -1 — пресное
 
 
-func _init(world_map, world_rng: RandomNumberGenerator, world_disasters = null) -> void:
+func _init(world_map = null, world_rng: RandomNumberGenerator = null, world_disasters = null) -> void:
+	# Пустой конструктор (без аргументов) — для загрузки сохранения: переменные поставит SaveCodec.
+	if world_map == null:
+		return
 	map = world_map
 	rng = world_rng
 	disasters = world_disasters

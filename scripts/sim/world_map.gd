@@ -101,7 +101,10 @@ var sea_region := PackedInt32Array()
 var languages := {}
 
 
-func _init(w: int, h: int, chunk: int) -> void:
+func _init(w: int = 0, h: int = 0, chunk: int = 0) -> void:
+	# Пустой конструктор (без аргументов) — для загрузки сохранения: переменные поставит SaveCodec.
+	if chunk <= 0:
+		return
 	width = w
 	height = h
 	chunk_size = chunk
