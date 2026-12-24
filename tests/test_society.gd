@@ -189,6 +189,13 @@ func test_split_inherits() -> void:
 	runner._check(not ev.is_empty() and ev[-1]["kind"] == Chronicle.SPLIT, "разделение — в летописи нового рода")
 	runner._check(p.chronicle.of_community(c.id)[-1]["kind"] == Chronicle.SPLIT, "и в летописи старого")
 	runner._check(Chronicle.text(ev[-1]).contains(d.settlement.name), "строка летописи с именем поселения")
+	var from := "ушла из поселения %s " % c.settlement.name
+	runner._check(
+		Chronicle.text(ev[-1]).contains(from), "название после «из поселения» (#185): " + Chronicle.text(ev[-1])
+	)
+	# Род без поселения: «отделилась от рода», а не «ушла из <род>».
+	var e: Dictionary = Chronicle.new().add(5, Chronicle.SPLIT, c, {"other_name": "род Хадир", "place": "Толвик"})
+	runner._check(Chronicle.what(e).contains("отделилась от рода %s" % c.name), Chronicle.what(e))
 
 
 ## Тесная большая осевшая община делится сама (шаг развития), маленькая и просторная — нет.
