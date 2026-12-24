@@ -311,6 +311,11 @@ func family_title(c) -> String:
 	return Families.title(peoples[c.people_id]["family"])
 
 
+## Языковая семья народа общины со словом «семья»: «славянская семья», «семья банту».
+func family_phrase(c) -> String:
+	return Families.phrase(peoples[c.people_id]["family"])
+
+
 ## Шаг года (подписка на планировщик). cal — календарь мира, его год уже новый.
 func step_year(cal) -> void:
 	year = cal.year()
