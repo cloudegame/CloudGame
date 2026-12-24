@@ -7,7 +7,24 @@ const SIZE := 256  # клеток по стороне (метров в «мак�
 const MASK_RES := 512  # разрешение текстуры масок
 const SEA_DEPTH := 7.0
 const MOUNTAIN_HEIGHT := 48.0
-const SMOOTH_PASSES := 2  # сглаживание острых пиков
+const SMOOTH_PASSES := 1  # сглаживание шума до эрозии
+## Эрозия (#198): капли воды размывают склоны и уносят грунт вниз (промоины, конусы выноса),
+## осыпание (термическая эрозия) срезает слишком крутые места — горы без острых игл.
+const EROSION_DROPS := 40000
+const EROSION_STEPS := 40
+const EROSION_INERTIA := 0.3  # насколько капля держит направление
+const EROSION_CAPACITY := 1.2  # сколько грунта уносит капля (от скорости и уклона)
+const EROSION_RADIUS := 2  # радиус кисти размыва, клеток
+const EROSION_MIN_SLOPE := 0.02
+const EROSION_ERODE := 0.35
+const EROSION_DEPOSIT := 0.25
+const EROSION_EVAPORATE := 0.025
+const EROSION_GRAVITY := 4.0
+const EROSION_MIN_START := 2.0  # капли падают только на сушу выше этой высоты
+const EROSION_PLAIN := 2.5  # ниже — размыва нет, выше нарастает за 4 единицы высоты
+const THERMAL_PASSES := 30
+const THERMAL_TALUS := 0.85  # предельная разница высот соседних клеток (≈40°), выше — осыпается
+const THERMAL_RATE := 0.5
 const PLAIN_HILLS := 3.2
 const RIVER_DEPTH := 1.3
 const RIVER_SOURCE := Vector2(152.0, 62.0)
@@ -20,6 +37,8 @@ var river_widths: PackedFloat32Array = PackedFloat32Array()
 var river_dist := PackedFloat32Array()  # расстояние до оси реки для каждой вершины
 var mask_image: Image  # R — лес, G — сырость у реки, B — тропы, A — поле
 var field_image: Image  # цвет поля (RGB)
+var erosion_image: Image  # R — промоины (сколько воды стекло), G — осыпи и нанос; (SIZE+1)^2
+var erosion_ms := 0
 var rng := RandomNumberGenerator.new()
 
 var _n_continent := FastNoiseLite.new()
@@ -114,6 +133,9 @@ func _build_heights() -> void:
 			heights[idx(x, z)] = h
 	for pass_i in SMOOTH_PASSES:
 		_smooth()
+	var t0 := Time.get_ticks_msec()
+	_erode()
+	erosion_ms = Time.get_ticks_msec() - t0
 
 
 func _smooth() -> void:
@@ -123,6 +145,151 @@ func _smooth() -> void:
 			var i := idx(x, z)
 			var s := src[i] * 4.0 + src[i - 1] + src[i + 1] + src[i - SIZE - 1] + src[i + SIZE + 1]
 			heights[i] = s / 8.0
+
+
+## Эрозия: сначала осыпание крутых мест, потом капли (размыв и нанос), потом снова осыпание
+## и лёгкое сглаживание. Пишет erosion_image для шейдера рельефа.
+func _erode() -> void:
+	var n := SIZE + 1
+	var flow := PackedFloat32Array()
+	flow.resize(n * n)
+	flow.fill(0.0)
+	var depo := PackedFloat32Array()
+	depo.resize(n * n)
+	depo.fill(0.0)
+	_thermal(THERMAL_PASSES / 2, depo)
+	var h := heights
+	# кисть размыва: клетки в круге, вес убывает к краю, сумма весов = 1
+	var brush_off := PackedInt32Array()
+	var brush_w := PackedFloat32Array()
+	var wsum := 0.0
+	for oz in range(-EROSION_RADIUS, EROSION_RADIUS + 1):
+		for ox in range(-EROSION_RADIUS, EROSION_RADIUS + 1):
+			var r := sqrt(ox * ox + oz * oz)
+			if r <= EROSION_RADIUS:
+				brush_off.append(oz * n + ox)
+				brush_w.append(1.0 - r / (EROSION_RADIUS + 1.0))
+				wsum += 1.0 - r / (EROSION_RADIUS + 1.0)
+	for k in brush_w.size():
+		brush_w[k] /= wsum
+	var erng := RandomNumberGenerator.new()
+	erng.seed = seed_value * 7717 + 1
+	for d in EROSION_DROPS:
+		var px := erng.randf_range(1.0, SIZE - 2.0)
+		var pz := erng.randf_range(1.0, SIZE - 2.0)
+		var tries := 0
+		while h[int(pz) * n + int(px)] < EROSION_MIN_START and tries < 20:
+			px = erng.randf_range(1.0, SIZE - 2.0)
+			pz = erng.randf_range(1.0, SIZE - 2.0)
+			tries += 1
+		if tries >= 20:
+			continue
+		var dx := 0.0
+		var dz := 0.0
+		var speed := 1.0
+		var water := 1.0
+		var sed := 0.0
+		for step in EROSION_STEPS:
+			var ix := int(px)
+			var iz := int(pz)
+			var fx := px - ix
+			var fz := pz - iz
+			var i00 := iz * n + ix
+			var h00 := h[i00]
+			var h10 := h[i00 + 1]
+			var h01 := h[i00 + n]
+			var h11 := h[i00 + n + 1]
+			var gx := (h10 - h00) * (1.0 - fz) + (h11 - h01) * fz
+			var gz := (h01 - h00) * (1.0 - fx) + (h11 - h10) * fx
+			var hcur := lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
+			dx = dx * EROSION_INERTIA - gx * (1.0 - EROSION_INERTIA)
+			dz = dz * EROSION_INERTIA - gz * (1.0 - EROSION_INERTIA)
+			var len := sqrt(dx * dx + dz * dz)
+			if len < 0.0001:
+				var a := erng.randf() * TAU
+				dx = cos(a)
+				dz = sin(a)
+			else:
+				dx /= len
+				dz /= len
+			var nx := px + dx
+			var nz := pz + dz
+			if nx < 1.0 or nz < 1.0 or nx >= SIZE - 1.0 or nz >= SIZE - 1.0:
+				break
+			var jx := int(nx)
+			var jz := int(nz)
+			var gfx := nx - jx
+			var gfz := nz - jz
+			var j00 := jz * n + jx
+			var hnew := lerpf(lerpf(h[j00], h[j00 + 1], gfx), lerpf(h[j00 + n], h[j00 + n + 1], gfx), gfz)
+			var dh := hnew - hcur
+			var cap := maxf(-dh, EROSION_MIN_SLOPE) * speed * water * EROSION_CAPACITY
+			var w00 := (1.0 - fx) * (1.0 - fz)
+			var w10 := fx * (1.0 - fz)
+			var w01 := (1.0 - fx) * fz
+			var w11 := fx * fz
+			if sed > cap or dh > 0.0:
+				# нанос: в ямку — сколько нужно, чтобы её заполнить, иначе — излишек
+				var amount := minf(dh, sed) if dh > 0.0 else (sed - cap) * EROSION_DEPOSIT
+				sed -= amount
+				h[i00] += amount * w00
+				h[i00 + 1] += amount * w10
+				h[i00 + n] += amount * w01
+				h[i00 + n + 1] += amount * w11
+				depo[i00] += amount
+			else:
+				# размыв кистью радиуса EROSION_RADIUS (иначе капли роют острые ямки и иглы)
+				# равнины почти не размываются (иначе низины у моря уходят под песок)
+				var amount := minf((cap - sed) * EROSION_ERODE, -dh) * clampf((hcur - EROSION_PLAIN) / 4.0, 0.0, 1.0)
+				sed += amount
+				var cx := int(px + 0.5)
+				var cz := int(pz + 0.5)
+				if cx < EROSION_RADIUS or cz < EROSION_RADIUS or cx > SIZE - EROSION_RADIUS or cz > SIZE - EROSION_RADIUS:
+					break
+				var ci := cz * n + cx
+				for k in brush_off.size():
+					h[ci + brush_off[k]] -= amount * brush_w[k]
+			flow[i00] += water
+			speed = sqrt(maxf(0.0, speed * speed - dh * EROSION_GRAVITY))
+			water *= 1.0 - EROSION_EVAPORATE
+			px = nx
+			pz = nz
+			if hnew < 0.3:
+				break
+	heights = h
+	_thermal(THERMAL_PASSES - THERMAL_PASSES / 2, depo)
+	_smooth()
+	# маска для шейдера: промоины — по логарифму стока, осыпи — по наносу
+	erosion_image = Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for z in n:
+		for x in n:
+			var i := z * n + x
+			var f := clampf(log(1.0 + flow[i]) / 4.0 - 0.15, 0.0, 1.0)
+			var g := clampf(depo[i] * 2.5, 0.0, 1.0)
+			erosion_image.set_pixel(x, z, Color(f, g, 0.0, 1.0))
+
+
+## Осыпание: где сосед ниже больше чем на THERMAL_TALUS, часть грунта сползает к нему (копится в depo).
+func _thermal(passes: int, depo: PackedFloat32Array) -> void:
+	var n := SIZE + 1
+	var offs := [-1, 1, -n, n]
+	for p in passes:
+		var src := heights.duplicate()
+		var h := heights
+		for z in range(1, SIZE):
+			for x in range(1, SIZE):
+				var i := z * n + x
+				var hi := src[i]
+				if hi < 0.5:
+					continue
+				for o in offs:
+					var diff: float = hi - src[i + o]
+					if diff > THERMAL_TALUS:
+						var mv: float = (diff - THERMAL_TALUS) * THERMAL_RATE * 0.25
+						h[i] -= mv
+						h[i + o] += mv
+						depo[i + o] += mv
+		heights = h
 
 
 ## Русло: извилистая линия от гор к морю, высота воды не растёт вниз по течению.

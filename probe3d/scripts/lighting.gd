@@ -2,7 +2,14 @@ extends RefCounted
 ## Свет и атмосфера пробы: низкое солнце, мягкие тени, небо, дымка (туман с воздушной перспективой),
 ## SSAO, свечение. Два настроя: день (средний масштаб, как макет региона) и вечер (поселение вблизи).
 
+const Photo := preload("res://scripts/photo.gd")
+
+## Сдвиг панорамы Godot относительно направления на солнце (подобран по кадру, см. _sky_rotation).
+const PANORAMA_OFFSET := 0.65
+
 const DAY := {
+	"hdri": "res://assets/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+	"sky_energy": 0.55,
 	"sun_elev": 24.0,
 	"sun_azim": 140.0,
 	"sun_color": Color(1.0, 0.9, 0.76),
@@ -18,6 +25,8 @@ const DAY := {
 }
 
 const EVENING := {
+	"hdri": "res://assets/hdri/qwantani_sunset_puresky_1k.hdr",
+	"sky_energy": 0.45,
 	"sun_elev": 13.0,
 	"sun_azim": 278.0,
 	"sun_color": Color(1.0, 0.80, 0.60),
@@ -60,10 +69,23 @@ static func setup(root: Node3D, preset: Dictionary, shadow_distance: float) -> D
 	sky_mat.sun_curve = 0.08
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
+	# HDRI-небо Poly Haven (#198): свет и отражения от настоящего неба; поворачиваем так, чтобы солнце
+	# панорамы совпало с нашим DirectionalLight. Без файла остаётся процедурное небо.
+	var sky_rot := 0.0
+	if preset.has("hdri"):
+		var img := Photo.hdri(preset.hdri)
+		if img != null and not img.is_empty():
+			var pano := PanoramaSkyMaterial.new()
+			pano.panorama = ImageTexture.create_from_image(img)
+			pano.energy_multiplier = preset.sky_energy
+			sky.sky_material = pano
+			sky_rot = _sky_rotation(img, preset.sun_azim)
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
+	env.sky_rotation = Vector3(0.0, sky_rot, 0.0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = preset.ambient_energy
 	if preset.has("ambient_color"):
@@ -96,3 +118,20 @@ static func setup(root: Node3D, preset: Dictionary, shadow_distance: float) -> D
 	we.environment = env
 	root.add_child(we)
 	return sun
+
+
+## Поворот панорамы: ищем самый яркий пиксель (солнце) и разворачиваем небо по азимуту к sun_azim.
+static func _sky_rotation(img: Image, sun_azim: float) -> float:
+	var small := img.duplicate() as Image
+	small.resize(256, 128, Image.INTERPOLATE_BILINEAR)
+	var best := -1.0
+	var bx := 0
+	for y in 64:
+		for x in 256:
+			var c := small.get_pixel(x, y)
+			var l := c.r + c.g + c.b
+			if l > best:
+				best = l
+				bx = x
+	var u := (bx + 0.5) / 256.0
+	return deg_to_rad(sun_azim) - u * TAU + PANORAMA_OFFSET
