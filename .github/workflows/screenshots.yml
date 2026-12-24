@@ -118,6 +118,8 @@ jobs:
           shoot world_long_history --seed=5 --days=144000
           shoot world_long_history_disaster --seed=5 --days=144000 --zoom=0.9 --focus=disaster
           shoot world_long_history_political --seed=5 --days=216000 --political
+          # Названия государств не ложатся на значки и числа стад (#178): «БАЗХВАН», мир с четырьмя континентами.
+          shoot world_state_names_herds --seed=3 --continents=4 --days=180000 --zoom=1.5 --focus=state --political --card=state
           # Карточки наблюдателя и легенда карты (I1, #150).
           shoot world_state_card --seed=4 --days=72000 --zoom=1.5 --focus=state --political --card=state
           shoot world_legend --seed=1 --days=72000 --zoom=1.5 --focus=settlement --legend

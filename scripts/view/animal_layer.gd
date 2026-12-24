@@ -69,6 +69,8 @@ var lab_cell_px := 32.0  # клетка мира в пикселях местн�
 var animate := true  # в кадре скриншота звери не двигаются (кадр не зависит от времени)
 var icon_alpha := 1.0  # прозрачность значков (гаснут вблизи)
 var sprite_count := 0  # зверей вблизи сейчас
+## Места на экране, под которыми значки стад не рисуются (названия государств на политической карте, #178).
+var hide_under: Array = []
 
 var _view := Rect2()
 var _zoom := 1.0
@@ -157,6 +159,7 @@ func _draw() -> void:
 	var tint := Color(1, 1, 1, icon_alpha)
 	var text_color := Color(ICON_TEXT, icon_alpha)
 	var outline := Color(ICON_OUTLINE, ICON_OUTLINE.a * icon_alpha)
+	var view := get_viewport().get_canvas_transform() if is_inside_tree() else Transform2D()
 	for cy in m.chunks_y:
 		for cx in m.chunks_x:
 			# Сначала грубо по рамке участка: точка значка всегда внутри неё.
@@ -178,6 +181,8 @@ func _draw() -> void:
 			var texts: PackedStringArray = []
 			var slots := PackedFloat32Array()
 			var w := _icon_slots(icons, font, texts, slots)
+			if hidden_at(icon_rect(view * center, w, font)):
+				continue  # значок с числами лёг бы под название государства — текст на текст не кладём
 			draw_set_transform(center, 0.0, Vector2(k, k))
 			var x := -w * 0.5
 			for j in icons.size():
@@ -216,7 +221,6 @@ func icon_rects(view: Transform2D, screen: Rect2) -> Array:
 	var a = world.animals
 	var m = world.map
 	var font := ThemeDB.fallback_font
-	var h := ICON_PX + font.get_height(ICON_FONT)
 	var area := screen.grow(ICON_PX * 2.0)
 	for cy in m.chunks_y:
 		for cx in m.chunks_x:
@@ -233,8 +237,29 @@ func icon_rects(view: Transform2D, screen: Rect2) -> Array:
 			if pack > 0:
 				icons.append([ICON_PACK, pack])
 			var w := _icon_slots(icons, font, PackedStringArray(), PackedFloat32Array())
-			out.append(Rect2(p.x - w * 0.5, p.y - ICON_PX * 0.5, w, h))
+			out.append(icon_rect(p, w, font))
 	return out
+
+
+## Прямоугольник значков участка на экране: середина значков в точке p, ширина w, под значками — числа.
+static func icon_rect(p: Vector2, w: float, font: Font) -> Rect2:
+	var h := ICON_PX + font.get_height(ICON_FONT)
+	return Rect2(p.x - w * 0.5, p.y - ICON_PX * 0.5, w, h)
+
+
+## Значки на месте r (экран) скрыты: место занято названием государства (hide_under).
+func hidden_at(r: Rect2) -> bool:
+	for u in hide_under:
+		if r.intersects(u):
+			return true
+	return false
+
+
+## Названия государств легли на места rects: значки стад под ними не рисуются (#178).
+func set_hide_under(rects: Array) -> void:
+	if rects != hide_under:
+		hide_under = rects.duplicate()
+		queue_redraw()
 
 
 ## Где стоит значок участка (в клетках мира, середина клетки): самая глубокая клетка суши участка —
