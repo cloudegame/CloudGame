@@ -217,7 +217,12 @@ var _warm_at := 0  # сколько из очереди уже посчитан�
 var _warm_next := 0  # следующее поселение (по списку settlements), вокруг которого считать
 
 
-func _init(world_map, world_rng: RandomNumberGenerator, world_animals = null, world_disasters = null) -> void:
+func _init(
+	world_map = null, world_rng: RandomNumberGenerator = null, world_animals = null, world_disasters = null
+) -> void:
+	# Пустой конструктор (без аргументов) — для загрузки сохранения: переменные поставит SaveCodec.
+	if world_map == null:
+		return
 	map = world_map
 	rng = world_rng
 	animals = world_animals

@@ -163,7 +163,10 @@ var _borders_version := -1
 var _job := {}  # незаконченный пересчёт территории (доделывается по дням, см. step_day)
 
 
-func _init(world_map, world_rng: RandomNumberGenerator, world_people) -> void:
+func _init(world_map = null, world_rng: RandomNumberGenerator = null, world_people = null) -> void:
+	# Пустой конструктор (без аргументов) — для загрузки сохранения: переменные поставит SaveCodec.
+	if world_map == null:
+		return
 	map = world_map
 	rng = world_rng
 	people = world_people

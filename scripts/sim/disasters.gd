@@ -65,7 +65,10 @@ var _chunk_t := PackedFloat32Array()  # средняя температура у
 var _south := PackedByteArray()  # участок в южном полушарии (1)
 
 
-func _init(world_map, world_rng: RandomNumberGenerator, world_animals = null) -> void:
+func _init(world_map = null, world_rng: RandomNumberGenerator = null, world_animals = null) -> void:
+	# Пустой конструктор (без аргументов) — для загрузки сохранения: переменные поставит SaveCodec.
+	if world_map == null:
+		return
 	map = world_map
 	rng = world_rng
 	animals = world_animals

@@ -29,7 +29,7 @@ var _taken := {}
 var _deletions := {}
 
 
-func _init(p_language, p_rng: RandomNumberGenerator) -> void:
+func _init(p_language = null, p_rng: RandomNumberGenerator = null) -> void:
 	language = p_language
 	rng = p_rng
 
