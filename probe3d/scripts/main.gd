@@ -1,0 +1,99 @@
+extends Node3D
+## Точка входа лаборатории 3D-стиля. Аргументы (после «--»):
+##   --view=region|region_far|settlement|settlement_low   что показать (по умолчанию region)
+##   --seed=N                                             seed рельефа
+##   --screenshot=путь.png                                снять кадр и выйти
+##   --measure                                            замер кадров и памяти в лог
+##   --cam=x,y,z --look=x,y,z                             своя камера
+
+const Region := preload("res://scripts/region.gd")
+const Settlement := preload("res://scripts/settlement.gd")
+const Lighting := preload("res://scripts/lighting.gd")
+
+const WARMUP_FRAMES := 4  # кадры до снимка: тени и SSAO успевают обновиться (текстуры готовы сразу)
+const MEASURE_FRAMES := 5
+
+## Камеры: позиция, точка взгляда, угол обзора.
+const CAMERAS := {
+	"region": [Vector3(128, 128, 292), Vector3(128, 4, 150), 42.0],
+	"region_far": [Vector3(128, 250, 300), Vector3(128, 0, 118), 45.0],
+	"region_top": [Vector3(128, 400, 128.1), Vector3(128, 0, 128), 40.0],
+	"settlement": [Vector3(-21, 15, 25), Vector3(1, 0, -2), 50.0],
+	"settlement_low": [Vector3(-14, 5.0, 16), Vector3(2, 2.0, -2), 55.0],
+}
+
+var args := {}
+var scene_root: Node3D
+var camera: Camera3D
+
+
+func _ready() -> void:
+	args = _parse_args()
+	var view: String = args.get("view", "region")
+	var seed_value := int(args.get("seed", "1"))
+	var t0 := Time.get_ticks_msec()
+	if view.begins_with("settlement"):
+		scene_root = Settlement.new()
+		add_child(scene_root)
+		scene_root.build(seed_value)
+		Lighting.setup(self, Lighting.EVENING, 90.0)
+	else:
+		scene_root = Region.new()
+		add_child(scene_root)
+		scene_root.build(seed_value)
+		Lighting.setup(self, Lighting.DAY, 420.0)
+	print("probe3d: view=%s seed=%d build=%d ms %s" % [view, seed_value, Time.get_ticks_msec() - t0, str(scene_root.stats)])
+	camera = Camera3D.new()
+	var cam: Array = CAMERAS.get(view, CAMERAS["region"])
+	camera.fov = cam[2]
+	camera.near = 0.2 if view.begins_with("settlement") else 1.0
+	camera.far = 3000.0
+	add_child(camera)
+	camera.position = _vec_arg("cam", cam[0])
+	camera.look_at(_vec_arg("look", cam[1]), Vector3.UP)
+	camera.make_current()
+	if args.has("screenshot"):
+		_shoot.call_deferred(args["screenshot"])
+
+
+func _shoot(path: String) -> void:
+	for i in WARMUP_FRAMES:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var abs_path := ProjectSettings.globalize_path(path) if path.begins_with("res://") or path.begins_with("user://") else path
+	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
+	var err := img.save_png(abs_path)
+	print("probe3d: кадр %s (%s)" % [abs_path, error_string(err)])
+	if args.has("measure"):
+		await _measure()
+	get_tree().quit()
+
+
+func _measure() -> void:
+	var t0 := Time.get_ticks_usec()
+	for i in MEASURE_FRAMES:
+		await RenderingServer.frame_post_draw
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / MEASURE_FRAMES
+	var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	var draws := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var vmem := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0
+	var mem := OS.get_static_memory_usage() / 1048576.0
+	print("probe3d: замер: кадр %.1f мс (%s), треугольников %d, вызовов отрисовки %d, видеопамять %.0f МБ, память %.0f МБ" % [ms, RenderingServer.get_video_adapter_name(), prims, draws, vmem, mem])
+
+
+## --cam=x,y,z / --look=x,y,z — своя точка съёмки (для проверки деталей).
+func _vec_arg(key: String, fallback: Vector3) -> Vector3:
+	if not args.has(key):
+		return fallback
+	var p: PackedStringArray = str(args[key]).split(",")
+	return Vector3(float(p[0]), float(p[1]), float(p[2])) if p.size() == 3 else fallback
+
+
+func _parse_args() -> Dictionary:
+	var out := {}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--"):
+			var kv := a.substr(2).split("=", true, 1)
+			out[kv[0]] = kv[1] if kv.size() > 1 else "true"
+	return out

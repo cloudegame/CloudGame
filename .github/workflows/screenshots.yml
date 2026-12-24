@@ -310,7 +310,7 @@ jobs:
               git archive FETCH_HEAD main 2>/dev/null | tar -x -C /tmp/main_shots 2>/dev/null || true
             fi
             python3 "$GITHUB_WORKSPACE/.github/scripts/screenshot_diff.py" /tmp/main_shots/main \
-              "$GITHUB_WORKSPACE/shots" /tmp/diff --pr="$PR_NUMBER" > /tmp/diff.log 2>&1 \
+              "$GITHUB_WORKSPACE/shots" /tmp/diff --pr="$PR_NUMBER" --skip-prefix=probe3d_ > /tmp/diff.log 2>&1 \
               || { echo "::warning::Сравнение с main не удалось"; cat /tmp/diff.log; }
             # Сводку сравнения показываем и на странице запуска (Summary).
             [ -f /tmp/diff/diff.md ] && cat /tmp/diff/diff.md >> "$GITHUB_STEP_SUMMARY"
@@ -323,8 +323,10 @@ jobs:
               git checkout -q --orphan screenshots
               git rm -rq --cached . 2>/dev/null || true
             fi
-            # Удаляем только старые кадры: в папке лежат и замеры бенчмарка (bench.json, workflow «Bench»).
-            mkdir -p "$DEST" && rm -f "$DEST"/*.png "$DEST"/commit.txt
+            # Удаляем только старые кадры: в папке лежат и замеры бенчмарка (bench.json, workflow «Bench»)
+            # и кадры пробы 3D probe3d_* (их публикует отдельное задание probe3d ниже).
+            mkdir -p "$DEST" && rm -f "$DEST"/commit.txt
+            find "$DEST" -maxdepth 1 -name '*.png' ! -name 'probe3d_*' -delete
             cp "$GITHUB_WORKSPACE"/shots/*.png "$DEST"/
             echo "${HEAD_SHA}" > "$DEST/commit.txt"
             if [ "${HEAD_SHA}" != "${GITHUB_SHA}" ]; then
@@ -338,3 +340,122 @@ jobs:
           }
           for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
           echo "Не удалось опубликовать скриншоты" && exit 1
+
+  # Проба 3D (#184): отдельный проект probe3d/ на рендерере Forward+ (Vulkan). Видеокарты нет — рисует
+  # программный Vulkan Mesa (lavapipe), кадр ~5 с. Отдельное задание: идёт параллельно с основной съёмкой
+  # со своим лимитом времени. В PR снимает, только если менялась папка probe3d/ (или этот workflow);
+  # кадры probe3d_*.png кладёт в ту же папку ветки screenshots, что и основная съёмка.
+  probe3d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check probe3d changes
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+        shell: bash
+        run: |
+          if [ -z "$PR_NUMBER" ]; then echo "shoot=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=""
+          for page in $(seq 1 30); do
+            part=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100&page=$page" --jq '.[].filename')
+            [ -z "$part" ] && break
+            files="$files"$'\n'"$part"
+          done
+          if echo "$files" | grep -qE '^(probe3d/|\.github/workflows/screenshots\.yml)'; then
+            echo "shoot=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "PR не меняет probe3d/ — кадры пробы 3D не снимаем."
+            echo "Кадры пробы 3D не снимались: PR не меняет \`probe3d/\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "shoot=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Godot and software Vulkan
+        if: steps.changes.outputs.shoot == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1 > /dev/null
+          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
+          sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
+          rm Godot_v4.4.1-stable_linux.x86_64.zip
+
+      - name: Take 3D probe screenshots
+        if: steps.changes.outputs.shoot == 'true'
+        shell: bash
+        run: |
+          export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          echo "Vulkan ICD: $VK_ICD_FILENAMES"
+          mkdir -p shots logs
+          (cd probe3d && timeout 300 godot --headless --import > ../logs/probe3d_import.log 2>&1) || true
+          failed=""
+          shoot3d() {
+            name="$1"; view="$2"; shift 2
+            log="logs/$name.log"
+            code=0
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" \
+              godot --path probe3d --rendering-driver vulkan --resolution 1280x720 -- \
+              --view="$view" --screenshot="$GITHUB_WORKSPACE/shots/$name.png" --measure "$@" > "$log" 2>&1 || code=$?
+            if [ "$code" -ne 0 ] || [ ! -s "shots/$name.png" ] || grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
+              echo "::error::Кадр пробы 3D $name не снят (код $code)"; tail -n 30 "$log"; failed="$failed $name"
+            else
+              echo "Снят кадр $name"; grep "probe3d:" "$log" || true
+              grep "probe3d: замер" "$log" | sed "s/^/- $name: /" >> "$GITHUB_STEP_SUMMARY" || true
+            fi
+          }
+          # Средний масштаб (как Victoria 3 вблизи): рельеф, море, река, лес, поля, поселение-макет.
+          shoot3d probe3d_region region
+          shoot3d probe3d_region_far region_far
+          # Поселение вблизи (как Manor Lords): хижины, земля, трава, дым, вечерний свет.
+          shoot3d probe3d_settlement settlement
+          shoot3d probe3d_settlement_low settlement_low
+          if [ -n "$failed" ]; then
+            echo "::error::Не сняты кадры пробы 3D:$failed"
+            exit 1
+          fi
+
+      - name: Upload 3D probe logs
+        if: always() && steps.changes.outputs.shoot == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 3
+          name: probe3d-logs
+          path: logs/
+          if-no-files-found: ignore
+
+      # Те же папки ветки «screenshots», что и у основной съёмки; меняем только probe3d_*.png
+      # (основная съёмка, в свою очередь, их не трогает). Повтор push — если задания публикуют одновременно.
+      - name: Publish to screenshots branch
+        if: steps.changes.outputs.shoot == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          DEST: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+          TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          ls shots/probe3d_*.png >/dev/null 2>&1 || { echo "Нет кадров пробы 3D"; exit 0; }
+          mkdir /tmp/pub && cd /tmp/pub
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          publish() {
+            if git fetch -q --depth 1 origin screenshots 2>/dev/null; then
+              git checkout -q -B screenshots FETCH_HEAD
+            else
+              git checkout -q --orphan screenshots
+              git rm -rq --cached . 2>/dev/null || true
+            fi
+            mkdir -p "$DEST" && rm -f "$DEST"/probe3d_*.png
+            cp "$GITHUB_WORKSPACE"/shots/probe3d_*.png "$DEST"/
+            echo "${HEAD_SHA}" > "$DEST/probe3d_commit.txt"
+            git add -A
+            git commit -q -m "Кадры пробы 3D ${DEST} (${HEAD_SHA::7})" || return 0
+            git push -q origin screenshots
+          }
+          for i in 1 2 3 4 5; do publish && exit 0; sleep $((i * 3)); done
+          echo "Не удалось опубликовать кадры пробы 3D" && exit 1
