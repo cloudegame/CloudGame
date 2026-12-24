@@ -44,7 +44,9 @@ func test_parse_seed() -> void:
 func test_params() -> void:
 	var p := Setup.params(7, 3, Setup.DEFAULT_SIZE)
 	runner._check(p["seed"] == 7 and p["continents"] == 3, "seed и континенты в параметрах")
-	runner._check(p["width"] == WorldParams.DEFAULT_WIDTH and p["height"] == WorldParams.DEFAULT_HEIGHT, "обычный размер")
+	runner._check(
+		p["width"] == WorldParams.DEFAULT_WIDTH and p["height"] == WorldParams.DEFAULT_HEIGHT, "обычный размер"
+	)
 	runner._check(Setup.params(1, 99, 99)["continents"] == Setup.CONTINENTS_MAX, "континентов не больше предела")
 	runner._check(Setup.params(1, 1, 99)["width"] == Setup.SIZES[-1][1], "номер размера за пределом — последний")
 	for s in Setup.SIZES:
