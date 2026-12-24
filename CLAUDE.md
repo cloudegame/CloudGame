@@ -43,7 +43,10 @@ godot --headless -s res://tests/animal_balance.gd # численность жи�
 godot --headless -s res://tests/history_run.gd   # ночной прогон истории: 5 миров × 200 лет, отчёт и тревоги (-- --years=20 --out=/tmp/h)
 godot --headless -s res://tests/long_run_probe.gd # долгий замер скорости и памяти: шаги по десятилетиям, «рывки» по системам (-- --seed=4 --years=200)
 godot --path .                                 # запустить игру
+godot --headless --path launcher -s res://tests/run_tests.gd   # тесты лаунчера (#194; перед первым — godot --headless --path launcher --import)
+godot --path launcher -- --screenshot=/abs/launcher.png [--channel=test | --offline]  # кадр лаунчера без сети
 ```
+Лаунчер — отдельный проект `launcher/` (`ObserverLauncher.exe`): скачивает и обновляет игру из GitHub Releases (каналы «Стабильная» — `v*`, «Тестовая» — `nightly`). Меняешь лаунчер — увеличь `LAUNCHER_VERSION` в `launcher/scripts/release_logic.gd`: старые лаунчеры покажут «Есть новый лаунчер».
 
 ## Скорость и память (бенчмарк)
 `tests/benchmark.gd` меряет генерацию мира 512×256, средний шаг дня / первого дня месяца / первого дня года через планировщик (seed 1–3, по 3 года) и память (один мир, пик процесса):

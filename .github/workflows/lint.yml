@@ -19,10 +19,10 @@ jobs:
       - name: Install gdtoolkit
         run: pip install "gdtoolkit==4.*"
       - name: gdlint
-        run: gdlint scripts tests
+        run: gdlint scripts tests launcher/scripts launcher/tests
       - name: gdformat --check
         run: |
-          if ! gdformat --check --line-length=120 scripts tests; then
-            echo "::error::Код не отформатирован. Выполни локально: gdformat --line-length=120 scripts tests"
+          if ! gdformat --check --line-length=120 scripts tests launcher/scripts launcher/tests; then
+            echo "::error::Код не отформатирован. Выполни локально: gdformat --line-length=120 scripts tests launcher/scripts launcher/tests"
             exit 1
           fi
