@@ -58,6 +58,27 @@ jobs:
           godot --headless --export-release "Windows Desktop" build/windows/${EXPORT_NAME}.exe
           ls -la build/windows
 
+      # Лаунчер (#194) — отдельный маленький проект launcher/: свои тесты и свой .exe.
+      # launcher-version.txt — номер версии лаунчера (LAUNCHER_VERSION): по нему старые лаунчеры
+      # пишут «Есть новый лаунчер».
+      - name: Launcher tests and export
+        shell: bash
+        run: |
+          godot --headless --path launcher --import
+          set +e
+          godot --headless --path launcher -s res://tests/run_tests.gd 2>&1 | tee launcher_test.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -ne 0 ]; then echo "::error::Тесты лаунчера провалены (код $code)"; exit 1; fi
+          if grep -qE "SCRIPT ERROR|Parse Error" launcher_test.log; then
+            echo "::error::В тестах лаунчера ошибки скриптов"; grep -m 5 -E -A2 "SCRIPT ERROR|Parse Error" launcher_test.log; exit 1
+          fi
+          mkdir -p build/launcher
+          godot --headless --path launcher --export-release "Windows Desktop" "$GITHUB_WORKSPACE/build/launcher/ObserverLauncher.exe"
+          sed -n 's/^const LAUNCHER_VERSION := \([0-9]*\).*/\1/p' launcher/scripts/release_logic.gd > build/launcher/launcher-version.txt
+          if ! grep -qE '^[0-9]+$' build/launcher/launcher-version.txt; then echo "::error::Не найден LAUNCHER_VERSION"; exit 1; fi
+          ls -la build/launcher
+
       # .exe выкладываем только для main, тегов и ручного запуска: в pull request'е экспорт лишь
       # проверяется, а файл никому не нужен и зря тратит квоту хранилища артефактов (#82).
       # Сбой выгрузки (например, кончилась квота) не валит сборку: тесты и экспорт — главное,
@@ -70,7 +91,9 @@ jobs:
         with:
           retention-days: 7
           name: ${{ env.EXPORT_NAME }}-windows
-          path: build/windows/
+          path: |
+            build/windows/
+            build/launcher/
 
       - name: Warn if upload failed
         if: steps.upload.outcome == 'failure'
@@ -105,11 +128,18 @@ jobs:
           body: |
             Автоматическая тестовая сборка из основной ветки — коммит ${{ github.sha }}.
             Скачайте ObserverGame.exe ниже и запустите. Перезаписывается при каждом изменении main.
-          files: build/windows/${{ env.EXPORT_NAME }}.exe
+            Или скачайте один раз ObserverLauncher.exe: он сам скачивает и обновляет игру (канал «Тестовая»).
+          files: |
+            build/windows/${{ env.EXPORT_NAME }}.exe
+            build/launcher/ObserverLauncher.exe
+            build/launcher/launcher-version.txt
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/windows/${{ env.EXPORT_NAME }}.exe
+          files: |
+            build/windows/${{ env.EXPORT_NAME }}.exe
+            build/launcher/ObserverLauncher.exe
+            build/launcher/launcher-version.txt
           generate_release_notes: true
