@@ -30,6 +30,15 @@ GREEN = "#5b7f3a"
 STRAW = "#d8b65a"
 TERRACOTTA = "#b5583a"
 SKY = "#6f98b0"
+SKY_DARK = "#4f7488"  # плавники рыбы
+FISH = "#8fb0bc"  # серебристо-голубая рыба
+THATCH = "#b8924e"  # ветки и сухая трава на шалаше
+HIDE = "#b9875a"  # выделанная шкура
+HIDE_LIGHT = "#dcb486"  # мездра светлее к середине
+FLEECE = "#f6efdf"  # руно овцы
+# Руно овцы — облачко из кругов (x, y, r): сначала чёрные круги, поверх — светлые на 1.2 меньше, остаётся
+# только внешний контур.
+FLEECE_OUT = ((16.4, 25.6, 4.2), (21, 23.4, 4.6), (26, 24.4, 4.2), (29, 27.6, 3.6), (25, 30, 4), (19.6, 30, 4))
 SW = 2.0  # толщина чернильной линии рисунка (в единицах viewBox 48)
 
 
@@ -124,6 +133,55 @@ TECH = {
             for side in (-1, 1)
         )
         + f'<ellipse cx="24" cy="12" rx="2" ry="3.4" fill="{STRAW}" {stroke(INK, 1.1)}/>',
+    ),
+    "fishing": (
+        "Рыболовство: рыба выпрыгивает из волн",
+        f'<path d="M10.5 33.5 Q14 31 17.5 33.5 T24.5 33.5 T31.5 33.5 T37.5 33.5" fill="none" {stroke(SKY, 1.8)}/>'
+        f'<path d="M14 37.5 Q17 35.5 20 37.5 T26 37.5 T32 37.5" fill="none" {stroke(SKY, 1.3)} opacity="0.75"/>'
+        '<g transform="rotate(-20 23 22)">'
+        f'<path d="M20 17.4 L22.4 13.4 L26.6 16.8 Z" fill="{SKY_DARK}" {stroke(INK, 1.1)}/>'
+        f'<path d="M16 22 L10 16.6 L11.8 22 L10 27.4 Z" fill="{SKY_DARK}" {stroke(INK, 1.2)}/>'
+        f'<path d="M34 22 C30 16.4 20.5 16 15.5 22 C20.5 28 30 27.6 34 22 Z" fill="{FISH}" {stroke(INK, 1.4)}/>'
+        f'<path d="M31 23.6 C27 26.2 20.5 26.2 17.6 23.8" fill="none" {stroke("#dde7e6", 1.3)}/>'
+        f'<path d="M27 18.8 Q25.4 22 27 25.2" fill="none" {stroke(INK, 1)}/>'
+        f'<circle cx="30.2" cy="20.6" r="1.15" fill="{INK}"/>'
+        "</g>",
+    ),
+    "shelters": (
+        "Шалаши: шалаш из жердей, крытый ветками",
+        f'<path d="M10 36 H38" {stroke(WOOD, 1.8)}/>'
+        f'<path d="M12.5 36 L24 14 L35.5 36 Z" fill="{THATCH}" {stroke(INK, 1.6)}/>'
+        '<path d="M24 14 L35.5 36 H29.5 Z" fill="#000" opacity="0.14"/>'
+        f'<path d="M19.8 23.6 L22.6 19.8 M17.4 28.8 L21.2 24 M15.2 34 L19.4 28.6 M28.2 23.6 L25.4 19.8 '
+        f'M30.6 28.8 L26.8 24 M32.8 34 L28.6 28.6" {stroke("#8a6a2a", 1.1)}/>'
+        f'<path d="M20 36 Q24 25 28 36 Z" fill="#4a3322" {stroke(INK, 1.3)}/>'
+        f'<path d="M24.6 15.2 L21.4 9.2 M23.4 15.2 L26.6 9.2" {stroke(WOOD, 2.2)}/>',
+    ),
+    "hides": (
+        "Обработка шкур: шкура, растянутая на раме из жердей",
+        f'<path d="M13 12.5 V36.5 M35 12.5 V36.5 M11.5 14 H36.5 M11.5 35 H36.5" {stroke(WOOD, 2.4)}/>'
+        f'<path d="M15 15.8 L13 14 M33 15.8 L35 14 M15 32.2 L13 35 M33 32.2 L35 35 M17 24 H13 M31 24 H35 '
+        f'M24 34 V35" {stroke(INK, 0.9)}/>'
+        '<path d="M22 16.2 L24 14.6 L26 16.2 C28 16.6 29.5 17.5 30.5 17.2 L33 15.8 L32 18.8 C30.8 20.5 30.8 22 '
+        '31 24 C31.2 26 30.8 27.6 32 29.2 L33 32.2 L30.5 30.8 C29 30.4 27.5 31.4 26 31.8 L24 34 L22 31.8 '
+        'C20.5 31.4 19 30.4 17.5 30.8 L15 32.2 L16 29.2 C17.2 27.6 16.8 26 17 24 C17.2 22 17.2 20.5 16 18.8 '
+        f'L15 15.8 L17.5 17.2 C18.5 17.5 20 16.6 22 16.2 Z" fill="{HIDE}" {stroke(INK, 1.4)}/>'
+        f'<ellipse cx="23.4" cy="23.6" rx="4.2" ry="5.6" fill="{HIDE_LIGHT}" opacity="0.85"/>'
+        '<path d="M29.4 20.4 C29.8 23 29.8 25.6 29.4 28" fill="none" stroke="#000" stroke-width="1.4" '
+        'stroke-linecap="round" opacity="0.15"/>',
+    ),
+    "herding": (
+        "Скотоводство: овца и пастуший посох",
+        f'<path d="M32.5 37 V16.5 C32.5 11.2 26.4 11.2 26.4 15.4" fill="none" {stroke(WOOD, 2.4)}/>'
+        f'<path d="M17.5 31 V36.6 M21.5 32 V37.2 M25.5 31.5 V36.8 M28.5 30.5 V35.8" {stroke(INK, 1.8)}/>'
+        + "".join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{INK}"/>' for x, y, r in FLEECE_OUT)
+        + "".join(f'<circle cx="{x}" cy="{y}" r="{r - 1.2}" fill="{FLEECE}"/>' for x, y, r in FLEECE_OUT)
+        + '<path d="M29.6 26 C30.4 28.4 28.6 31 26 31.6 C24 33 21 32.8 19.6 31.6" fill="none" stroke="#000" '
+        'stroke-width="1.6" stroke-linecap="round" opacity="0.13"/>'
+        f'<ellipse cx="12.8" cy="24.6" rx="3" ry="3.9" transform="rotate(-25 12.8 24.6)" fill="#4a3a2e" '
+        f'{stroke(INK, 1.1)}/>'
+        f'<path d="M14.6 21.6 L17.6 20.6" {stroke(INK, 1.6)}/>'
+        '<circle cx="12.4" cy="23.6" r="0.7" fill="#f4e8c8"/>',
     ),
     "pottery": (
         "Гончарство: глиняный горшок с узором",

@@ -122,7 +122,18 @@ const NATURE_CHRONICLE := [
 	["309, зима", "Река замёрзла до дна в верховьях.", "disaster/cold_winter"],
 	["271, весна", "Великий разлив: вода дошла до стен Велеграда.", "stat/river"],
 ]
-const TECH_ICONS := ["fire", "gathering", "hunting", "farming", "pottery", "copper"]
+const TECH_ICONS := [
+	"fire",
+	"gathering",
+	"hunting",
+	"fishing",
+	"shelters",
+	"hides",
+	"pottery",
+	"farming",
+	"herding",
+	"copper",
+]
 const ERA_ICONS := ["clan", "tribe", "first_farmers", "copper_age"]
 const DISASTER_ICONS := ["drought", "cold_winter"]
 const STAT_ICONS := [
@@ -161,6 +172,10 @@ const ICON_CAPTIONS := {
 	"gathering": "собирательство",
 	"hunting": "охота",
 	"farming": "земледелие",
+	"fishing": "рыболовство",
+	"shelters": "шалаши",
+	"hides": "обработка шкур",
+	"herding": "скотоводство",
 	"pottery": "гончарство",
 	"copper": "медь",
 	"clan": "родовая община",
