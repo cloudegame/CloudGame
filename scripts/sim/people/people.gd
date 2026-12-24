@@ -1234,7 +1234,7 @@ func split(c, cell: Vector2i):
 	d.founded_year = year
 	apply_techs(d)
 	communities.append(d)
-	var from_place: String = c.settlement.name if c.settlement != null else c.name
+	var from_place: String = c.settlement.name if c.settlement != null else ""  # пусто — род без поселения
 	var s = null
 	if d.farms:
 		s = _settle(d, environment(cell), false)

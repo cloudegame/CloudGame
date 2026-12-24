@@ -43,7 +43,10 @@ godot --headless -s res://tests/animal_balance.gd # численность жи�
 godot --headless -s res://tests/history_run.gd   # ночной прогон истории: 5 миров × 200 лет, отчёт и тревоги (-- --years=20 --out=/tmp/h)
 godot --headless -s res://tests/long_run_probe.gd # долгий замер скорости и памяти: шаги по десятилетиям, «рывки» по системам (-- --seed=4 --years=200)
 godot --path .                                 # запустить игру
+godot --headless --path launcher -s res://tests/run_tests.gd   # тесты лаунчера (#194; перед первым — godot --headless --path launcher --import)
+godot --path launcher -- --screenshot=/abs/launcher.png [--channel=test | --offline]  # кадр лаунчера без сети
 ```
+Лаунчер — отдельный проект `launcher/` (`ObserverLauncher.exe`): скачивает и обновляет игру из GitHub Releases (каналы «Стабильная» — `v*`, «Тестовая» — `nightly`). Меняешь лаунчер — увеличь `LAUNCHER_VERSION` в `launcher/scripts/release_logic.gd`: старые лаунчеры покажут «Есть новый лаунчер».
 
 ## Скорость и память (бенчмарк)
 `tests/benchmark.gd` меряет генерацию мира 512×256, средний шаг дня / первого дня месяца / первого дня года через планировщик (seed 1–3, по 3 года) и память (один мир, пик процесса):
@@ -87,6 +90,7 @@ godot --path . -- --screenshot=res://shots/political.png --seed=4 --days=72000 -
 godot --path . -- --screenshot=res://shots/state_card.png --seed=4 --days=72000 --zoom=1.5 --focus=state --political --card=state  # карточка самого населённого государства (клик по его землям)
 godot --path . -- --screenshot=res://shots/legend.png --seed=1 --days=72000 --political --legend  # легенда карты (клавиша L; без --political — природная)
 godot --path . -- --screenshot=res://shots/capital.png --seed=4 --days=72000 --zoom=8 --focus=capital [--night]  # столица вблизи (--focus=chiefdom — ставка вождя союза племён)
+godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new]                    # главное меню (--view=new — страница «Новый мир»)
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess
@@ -95,7 +99,7 @@ godot --path . -- --state-showcase --screenshot=res://shots/state.png [--view=ca
 godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water]            # лаборатория природы художника
 godot --path . -- --ui-lab --screenshot=res://shots/ui_overview.png [--view=state]          # лаборатория интерфейса
 ```
-Игра открывается на карте мира; прототип деревни (вселение) запускается только с `--prototype`.
+Игра без аргументов открывается главным меню («Новый мир» → карта мира); с любыми аргументами мира (`--seed`, `--screenshot`, …) — сразу на карте мира, как раньше. Прототип деревни (вселение) запускается только с `--prototype`.
 Локально нужно окно (видеокарта). **В облаке скриншоты снимает GitHub**: workflow «Screenshots» (`.github/workflows/screenshots.yml`) на каждый pull request и push в `main` запускает игру с программной отрисовкой и кладёт PNG в ветку `screenshots`: папка `pr-<номер PR>/` или `main/`. Посмотреть (картинку можно открыть инструментом чтения файлов):
 ```
 git fetch --depth 1 origin screenshots

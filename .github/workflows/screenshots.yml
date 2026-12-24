@@ -62,6 +62,9 @@ jobs:
           }
           # Карта мира (версия 0.1): целиком и приближение к берегу у центра карты.
           shoot world --seed=1 --days=40
+          # Главное меню (#187): кнопки меню и страница «Новый мир» (seed, континенты, размер, «Скопировать seed»).
+          shoot menu --menu
+          shoot menu_new_world --menu --view=new
           shoot world_close --seed=1 --days=40 --zoom=2
           # Генерация мира (этап B): ещё два seed и мир с четырьмя континентами.
           shoot world_seed2 --seed=2
@@ -228,6 +231,20 @@ jobs:
           shoot state_shrine --state-showcase --view=shrine
           shoot state_catalog --state-showcase --view=catalog
           shoot state_capital_night --state-showcase --view=capital --night
+          # Лаунчер (#194) — отдельный проект launcher/: окно без сети на примере ответа GitHub.
+          godot --headless --path launcher --import > logs/launcher_import.log 2>&1 || true
+          for v in stable test offline; do
+            name="launcher_$v"; extra="--channel=$v"
+            [ "$v" = offline ] && extra="--offline"
+            code=0
+            timeout 60 xvfb-run -a -s "-screen 0 800x540x24" godot --path launcher --rendering-driver opengl3 -- \
+              --screenshot="$PWD/shots/$name.png" $extra > "logs/$name.log" 2>&1 || code=$?
+            if [ "$code" -ne 0 ] || [ ! -s "shots/$name.png" ] || grep -qE "SCRIPT ERROR|Parse Error" "logs/$name.log"; then
+              echo "::error::Кадр $name не снят"; tail -n 20 "logs/$name.log"; failed="$failed $name"
+            else
+              echo "Снят кадр $name"
+            fi
+          done
           ls -la shots
           if [ -n "$failed" ]; then
             echo "::error::Не сняты кадры:$failed"

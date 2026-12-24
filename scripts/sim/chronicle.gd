@@ -178,8 +178,13 @@ static func what(e: Dictionary) -> String:
 		SETTLED:
 			t = "%s осел и основал поселение %s" % [n, place]
 		SPLIT:
-			var from: String = e.get("from_place", n)
-			t = "часть рода (%d чел.) ушла из %s и основала поселение %s — %s" % [e.get("size", 0), from, place, other]
+			# Названия не склоняются, поэтому стоят после слова-определения: «из поселения Бахейм» (#185).
+			var from: String = e.get("from_place", "")
+			t = "часть рода (%d чел.) " % e.get("size", 0)
+			t += ("ушла из поселения %s" % from) if from != "" else ("отделилась от рода %s" % n)
+			if place != "":
+				t += " и основала поселение %s" % place
+			t += " — %s" % other
 		TECH:
 			t = "%s освоил %s" % [n, e.get("tech_acc", e.get("tech", ""))]
 		FAMINE:
@@ -206,12 +211,13 @@ static func what(e: Dictionary) -> String:
 			if place != "":
 				t += " вместе с поселением %s" % place
 		RULER_CHANGED:
-			var who := "правительница" if e.get("female", false) else "правитель"
-			t = "%s: после смерти %s" % [sn, e.get("old_ruler", "")]
+			# Имена не склоняются: «умер правитель Давуш», а не «после смерти Давуш» (#185).
+			var old_female: bool = e.get("old_female", false)
+			t = "%s: %s %s" % [sn, "умерла правительница" if old_female else "умер правитель", e.get("old_ruler", "")]
 			if e.has("reign"):
-				var ruled := "правила" if e.get("old_female", false) else "правил"
-				t += " (%s %s)" % [ruled, _years(int(e["reign"]))]
-			t += " %s — %s" % [who, e.get("ruler", "")]
+				t += " (%s %s)" % ["правила" if old_female else "правил", _years(int(e["reign"]))]
+			var who := "новая правительница" if e.get("female", false) else "новый правитель"
+			t += ", %s — %s" % [who, e.get("ruler", "")]
 			if e.get("no_heir", false):
 				t += "; наследника не осталось — смута"
 			if not e.get("same_clan", true):

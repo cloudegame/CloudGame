@@ -290,7 +290,14 @@ func test_ruler_succession() -> void:
 	var ev: Array = w.chronicle.of_kind(Chronicle.RULER_CHANGED)
 	runner._check(not ev.is_empty() and ev[-1]["old_ruler"] == old_name, "смена правителя — в летописи")
 	if not ev.is_empty():
-		runner._check(Chronicle.text(ev[-1]).contains("после смерти " + old_name), Chronicle.text(ev[-1]))
+		var line := Chronicle.text(ev[-1])
+		runner._check(
+			line.contains("умер правитель " + old_name) or line.contains("умерла правительница " + old_name), line
+		)
+		runner._check(not line.contains("после смерти"), "имя правителя не после «после смерти» (#185): " + line)
+		runner._check(
+			line.contains("правитель — ") or line.contains("правительница — "), "новый правитель назван: " + line
+		)
 	# Род правителя вышел из государства — наследник из рода столицы, новая династия.
 	var other := -1
 	for id in s.members:
