@@ -104,12 +104,12 @@ var ambience: NatureAmbience  # фон природы (#65): звук биома
 var ambience_pick := WorldAmbience.new()  # какой звук биома играть (без «дребезга» на границах биомов)
 var settlement_sound: SettlementAmbience  # звуки поселения у центра экрана (K2, #175)
 var place_heard = null  # чьё поселение слышно (Community) или null
-var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
 var ui_sounds: UiSounds  # звуки интерфейса (K2, #175)
 var ui_events := UiEvents.new()  # какие звуки интерфейса играть: изменения состояния интерфейса за кадр
-var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
+var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
+var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
