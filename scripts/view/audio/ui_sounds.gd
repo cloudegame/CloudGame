@@ -29,6 +29,7 @@ const EVENTS := {
 }
 const POLYPHONY := 3  # сколько копий одного звука могут звучать разом (быстрые клики)
 
+var counts := {}  # событие -> сколько раз прозвучало (для тестов подключения, #175)
 var _players := {}  # событие -> AudioStreamPlayer
 var _last := {}  # событие -> время последнего звучания (с)
 
@@ -49,6 +50,7 @@ func play(event: String, now: float = -1.0) -> bool:
 	if not can_play(_last.get(event, -1000.0), now, info["gap"]):
 		return false
 	_last[event] = now
+	counts[event] = int(counts.get(event, 0)) + 1
 	var player := _player(event)
 	if player == null:
 		return false

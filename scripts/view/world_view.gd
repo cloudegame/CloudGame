@@ -22,6 +22,10 @@ const CampLayer = preload("res://scripts/view/camp_layer.gd")
 const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
+const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience.gd")
+const SettlementPick = preload("res://scripts/view/audio/settlement_pick.gd")
+const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
+const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
 const DayCycle = preload("res://scripts/view/day_cycle.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
@@ -98,8 +102,14 @@ var label_layer: Node2D  # подписи (в координатах экран�
 var hud: WorldHud  # панель времени, режим карты, сведения о клетке (стиль наблюдателя, #62)
 var ambience: NatureAmbience  # фон природы (#65): звук биома под камерой, громкость по масштабу
 var ambience_pick := WorldAmbience.new()  # какой звук биома играть (без «дребезга» на границах биомов)
+var settlement_sound: SettlementAmbience  # звуки поселения у центра экрана (K2, #175)
+var place_heard = null  # чьё поселение слышно (Community) или null
+var ui_sounds: UiSounds  # звуки интерфейса (K2, #175)
+var ui_events := UiEvents.new()  # какие звуки интерфейса играть: изменения состояния интерфейса за кадр
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
+var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
+var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
 var _label_view := Transform2D()  # преобразование камеры, для которого посчитаны _shown
 var _label_screen := Vector2.ZERO
@@ -285,6 +295,7 @@ func _process(delta: float) -> void:
 		day_cycle.advance(delta)
 		_update_terrain(TERRAIN_BUDGET_MS)
 		_update_ambience(delta)
+		_update_ui_sounds()
 	_update_hud(mouse_cell)
 	_redraw()
 
@@ -297,8 +308,87 @@ func _update_ambience(delta: float) -> void:
 		add_child(ambience)
 	var c := camera.position / CELL_PX
 	ambience.set_biome(ambience_pick.update(WorldAmbience.sound_at(world.map, Vector2i(c.floor())), delta))
-	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x))
+	var heard := _update_settlement_sound()
+	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x) * SettlementAmbience.nature_duck(heard))
 	ambience.set_hour(day_cycle.hour)
+
+
+## Звуки поселения или стоянки, ближайшей к центру экрана (K2, #175): эпоха, размер, занятия, час.
+## Перенастраиваются при смене поселения и раз в месяц мира, громкость — каждый кадр. Возвращает громкость 0…1.
+func _update_settlement_sound() -> float:
+	if settlement_sound == null:
+		settlement_sound = SettlementAmbience.new()
+		add_child(settlement_sound)
+	var z := camera.zoom.x
+	var picked: Array = [null, INF]
+	if SettlementAmbience.zoom_gain(z) > 0.0:
+		picked = nearest_community(
+			world.people.alive_communities(),
+			get_viewport().get_canvas_transform(),
+			get_viewport_rect().size,
+			SettlementAmbience.DIST_SILENT
+		)
+	var c = picked[0]
+	if c == null:
+		place_heard = null
+		settlement_sound.set_gain(0.0)
+		return 0.0
+	if c != place_heard or world.people.months != _place_month:
+		place_heard = c
+		_place_month = world.people.months
+		settlement_sound.set_place(c.era, c.headcount(), c.professions)
+	settlement_sound.set_hour(day_cycle.hour)
+	settlement_sound.set_gain(SettlementAmbience.audible_gain(z, picked[1], c.headcount()))
+	return settlement_sound.gain
+
+
+## Община, чья стоянка ближе всего к центру экрана, и расстояние до неё (доли половины меньшей стороны экрана):
+## [Community, dist_frac] или [null, INF], если ни одной не ближе max_frac. view — преобразование мира в экран.
+static func nearest_community(communities: Array, view: Transform2D, screen: Vector2, max_frac := INF) -> Array:
+	var points: Array = []
+	for c in communities:
+		points.append(view * ((Vector2(c.cell) + Vector2(0.5, 0.5)) * CELL_PX))
+	var best: Array = SettlementPick.nearest(points, screen, max_frac)
+	return [communities[best[0]] if best[0] >= 0 else null, best[1]]
+
+
+## Звуки интерфейса (K2, #175): что изменилось за кадр (пауза, скорость, режим карты, карточка, летопись),
+## а если ничего — щелчок нажатой кнопки.
+func _update_ui_sounds() -> void:
+	if ui_sounds == null:
+		ui_sounds = UiSounds.new()
+		add_child(ui_sounds)
+	for e in ui_events.events(ui_state(), _ui_clicked):
+		ui_sounds.play(e)
+	_ui_clicked = false
+
+
+## Состояние интерфейса для звуков (UiEvents): время, режим карты, легенда, открытая карточка и её летопись.
+func ui_state() -> Dictionary:
+	var card = people_layer.card
+	var key := ""
+	var chronicle := 0
+	if card != null and card.visible:
+		if card.state != null:
+			key = "s%d" % card.state.id
+			chronicle = world.chronicle.state_count(card.state.id)
+		elif card.community != null:
+			key = "c%d" % card.community.id
+			chronicle = world.chronicle.community_count(card.community.id)
+	return {
+		"paused": time.paused,
+		"speed": time.speed_index,
+		"political": state_layer.political,
+		"legend": hud.legend.visible,
+		"card": key,
+		"chronicle": chronicle,
+	}
+
+
+## Нажатие кнопки панели или карточки (не клик по карте): для щелчка click.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_ui_clicked = _ui_clicked or get_viewport().gui_get_hovered_control() is BaseButton
 
 
 ## Сколько местности видно на этом масштабе: 0 — только карта, 1 — только местность.
