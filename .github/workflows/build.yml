@@ -102,9 +102,56 @@ jobs:
           echo "### ⚠️ .exe собран, но не выложен: выгрузка артефакта не удалась (квота?)" >> "$GITHUB_STEP_SUMMARY"
 
       # Тестовая сборка «nightly» в Releases (разрешено владельцем 21.12): файлы релизов не тратят квоту артефактов.
-      # На каждый push в main старый релиз и тег nightly удаляются и создаются заново на текущем коммите.
-      - name: Remove previous nightly
+      # На push в main старый релиз и тег nightly удаляются и создаются заново на текущем коммите —
+      # но только если с прошлого nightly изменилась сама игра или лаунчер (#206). Коммиты, которые
+      # меняют только документы (журналы агентов в docs/, файлы .md) и служебные файлы .github/ (кроме этого
+      # build.yml), nightly не трогают: иначе лаунчер
+      # после каждого журнала заново качает игру (~100 МБ). Ручной запуск (workflow_dispatch) публикует всегда.
+      - name: Check if nightly needs update
+        id: nightly
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            // Файлы, которые не попадают в игру и лаунчер: документы и служебные workflow
+            // (сборку игры задаёт только этот файл, build.yml).
+            const isDocs = (f) => f.startsWith('docs/') || f.endsWith('.md')
+              || (f.startsWith('.github/') && f !== '.github/workflows/build.yml');
+            // Сравнение больше этого числа файлов считаем изменением игры (список файлов API может быть неполным).
+            const MAX_FILES = 100;
+            let publish = true;
+            let reason = 'ручной запуск';
+            if (context.eventName !== 'workflow_dispatch') {
+              try {
+                const rel = await github.rest.repos.getReleaseByTag({ owner, repo, tag: 'nightly' });
+                const old = rel.data.target_commitish;
+                const cmp = await github.rest.repos.compareCommitsWithBasehead({
+                  owner, repo, basehead: `${old}...${context.sha}`, per_page: MAX_FILES });
+                const files = cmp.data.files || [];
+                const names = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+                if (cmp.data.status !== 'ahead' && cmp.data.status !== 'identical') {
+                  reason = `прошлый nightly (${old.slice(0, 7)}) не предок текущего коммита (${cmp.data.status})`;
+                } else if (files.length >= MAX_FILES) {
+                  reason = `изменено ${files.length}+ файлов`;
+                } else if (names.every(isDocs)) {
+                  publish = false;
+                  reason = `с прошлого nightly (${old.slice(0, 7)}) изменились только документы`;
+                } else {
+                  reason = 'изменилась игра или лаунчер: ' + names.filter((f) => !isDocs(f)).slice(0, 5).join(', ');
+                }
+              } catch (e) {
+                reason = 'прошлый nightly не найден или не сравнивается: ' + e.message;
+              }
+            }
+            core.info((publish ? 'Публикуем nightly: ' : 'nightly не меняем: ') + reason);
+            if (!publish) {
+              await core.summary.addRaw(`nightly не пересоздан: ${reason}.\n`).write();
+            }
+            core.setOutput('publish', publish ? 'true' : 'false');
+
+      - name: Remove previous nightly
+        if: steps.nightly.outputs.publish == 'true'
         uses: actions/github-script@v7
         with:
           script: |
@@ -117,7 +164,7 @@ jobs:
             catch (e) { core.info('Тега nightly ещё нет'); }
 
       - name: Publish nightly
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: steps.nightly.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
@@ -127,7 +174,7 @@ jobs:
           make_latest: false
           body: |
             Автоматическая тестовая сборка из основной ветки — коммит ${{ github.sha }}.
-            Скачайте ObserverGame.exe ниже и запустите. Перезаписывается при каждом изменении main.
+            Скачайте ObserverGame.exe ниже и запустите. Перезаписывается, когда в main меняется игра или лаунчер (коммиты только в документах её не трогают).
             Или скачайте один раз ObserverLauncher.exe: он сам скачивает и обновляет игру (канал «Тестовая»).
           files: |
             build/windows/${{ env.EXPORT_NAME }}.exe

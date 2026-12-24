@@ -1,0 +1,25 @@
+; Отдельный проект пробы 3D (задача #184). Основная игра — в корне репозитория (рендерер Compatibility),
+; здесь — рендерер Forward+ (Vulkan). Godot не заходит в папку с собственным project.godot, поэтому
+; основной проект этих файлов не видит.
+
+config_version=5
+
+[application]
+
+config/name="Observer Game — проба 3D"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.4", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+environment/ssao/quality=2
+textures/default_filters/anisotropic_filtering_level=3

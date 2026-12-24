@@ -172,6 +172,49 @@ static func check_biome_zones(m) -> Dictionary:
 	}
 
 
+## Прямые широтные границы биомов (#197): граница между биомами «по климату» (тундра, тайга, леса, степь,
+## пустыни, джунгли, саванна), которая идёт строго по одной строке карты на run_len клеток и больше.
+## straight_share — доля таких границ среди всех границ этих биомов, longest_run — самая длинная, клеток.
+static func straight_biome_borders(m, run_len: int) -> Dictionary:
+	var climatic := PackedByteArray()
+	climatic.resize(WorldMap.BIOME_COUNT)
+	for b in [
+		WorldMap.BIOME_TUNDRA,
+		WorldMap.BIOME_TAIGA,
+		WorldMap.BIOME_MIXED_FOREST,
+		WorldMap.BIOME_BROADLEAF_FOREST,
+		WorldMap.BIOME_STEPPE,
+		WorldMap.BIOME_DESERT,
+		WorldMap.BIOME_JUNGLE,
+		WorldMap.BIOME_SAVANNA,
+		WorldMap.BIOME_HOT_DESERT,
+	]:
+		climatic[b] = 1
+	var w: int = m.width
+	var total := 0
+	var straight := 0
+	var longest := 0
+	for y in m.height - 1:
+		var run := 0
+		for x in w:
+			var a: int = m.biome[y * w + x]
+			var b: int = m.biome[(y + 1) * w + x]
+			var edge := a != b and climatic[a] == 1 and climatic[b] == 1
+			if x + 1 < w:
+				var c: int = m.biome[y * w + x + 1]
+				if a != c and climatic[a] == 1 and climatic[c] == 1:
+					total += 1
+			if edge:
+				total += 1
+				run += 1
+			if not edge or x == w - 1:
+				if run >= run_len:
+					straight += run
+				longest = maxi(longest, run)
+				run = 0
+	return {"straight_share": float(straight) / maxf(1.0, float(total)), "longest_run": longest}
+
+
 ## Форма континентов.
 ## coast_index — длина береговой линии (рёбра клеток) к длине берега «пиксельного круга» той же площади:
 ##   1.0 — круглое пятно, чем больше — тем изрезаннее берег.

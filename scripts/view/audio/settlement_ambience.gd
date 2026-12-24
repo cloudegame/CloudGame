@@ -9,7 +9,10 @@ extends Node
 ## 3. Час суток: ночью работа стихает, дети спят, у костра тихий разговор (PHASE_GAIN).
 ## 4. Размер: в большом поселении гул толпы вместо разговора у костра и всё громче (size_gain, crowd_share).
 ## 5. Масштаб камеры и расстояние от центра экрана до поселения — общая громкость (audible_gain).
-## Смена эпохи, часа или размера — плавный переход за FADE_SECONDS.
+## Смена поселения, эпохи или размера — плавный переход за FADE_SECONDS, смена часа суток — медленнее,
+## за PHASE_FADE_SECONDS (работа стихает к вечеру постепенно). Общая громкость (масштаб, расстояние, пауза)
+## меняется плавно (#200): set_gain задаёт цель, слышимая громкость gain_now идёт к ней за GAIN_SECONDS —
+## при приближении поселение проявляется, а не включается. Расчёт — без узлов и звука (mix_step).
 ##
 ## Использование:
 ##   var s := SettlementAmbience.new()
@@ -38,7 +41,9 @@ const LAYERS := [
 ]
 const ERAS := ["clan", "tribe", "farmers", "copper"]  # id эпох из data/tech/techs.json
 
-const FADE_SECONDS := 2.0  # длительность перехода между состояниями
+const FADE_SECONDS := 3.0  # длительность перехода между состояниями (другое поселение, эпоха, размер)
+const PHASE_FADE_SECONDS := 20.0  # переход от дня к вечеру и ночи — за столько секунд
+const GAIN_SECONDS := 2.0  # общая громкость проходит путь 0→1 за столько секунд
 const SILENT_LEVEL := 0.001  # уровень, ниже которого звук останавливается
 
 ## Громкость каждого слоя при полном уровне, дБ (сведение с фоном природы: природа ~ -2…-3 дБ).
@@ -149,13 +154,16 @@ var era := DEFAULT_ERA
 var population := 20.0
 var professions := {}
 var phase := "day"
-## Общая громкость 0..1 (масштаб камеры, расстояние, размер — audible_gain). 0 — все звуки остановлены.
+## Общая громкость 0..1, к которой идёт звук (масштаб камеры, расстояние, размер — audible_gain).
 var gain := 1.0
+## Слышимая общая громкость: плавно идёт к gain. 0 — все звуки остановлены.
+var gain_now := 0.0
 
 var _players := {}  # слой -> AudioStreamPlayer
 var _levels := {}  # слой -> текущий уровень 0..1
 var _targets := {}  # слой -> целевой уровень 0..1
 var _applied := {}  # слой -> уровень, уже выставленный плееру
+var _fade := FADE_SECONDS  # длительность текущего перехода уровней
 
 
 func _ready() -> void:
@@ -164,14 +172,32 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	for layer in mix_step(delta):
+		_apply(layer, _levels[layer])
+
+
+## Шаг микшера на delta секунд без звука: уровни идут к целям, общая громкость — к gain.
+## Возвращает слои, чью громкость нужно перевыставить.
+func mix_step(delta: float) -> Array:
+	var new_gain := move_toward(gain_now, gain, delta / GAIN_SECONDS)
+	if new_gain != gain_now:
+		gain_now = new_gain
+		_applied.clear()
+	var changed: Array = []
 	for layer in LAYERS:
 		var old_level: float = _levels.get(layer, 0.0)
-		var level := step_level(old_level, _targets.get(layer, 0.0), delta)
+		var level := step_level(old_level, _targets.get(layer, 0.0), delta, _fade)
 		if level == old_level and _applied.get(layer, -1.0) == level:
 			continue
 		_levels[layer] = level
 		_applied[layer] = level
-		_apply(layer, level)
+		changed.append(layer)
+	return changed
+
+
+## Громкость слоя сейчас, дБ (-80 — тишина).
+func db_of(layer: String) -> float:
+	return player_db(layer, _levels.get(layer, 0.0), gain_now)
 
 
 ## Поселение под камерой: эпоха общины, сколько в нём людей, занятия (id → доля взрослых; {} — по эпохе).
@@ -179,12 +205,14 @@ func set_place(p_era: String, p_population: float, p_professions: Dictionary = {
 	era = p_era if ERA_LAYERS.has(p_era) else DEFAULT_ERA
 	population = maxf(p_population, 0.0)
 	professions = p_professions.duplicate()
+	_fade = FADE_SECONDS
 	_retarget()
 
 
 func set_phase(value: String) -> void:
-	if PHASE_GAIN.has(value):
+	if PHASE_GAIN.has(value) and value != phase:
 		phase = value
+		_fade = PHASE_FADE_SECONDS
 		_retarget()
 
 
@@ -193,12 +221,9 @@ func set_hour(hour: float) -> void:
 	set_phase(NatureAmbience.phase_for_hour(hour))
 
 
-## Общая громкость 0..1: звуки перевыставляются в следующем кадре.
+## Общая громкость 0..1: слышимая громкость плавно идёт к ней за GAIN_SECONDS.
 func set_gain(value: float) -> void:
-	value = clampf(value, 0.0, 1.0)
-	if value != gain:
-		gain = value
-		_applied.clear()
+	gain = clampf(value, 0.0, 1.0)
 
 
 ## Текущий уровень слоя 0..1 (для лаборатории).
@@ -262,9 +287,9 @@ static func nature_duck(g: float) -> float:
 	return db_to_linear(NATURE_DUCK_DB * clampf(g, 0.0, 1.0))
 
 
-## Один шаг перехода: уровень идёт к цели с постоянной скоростью (весь путь 0→1 за FADE_SECONDS).
-static func step_level(level: float, target: float, delta: float) -> float:
-	return move_toward(level, target, delta / FADE_SECONDS)
+## Один шаг перехода: уровень идёт к цели с постоянной скоростью (весь путь 0→1 за seconds).
+static func step_level(level: float, target: float, delta: float, seconds := FADE_SECONDS) -> float:
+	return move_toward(level, target, delta / seconds)
 
 
 ## Громкость (дБ) слоя на уровне level при общей громкости g (равномощная кривая, как у природы);
@@ -280,7 +305,7 @@ func _retarget() -> void:
 
 
 func _apply(layer: String, level: float) -> void:
-	var db := player_db(layer, level, gain)
+	var db := player_db(layer, level, gain_now)
 	if db <= -80.0:
 		var silent: AudioStreamPlayer = _players.get(layer)
 		if silent != null and silent.playing:

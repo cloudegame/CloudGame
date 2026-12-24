@@ -30,7 +30,7 @@ var map
 var _pairs := {}  # пара родов (меньший id × 2^20 + больший) → уже менялись
 
 
-func _init(world_map) -> void:
+func _init(world_map = null) -> void:
 	map = world_map
 
 

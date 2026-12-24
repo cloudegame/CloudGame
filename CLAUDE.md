@@ -33,6 +33,7 @@ docs/           дизайн-документ
 4. Новые механики симуляции покрываются тестами в `tests/run_tests.gd` (или в новых файлах тестов, подключённых туда же). Каждый тест в конце (и перед ранним `return`) вызывает `_done()`: тест, который до него не дошёл (ошибка выполнения), считается проваленным. Сборка «Build» также падает, если в выводе тестов есть `SCRIPT ERROR`.
 5. Комментарии в коде по-русски, имена переменных и функций по-английски.
 6. Числа баланса держи константами вверху файла, а не магическими числами в коде.
+7. **Сохранения (#188).** Мир сохраняется целиком сам: `scripts/sim/save_codec.gd` обходит все переменные объектов мира. Поэтому у классов симуляции `_init` должен работать без аргументов (все аргументы — со значением по умолчанию, пустой объект ничего не считает); Callable в переменных мира не храни (подписки планировщика — в `GameWorld.rewire()`, лишнее — в константу класса `SAVE_SKIP`). Если старые сохранения после изменения уже не подходят, увеличь `FORMAT_VERSION` в `save_codec.gd`. Тест `test_save` сверяет мир после загрузки с миром без сохранения.
 
 ## Команды
 ```
@@ -90,7 +91,8 @@ godot --path . -- --screenshot=res://shots/political.png --seed=4 --days=72000 -
 godot --path . -- --screenshot=res://shots/state_card.png --seed=4 --days=72000 --zoom=1.5 --focus=state --political --card=state  # карточка самого населённого государства (клик по его землям)
 godot --path . -- --screenshot=res://shots/legend.png --seed=1 --days=72000 --political --legend  # легенда карты (клавиша L; без --political — природная)
 godot --path . -- --screenshot=res://shots/capital.png --seed=4 --days=72000 --zoom=8 --focus=capital [--night]  # столица вблизи (--focus=chiefdom — ставка вождя союза племён)
-godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new]                    # главное меню (--view=new — страница «Новый мир»)
+godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new|load]               # главное меню (--view=new — «Новый мир», load — список сохранений)
+godot --path . -- --screenshot=res://shots/saves.png --seed=1 --days=3600 --saves              # сохранения в игре: быстрое и новое, список поверх карты
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день
 godot --path . -- --prototype --screenshot=res://shots/night.png --ticks=120 --seed=1      # прототип, ночь
 godot --path . -- --prototype --screenshot=res://shots/possess.png --ticks=120 --seed=1 --possess

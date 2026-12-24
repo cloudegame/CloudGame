@@ -145,9 +145,9 @@ func test_sea_label_avoids_land() -> void:
 
 
 ## При отдалении подписей заметно меньше, но континенты и океаны есть; при приближении появляются мелкие.
-## Мир seed 2: в нём есть реки длиннее своей подписи издалека (в seed 1 после #56 таких нет).
+## Мир seed 3: в нём есть реки длиннее своей подписи издалека (в seed 1 после #56 и в seed 2 после #197 таких нет).
 func test_labels_fewer_when_far() -> void:
-	var m = GameWorld.new({"seed": 2}).map
+	var m = GameWorld.new({"seed": 3}).map
 	var far := {}
 	var near := {}
 	var far_total := 0

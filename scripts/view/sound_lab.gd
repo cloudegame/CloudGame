@@ -356,10 +356,10 @@ func _nature_status() -> String:
 func _settlement_status() -> String:
 	var now := [ERA_NAMES[era], population, PHASE_NAMES[settlement.phase], _clock(), JOB_NAMES[jobs]]
 	var lines := ["Сейчас: %s · %d чел. · %s (%s) · занятия: %s" % now]
-	var duck_db := linear_to_db(SettlementAmbience.nature_duck(settlement.gain))
+	var duck_db := linear_to_db(SettlementAmbience.nature_duck(settlement.gain_now))
 	var gains := [zoom, SettlementAmbience.zoom_gain(zoom) * 100, SettlementAmbience.size_gain(population) * 100]
 	lines.append("Масштаб %.1f: слышно %3d%% · размер %3d%%" % gains)
-	lines.append("Поселение звучит на %3d%%, природа под ним тише на %.1f дБ" % [settlement.gain * 100, -duck_db])
+	lines.append("Поселение звучит на %3d%%, природа под ним тише на %.1f дБ" % [settlement.gain_now * 100, -duck_db])
 	lines.append("")
 	for layer in SettlementAmbience.LAYERS:
 		var level := settlement.level_of(layer)

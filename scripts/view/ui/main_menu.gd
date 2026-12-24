@@ -7,12 +7,15 @@ extends Control
 signal new_world(params: Dictionary)
 ## Нажата «Выход».
 signal quit_requested
+## Выбрано сохранение в списке «Загрузить» (#188): path — файл сохранения.
+signal load_world(path: String)
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const Setup = preload("res://scripts/view/ui/new_world_setup.gd")
 const Settings = preload("res://scripts/view/settings.gd")
 const SettingsPanel = preload("res://scripts/view/ui/settings_panel.gd")
 const KeysWindow = preload("res://scripts/view/ui/keys_window.gd")
+const SaveList = preload("res://scripts/view/ui/save_list.gd")
 
 const COLOR_BACKGROUND := Color("0b1d33")  # как море за картой мира
 const COLOR_GRID := Color(0.81, 0.9, 1.0, 0.07)  # градусная сетка старой карты на фоне
@@ -22,11 +25,13 @@ const MENU_WIDTH := 300.0  # ширина столбца кнопок главн
 const FORM_WIDTH := 460.0  # ширина листа «Новый мир»
 const TITLE_SIZE := 44
 const COPIED_TEXT := "Скопировано: %s"
-const SOON_LOAD := "Сохранения появятся в следующей версии (0.1.1)"
+const LOAD_TIP := "Продолжить сохранённый мир"
 const SETTINGS_TIP := "Звук, экран, клавиши, отчёт об ошибке"
 
 var main_page: Control
 var new_page: Control
+var load_page: Control
+var save_list: SaveList  # список сохранений на странице «Загрузить» (#188)
 var settings_page: Control
 var keys_page: Control
 var settings_panel: SettingsPanel  # страница «Настройки» (#189)
@@ -55,6 +60,8 @@ func _init() -> void:
 	column.add_child(main_page)
 	new_page = _build_new_page()
 	column.add_child(new_page)
+	load_page = _build_load_page()
+	column.add_child(load_page)
 	settings_page = _build_settings_page()
 	column.add_child(settings_page)
 	keys_page = _build_keys_page()
@@ -62,12 +69,16 @@ func _init() -> void:
 	show_page("main")
 
 
-## Показать страницу: "main" — кнопки меню, "new" — создание мира, "settings" — настройки, "keys" — клавиши.
+## Показать страницу: "main" — кнопки меню, "new" — создание мира, "load" — список сохранений,
+## "settings" — настройки, "keys" — клавиши.
 func show_page(page: String) -> void:
 	main_page.visible = page == "main"
 	new_page.visible = page == "new"
+	load_page.visible = page == "load"
 	settings_page.visible = page == "settings"
 	keys_page.visible = page == "keys"
+	if page == "load":
+		save_list.refresh()
 	if page == "new":
 		if seed_edit.text.strip_edges().is_empty():
 			seed_edit.text = str(Setup.random_seed(rng))
@@ -134,8 +145,8 @@ func _build_main_page() -> Control:
 	panel.add_child(list)
 	var new_button := _menu_button(list, "Новый мир", "")
 	new_button.pressed.connect(show_page.bind("new"))
-	load_button = _menu_button(list, "Загрузить", SOON_LOAD)
-	load_button.disabled = true
+	load_button = _menu_button(list, "Загрузить", LOAD_TIP)
+	load_button.pressed.connect(show_page.bind("load"))
 	settings_button = _menu_button(list, "Настройки", SETTINGS_TIP)
 	settings_button.pressed.connect(show_page.bind("settings"))
 	var quit_button := _menu_button(list, "Выход", "")
@@ -241,6 +252,21 @@ func _build_new_page() -> Control:
 	create_button.pressed.connect(_create)
 	actions.add_child(create_button)
 	return wrap
+
+
+func _build_load_page() -> Control:
+	var wrap := CenterContainer.new()
+	save_list = SaveList.new()
+	save_list.closed.connect(show_page.bind("main"))
+	save_list.load_requested.connect(func(path: String) -> void: load_world.emit(path))
+	wrap.add_child(save_list)
+	return wrap
+
+
+## Мир из сохранения не загрузился: показать причину в списке.
+func show_load_error(text: String) -> void:
+	show_page("load")
+	save_list.show_status(text)
 
 
 func _build_settings_page() -> Control:

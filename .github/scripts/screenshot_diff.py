@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Сравнение скриншотов PR с кадрами основной ветки (задача #46).
 
-Запуск: python3 screenshot_diff.py <папка кадров main> <папка кадров PR> <куда писать> [--pr=N]
+Запуск: python3 screenshot_diff.py <папка кадров main> <папка кадров PR> <куда писать> [--pr=N] [--skip-prefix=P]
+
+--skip-prefix: кадры с этим началом имени не сравниваются и не считаются пропавшими (их снимает
+другое задание, например probe3d_* — отдельное задание пробы 3D).
 
 Для каждого кадра PR ищет одноимённый кадр main. Если кадр заметно изменился, пишет
 картинку-разницу diff_<кадр>.png и строку в сводку diff.md. Новые кадры (нет в main)
@@ -98,17 +101,21 @@ def write_diff_image(main_img: np.ndarray, pr_img: np.ndarray, mask: np.ndarray,
     Image.fromarray(rgb).save(out, optimize=True)
 
 
-def frame_names(folder: Path) -> set:
-    return {p.stem for p in folder.glob("*.png") if not p.stem.startswith(DIFF_PREFIX)}
+def frame_names(folder: Path, skip: str = "") -> set:
+    return {
+        p.stem
+        for p in folder.glob("*.png")
+        if not p.stem.startswith(DIFF_PREFIX) and not (skip and p.stem.startswith(skip))
+    }
 
 
-def compare(main_dir: Path, pr_dir: Path, out_dir: Path):
+def compare(main_dir: Path, pr_dir: Path, out_dir: Path, skip: str = ""):
     """Сравнивает кадры и пишет картинки-разницы.
 
     Возвращает (изменённые [(имя, доля площади, сдвиг цвета, файл разницы или примечание)],
     новые, пропавшие, число кадров без изменений).
     """
-    main_names, pr_names = frame_names(main_dir), frame_names(pr_dir)
+    main_names, pr_names = frame_names(main_dir, skip), frame_names(pr_dir, skip)
     changed, unchanged = [], 0
     for name in sorted(pr_names & main_names):
         a = load_rgb(main_dir / f"{name}.png")
@@ -177,8 +184,11 @@ def main(argv) -> int:
     else:
         commit_file = main_dir / "commit.txt"
         main_commit = commit_file.read_text().split("\n", 1)[0].strip()[:7] if commit_file.exists() else ""
-        changed, new, removed, unchanged = compare(main_dir, pr_dir, out_dir)
+        skip = opts.get("skip-prefix", "")
+        changed, new, removed, unchanged = compare(main_dir, pr_dir, out_dir, skip)
         lines = summary(opts.get("pr", ""), main_commit, changed, new, removed, unchanged)
+        if skip:
+            lines.append(f"Кадры `{skip}*` снимает отдельное задание, здесь они не сравниваются.")
     (out_dir / SUMMARY_NAME).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     return 0

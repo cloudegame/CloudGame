@@ -14,6 +14,8 @@ const CELL_PX := 8.0  # клетка мира в пикселях мира, ка
 const State = preload("res://scripts/sim/people/state.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
+const WorldMap = preload("res://scripts/sim/world_map.gd")
+const OPEN_RADIUS := 5  # радиус «открытого места» для столицы вблизи, клеток
 
 var runner
 
@@ -656,6 +658,28 @@ func test_camp_off_river() -> void:
 		_teardown(nodes)
 
 
+## Род на самом открытом месте: больше всего ровной суши (не вода, не горы) в радиусе OPEN_RADIUS клеток —
+## там поместятся все постройки столицы (у воды и гор капищу может не хватить места, это законно).
+func _open_community(list: Array, m):
+	var best = list[0]
+	var best_n := -1
+	for c in list:
+		var n := 0
+		for dy in range(-OPEN_RADIUS, OPEN_RADIUS + 1):
+			for dx in range(-OPEN_RADIUS, OPEN_RADIUS + 1):
+				var x: int = c.cell.x + dx
+				var y: int = c.cell.y + dy
+				if not m.in_bounds(x, y):
+					continue
+				var i: int = m.index(x, y)
+				if m.water[i] == WorldMap.WATER_NONE and m.biome[i] != WorldMap.BIOME_MOUNTAIN:
+					n += 1
+		if n > best_n:
+			best_n = n
+			best = c
+	return best
+
+
 ## Спрайты стоянки c по имени файла (без .svg) → сколько; вложенные (полотнище, ленты) — тоже.
 func _sprite_counts(camp: Dictionary) -> Dictionary:
 	var out := {}
@@ -680,8 +704,8 @@ func test_capital_close() -> void:
 	var m = w.map
 	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
 	var alive: Array = p.alive_communities()
-	var c = alive[0]
-	var other = alive[1]
+	var c = _open_community(alive, m)
+	var other = alive[1] if c == alive[0] else alive[0]
 	if not c.techs.has("farming"):
 		c.techs.append("farming")
 	p.apply_techs(c)
