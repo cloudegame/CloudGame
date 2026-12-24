@@ -150,7 +150,10 @@ var _land_cells := PackedInt32Array()  # клеток суши в участке
 var _neighbors: Array = []  # соседи участка по сторонам (только участки с сушей): PackedInt32Array
 
 
-func _init(world_map, world_rng: RandomNumberGenerator) -> void:
+func _init(world_map = null, world_rng: RandomNumberGenerator = null) -> void:
+	# Пустой конструктор (без аргументов) — для загрузки сохранения: переменные поставит SaveCodec.
+	if world_map == null:
+		return
 	map = world_map
 	rng = world_rng
 	chunk_count = map.chunk_count()

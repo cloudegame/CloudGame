@@ -14,6 +14,9 @@ const CELL_PX := 8.0  # клетка мира в пикселях мира, ка
 const State = preload("res://scripts/sim/people/state.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
+const WorldMap = preload("res://scripts/sim/world_map.gd")
+const OPEN_RADIUS := 5  # радиус «открытого места» для столицы вблизи, клеток
+const CAPITAL_SEEDS := [1, 2, 3, 4, 5, 6]  # где искать малый мир с открытым местом для столицы
 
 var runner
 
@@ -656,6 +659,49 @@ func test_camp_off_river() -> void:
 		_teardown(nodes)
 
 
+## Род на самом открытом месте: больше всего ровной суши (не вода, не горы) в радиусе OPEN_RADIUS клеток —
+## там поместятся все постройки столицы (у воды и гор капищу может не хватить места, это законно).
+func _open_community(list: Array, m):
+	return _openest(list, m)[0]
+
+
+## [самая открытая община списка, сколько вокруг неё клеток суши не в горах].
+func _openest(list: Array, m) -> Array:
+	var best = list[0]
+	var best_n := -1
+	for c in list:
+		var n := 0
+		for dy in range(-OPEN_RADIUS, OPEN_RADIUS + 1):
+			for dx in range(-OPEN_RADIUS, OPEN_RADIUS + 1):
+				var x: int = c.cell.x + dx
+				var y: int = c.cell.y + dy
+				if not m.in_bounds(x, y):
+					continue
+				var i: int = m.index(x, y)
+				if m.water[i] == WorldMap.WATER_NONE and m.biome[i] != WorldMap.BIOME_MOUNTAIN:
+					n += 1
+		if n > best_n:
+			best_n = n
+			best = c
+	return [best, best_n]
+
+
+## Малый мир, где у какой-то общины открытое место вокруг больше всего (seed из CAPITAL_SEEDS): в малом мире
+## общин мало (#207), и у seed 1 может не найтись места, куда встанут все постройки столицы.
+func _open_world():
+	var best_w = null
+	var best_n := -1
+	for s in CAPITAL_SEEDS:
+		var w = GameWorld.new({"seed": s}.merged(SMALL))
+		var n: int = _openest(w.people.alive_communities(), w.map)[1]
+		if n > best_n:
+			best_n = n
+			best_w = w
+		if n == (2 * OPEN_RADIUS + 1) * (2 * OPEN_RADIUS + 1):
+			break
+	return best_w
+
+
 ## Спрайты стоянки c по имени файла (без .svg) → сколько; вложенные (полотнище, ленты) — тоже.
 func _sprite_counts(camp: Dictionary) -> Dictionary:
 	var out := {}
@@ -673,15 +719,15 @@ func _sprite_counts(camp: Dictionary) -> Dictionary:
 ## у столицы раннего государства — частокол с воротами, дом правителя со светом в окнах, знамя, капище с идолом.
 ## Постройки на суше; стоянка-столица (не поселение) — тоже со ставкой вождя; та же столица — те же места.
 func test_capital_close() -> void:
-	var w = GameWorld.new({"seed": 1}.merged(SMALL))
+	var w = _open_world()
 	var nodes := _setup(w)
 	var layer: CampLayer = nodes[1]
 	var p = w.people
 	var m = w.map
 	var whole := Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
 	var alive: Array = p.alive_communities()
-	var c = alive[0]
-	var other = alive[1]
+	var c = _open_community(alive, m)
+	var other = alive[1] if c == alive[0] else alive[0]
 	if not c.techs.has("farming"):
 		c.techs.append("farming")
 	p.apply_techs(c)

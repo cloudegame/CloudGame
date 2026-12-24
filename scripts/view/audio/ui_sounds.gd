@@ -14,18 +14,19 @@ const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
 
 const UI_DIR := "res://assets/audio/ui/"
 ## Событие → громкость (дБ), минимальный промежуток между повторами (с), разброс высоты (доля).
-## Файлы нормированы на пик -6 dBFS; итоговый пик -18…-24 dBFS — тише фона природы (его RMS ~ -26 dBFS
-## с пиками до -10), слышно, но не резко.
+## Файлы нормированы на пик -6 dBFS; итоговый пик -22…-28 dBFS — тише фона природы (его RMS ~ -26 dBFS
+## с пиками до -10), слышно, но не резко (#200: на 4 дБ тише прежнего, на шине UI — фильтр высоких частот,
+## AudioBuses.UI_LOWPASS_HZ).
 const EVENTS := {
-	"click": {"db": -12.0, "gap": 0.04, "pitch": 0.04},
-	"card_open": {"db": -12.0, "gap": 0.12, "pitch": 0.02},
-	"card_close": {"db": -13.0, "gap": 0.12, "pitch": 0.02},
-	"pause": {"db": -13.0, "gap": 0.15, "pitch": 0.0},
-	"resume": {"db": -13.0, "gap": 0.15, "pitch": 0.0},
-	"speed_up": {"db": -14.0, "gap": 0.1, "pitch": 0.0},
-	"speed_down": {"db": -14.0, "gap": 0.1, "pitch": 0.0},
-	"map_mode": {"db": -12.0, "gap": 0.2, "pitch": 0.03},
-	"chronicle": {"db": -18.0, "gap": 4.0, "pitch": 0.0},
+	"click": {"db": -16.0, "gap": 0.04, "pitch": 0.04},
+	"card_open": {"db": -16.0, "gap": 0.12, "pitch": 0.02},
+	"card_close": {"db": -17.0, "gap": 0.12, "pitch": 0.02},
+	"pause": {"db": -17.0, "gap": 0.15, "pitch": 0.0},
+	"resume": {"db": -17.0, "gap": 0.15, "pitch": 0.0},
+	"speed_up": {"db": -18.0, "gap": 0.1, "pitch": 0.0},
+	"speed_down": {"db": -18.0, "gap": 0.1, "pitch": 0.0},
+	"map_mode": {"db": -16.0, "gap": 0.2, "pitch": 0.03},
+	"chronicle": {"db": -22.0, "gap": 4.0, "pitch": 0.0},
 }
 const POLYPHONY := 3  # сколько копий одного звука могут звучать разом (быстрые клики)
 

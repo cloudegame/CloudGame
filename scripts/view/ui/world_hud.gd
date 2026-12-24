@@ -6,6 +6,10 @@ extends Control
 
 ## Нажата кнопка «Природа» (false) или «Политика» (true).
 signal map_mode_changed(political: bool)
+## Кнопки игры (#188): «Сохранить» (новое сохранение), «Загрузить» (список сохранений), «В меню».
+signal save_pressed
+signal load_pressed
+signal menu_pressed
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const MapLegend = preload("res://scripts/view/ui/map_legend.gd")
@@ -29,8 +33,15 @@ const PAUSE_TEXT := "пауза"
 const POLITICS_TIP := "Политическая карта: государства, границы, столицы (M)"
 const NATURE_TIP := "Природная карта (M)"
 const LEGEND_TIP := "Легенда карты: что значат цвета и значки (L)"
+const SAVE_TIP := "Новое сохранение (F5 — быстрое сохранение)"
+const LOAD_TIP := "Список сохранений (F9 — загрузить быстрое)"
+const MENU_TIP := "Выйти в главное меню"
+const NOTICE_SECONDS := 3.0  # сколько секунд видно сообщение («Сохранено…»), потом гаснет
+const NOTICE_FADE := 0.6  # секунд на угасание сообщения
 const CONTROLS_TIME := "Пробел — пауза, 1/2/3 — скорость, M — природа/политика, L — легенда."
-const CONTROLS_TEXT := CONTROLS_TIME + "  Колесо — масштаб, правая кнопка или стрелки — двигать"
+const CONTROLS_TEXT := (
+	CONTROLS_TIME + "  Колесо — масштаб, правая кнопка или стрелки — двигать.  F5 — сохранить, F9 — загрузить"
+)
 
 var time  # TimeControl
 var date_label: Label
@@ -44,10 +55,17 @@ var mode_panel: PanelContainer
 var info_panel: PanelContainer
 var controls_panel: PanelContainer
 var legend_button: Button
+var game_panel: PanelContainer  # кнопки игры слева сверху (#188)
+var save_button: Button
+var load_button: Button
+var menu_button: Button
+var notice: PanelContainer  # сообщение под панелью времени: «Сохранено», «Загружено», ошибки
+var notice_label: Label
 var legend: MapLegend  # легенда карты справа под переключателем (I1), скрыта по умолчанию
 ## Сдвиг панелей слева снизу вправо (пикселей): открыта карточка общины — сведения и подсказка встают
 ## правее неё, а не прячутся под ней краешком.
 var left_inset := 0.0
+var _notice_tween: Tween
 
 
 func _init(p_time = null) -> void:
@@ -59,6 +77,8 @@ func _init(p_time = null) -> void:
 	_build_mode_panel()
 	_build_info_panel()
 	_build_controls_panel()
+	_build_game_panel()
+	_build_notice()
 	legend = MapLegend.new()
 	legend.visible = false
 	add_child(legend)
@@ -78,8 +98,14 @@ func layout() -> void:
 	info_panel.reset_size()
 	controls_panel.reset_size()
 	legend.reset_size()
+	game_panel.reset_size()
+	notice.reset_size()
+	game_panel.position = Vector2(MARGIN, MARGIN)
 	time_panel.position = Vector2(roundf((screen.x - time_panel.size.x) * 0.5), MARGIN)
 	mode_panel.position = Vector2(screen.x - mode_panel.size.x - MARGIN, MARGIN)
+	notice.position = Vector2(
+		roundf((screen.x - notice.size.x) * 0.5), time_panel.position.y + time_panel.size.y + PANEL_GAP
+	)
 	legend.position = Vector2(screen.x - legend.size.x - MARGIN, mode_panel.position.y + mode_panel.size.y + PANEL_GAP)
 	var left := MARGIN + left_inset
 	controls_panel.position = Vector2(left, screen.y - controls_panel.size.y - MARGIN)
@@ -125,7 +151,7 @@ func press_time_button(i: int) -> void:
 ## Прямоугольники панелей на экране: подписи карты их обходят.
 func reserved_rects() -> Array:
 	var out: Array = []
-	for p in [time_panel, mode_panel, info_panel, controls_panel, legend]:
+	for p in [time_panel, mode_panel, info_panel, controls_panel, legend, game_panel, notice]:
 		if p.visible:
 			out.append(Rect2(p.position, p.size))
 	return out
@@ -194,6 +220,49 @@ func set_political(v: bool) -> void:
 	nature_button.set_pressed_no_signal(not v)
 	legend.set_political(v)
 	layout()
+
+
+func _build_game_panel() -> void:
+	game_panel = PanelContainer.new()
+	game_panel.theme_type_variation = "WoodPanel"
+	game_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	game_panel.add_child(row)
+	save_button = _icon_button("", "Сохранить", SAVE_TIP)
+	save_button.pressed.connect(func(): save_pressed.emit())
+	load_button = _icon_button("", "Загрузить", LOAD_TIP)
+	load_button.pressed.connect(func(): load_pressed.emit())
+	menu_button = _icon_button("", "В меню", MENU_TIP)
+	menu_button.pressed.connect(func(): menu_pressed.emit())
+	for b in [save_button, load_button, menu_button]:
+		row.add_child(b)
+	add_child(game_panel)
+
+
+func _build_notice() -> void:
+	notice = PanelContainer.new()
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_label = _label("", "Caption")
+	notice.add_child(notice_label)
+	notice.visible = false
+	add_child(notice)
+
+
+## Показать сообщение под панелью времени на несколько секунд («Сохранено: …», ошибки).
+func show_notice(text: String) -> void:
+	notice_label.text = text
+	notice.visible = true
+	notice.modulate.a = 1.0
+	layout()
+	if _notice_tween != null:
+		_notice_tween.kill()
+	if not is_inside_tree():
+		return
+	_notice_tween = create_tween()
+	_notice_tween.tween_interval(NOTICE_SECONDS)
+	_notice_tween.tween_property(notice, "modulate:a", 0.0, NOTICE_FADE)
+	_notice_tween.tween_callback(func(): notice.visible = false)
 
 
 func _build_info_panel() -> void:

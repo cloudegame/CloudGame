@@ -81,7 +81,10 @@ var _worn := {}  # квадраты с истощением > 0 (отраста�
 var _winter_months := 0.0  # сумма WINTER_WEIGHT: столько «полных зим» в году
 
 
-func _init(world_map, world_animals = null, world_disasters = null) -> void:
+func _init(world_map = null, world_animals = null, world_disasters = null) -> void:
+	# Пустой конструктор (без аргументов) — для загрузки сохранения: переменные поставит SaveCodec.
+	if world_map == null:
+		return
 	map = world_map
 	animals = world_animals
 	disasters = world_disasters
