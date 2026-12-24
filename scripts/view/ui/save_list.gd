@@ -10,6 +10,7 @@ signal load_requested(path: String)
 signal closed
 
 const SaveSlots = preload("res://scripts/view/save_slots.gd")
+const THEME := preload("res://assets/ui/observer_theme.tres")
 
 const LIST_WIDTH := 560.0
 const LIST_HEIGHT := 320.0
@@ -25,6 +26,7 @@ var load_buttons: Array[Button] = []  # кнопки «Загрузить» по
 
 
 func _init(close_text := "Назад") -> void:
+	theme = THEME  # поверх карты список не внутри HUD — тема своя
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(LIST_WIDTH, 0)
 	box.add_theme_constant_override("separation", 10)
