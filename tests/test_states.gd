@@ -585,6 +585,11 @@ func test_disaster_label_rects() -> void:
 			r.end.y <= circle.position.y + 1.0, "подпись над кругом (%s, круг сверху %f)" % [r, circle.position.y]
 		)
 		runner._check(absf(r.get_center().x - circle.get_center().x) < 1.0, "подпись по середине круга")
+	# Ночью (#164): подписи — в отдельном узле на слое экрана, вне ночного затемнения карты.
+	var labels := Node2D.new()
+	layer.set_label_node(labels)
+	runner._check(labels.draw.is_connected(layer._draw_screen_labels), "подписи рисует узел экрана")
+	labels.free()
 	layer.free()
 
 
