@@ -37,6 +37,7 @@ var date_label: Label
 var speed_label: Label
 var time_buttons: Array[Button] = []
 var settings_button: Button  # «Настройки» (#189): карта подключает её сама (world_view.gd)
+var settings_box: PanelContainer  # панель с кнопкой «Настройки» слева сверху
 var nature_button: Button
 var politics_button: Button
 var info_label: Label
@@ -60,6 +61,7 @@ func _init(p_time = null) -> void:
 	_build_mode_panel()
 	_build_info_panel()
 	_build_controls_panel()
+	_build_settings_box()
 	legend = MapLegend.new()
 	legend.visible = false
 	add_child(legend)
@@ -79,6 +81,8 @@ func layout() -> void:
 	info_panel.reset_size()
 	controls_panel.reset_size()
 	legend.reset_size()
+	settings_box.reset_size()
+	settings_box.position = Vector2(MARGIN, MARGIN)
 	time_panel.position = Vector2(roundf((screen.x - time_panel.size.x) * 0.5), MARGIN)
 	mode_panel.position = Vector2(screen.x - mode_panel.size.x - MARGIN, MARGIN)
 	legend.position = Vector2(screen.x - legend.size.x - MARGIN, mode_panel.position.y + mode_panel.size.y + PANEL_GAP)
@@ -126,7 +130,7 @@ func press_time_button(i: int) -> void:
 ## Прямоугольники панелей на экране: подписи карты их обходят.
 func reserved_rects() -> Array:
 	var out: Array = []
-	for p in [time_panel, mode_panel, info_panel, controls_panel, legend]:
+	for p in [time_panel, mode_panel, info_panel, controls_panel, legend, settings_box]:
 		if p.visible:
 			out.append(Rect2(p.position, p.size))
 	return out
@@ -179,8 +183,6 @@ func _build_mode_panel() -> void:
 	legend_button.toggle_mode = true
 	legend_button.toggled.connect(show_legend)
 	row.add_child(legend_button)
-	settings_button = _icon_button("", "Настройки", "Звук, экран, клавиши, отчёт об ошибке (F10; F1 — все клавиши)")
-	row.add_child(settings_button)
 	add_child(mode_panel)
 
 
@@ -197,6 +199,15 @@ func set_political(v: bool) -> void:
 	nature_button.set_pressed_no_signal(not v)
 	legend.set_political(v)
 	layout()
+
+
+func _build_settings_box() -> void:
+	settings_box = PanelContainer.new()
+	settings_box.theme_type_variation = "WoodPanel"
+	settings_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	settings_button = _icon_button("", "Настройки", "Звук, экран, клавиши, отчёт об ошибке (F10; F1 — все клавиши)")
+	settings_box.add_child(settings_button)
+	add_child(settings_box)
 
 
 func _build_info_panel() -> void:

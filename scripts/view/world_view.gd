@@ -114,6 +114,7 @@ var fit_zoom := 1.0
 ## Параметры мира из главного меню (#187): seed, continents, width, height. Пусто — из командной строки.
 var start_params := {}
 var overlay_layer: CanvasLayer  # окна поверх карты: настройки, клавиши (#189)
+var overlay_center: CenterContainer  # держит окна посередине экрана (и после смены размера окна)
 var settings_panel: SettingsPanel  # создаются при первом открытии
 var keys_window: KeysWindow
 var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
@@ -224,6 +225,10 @@ func _ready() -> void:
 	overlay_layer = CanvasLayer.new()
 	overlay_layer.layer = 2  # над панелями и карточками
 	add_child(overlay_layer)
+	overlay_center = CenterContainer.new()
+	overlay_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay_center.mouse_filter = Control.MOUSE_FILTER_IGNORE  # мимо окон мышь достаёт до карты
+	overlay_layer.add_child(overlay_center)
 	set_political(political)
 	hud.show_legend(legend)
 
@@ -512,9 +517,8 @@ func toggle_settings() -> void:
 		settings_panel.keys_requested.connect(toggle_keys)
 		settings_panel.report_lines = report_lines
 		settings_panel.visible = false
-		overlay_layer.add_child(settings_panel)
+		overlay_center.add_child(settings_panel)
 	settings_panel.visible = not settings_panel.visible
-	_center(settings_panel)
 
 
 ## Окно со всеми клавишами (F1, кнопка «Клавиши» в настройках): открыть или закрыть.
@@ -523,9 +527,8 @@ func toggle_keys() -> void:
 		keys_window = KeysWindow.new()
 		keys_window.closed.connect(func(): keys_window.visible = false)
 		keys_window.visible = false
-		overlay_layer.add_child(keys_window)
+		overlay_center.add_child(keys_window)
 	keys_window.visible = not keys_window.visible
-	_center(keys_window)
 
 
 ## Esc: закрыть окна поверх карты.
@@ -533,11 +536,6 @@ func close_overlays() -> void:
 	for w in [settings_panel, keys_window]:
 		if w != null:
 			w.visible = false
-
-
-func _center(c: Control) -> void:
-	c.reset_size()
-	c.position = ((get_viewport_rect().size - c.size) * 0.5).round()
 
 
 ## Сведения о мире для отчёта об ошибке.

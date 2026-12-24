@@ -50,7 +50,7 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	box.add_child(sound)
 	for v in Settings.VOLUMES:
 		var bus: String = v[0]
-		sound.add_child(_text(v[1], "Caption"))
+		sound.add_child(_text(v[1], "Caption", false))
 		var slider := HSlider.new()
 		slider.min_value = 0
 		slider.max_value = 100
@@ -61,7 +61,7 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 		slider.value_changed.connect(_on_volume.bind(bus))
 		sound.add_child(slider)
 		sliders[bus] = slider
-		var value := _text("", "Caption")
+		var value := _text("", "Caption", false)
 		value.custom_minimum_size = Vector2(44, 0)
 		sound.add_child(value)
 		value_labels[bus] = value
@@ -74,14 +74,14 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	screen.add_theme_constant_override("h_separation", 12)
 	screen.add_theme_constant_override("v_separation", 8)
 	box.add_child(screen)
-	screen.add_child(_text("Размер окна", "Caption"))
+	screen.add_child(_text("Размер окна", "Caption", false))
 	resolution_option = OptionButton.new()
 	for r in Settings.RESOLUTIONS:
 		resolution_option.add_item(Settings.resolution_text(r))
 	resolution_option.selected = settings.resolution
 	resolution_option.item_selected.connect(_on_resolution)
 	screen.add_child(resolution_option)
-	screen.add_child(_text("Полный экран", "Caption"))
+	screen.add_child(_text("Полный экран", "Caption", false))
 	fullscreen_check = CheckButton.new()
 	fullscreen_check.button_pressed = settings.fullscreen
 	fullscreen_check.toggled.connect(_on_fullscreen)
@@ -98,6 +98,7 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	box.add_child(_text(REPORT_HINT, "Caption"))
 	var path := _text("Папка: " + ErrorReport.reports_dir_abs(), "Caption")
 	path.modulate = Color(1, 1, 1, 0.8)
+	path.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY  # путь без пробелов — переносить где угодно
 	box.add_child(path)
 	var report_row := HBoxContainer.new()
 	report_row.add_theme_constant_override("separation", 8)
@@ -112,6 +113,7 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	open_button.pressed.connect(open_reports_dir)
 	report_row.add_child(open_button)
 	report_status = _text("", "Caption")
+	report_status.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	box.add_child(report_status)
 
 	var actions := HBoxContainer.new()
@@ -171,9 +173,11 @@ func _apply_display() -> void:
 	settings.save_to(settings_path)
 
 
-static func _text(text: String, variation: String) -> Label:
+## wrap — переносить длинный текст по ширине окна (подписи в сетке не переносятся: им не хватит места).
+static func _text(text: String, variation: String, wrap := true) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.theme_type_variation = variation
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
