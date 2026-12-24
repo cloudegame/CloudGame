@@ -8,11 +8,11 @@ const RL = preload("res://scripts/release_logic.gd")
 const Store = preload("res://scripts/install_store.gd")
 const FIXTURE := "res://tests/releases.json"  # ответ GitHub API (v0.1, nightly) + старый, черновик, предрелиз v*
 
+var releases: Array = []
 var _checks := 0
 var _failures := 0
 var _current := ""
 var _test_done := false
-var releases: Array = []
 
 
 func _initialize() -> void:
