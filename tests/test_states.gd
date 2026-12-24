@@ -111,6 +111,23 @@ func _world_with_state(seeds := SEEDS):
 	return null
 
 
+## Первый мир из SEEDS, где у народа первого рода не меньше n родов (число родов в начале случайно
+## и зависит от мира): [мир, первые n родов этого народа] (родов меньше n — если такого мира нет).
+func _world_with_clans(n: int) -> Array:
+	var w = null
+	var clans: Array = []
+	for s in SEEDS:
+		w = _world(s)
+		var list: Array = w.people.alive_communities()
+		clans = []
+		for c in list:
+			if c.people_id == list[0].people_id and clans.size() < n:
+				clans.append(c)
+		if clans.size() == n:
+			break
+	return [w, clans]
+
+
 ## Объединяются только подходящие рода: эпоха не раньше «племени», связь обменом, родство, численность.
 func test_conditions() -> void:
 	var w = _world(1)
@@ -750,15 +767,13 @@ func test_breakaway() -> void:
 
 ## Два соседних родственных государства, связанные обменом, мирно сливаются: меньшее входит в большее.
 func test_merge() -> void:
-	var w = _world(1)
+	var found := _world_with_clans(4)
+	var w = found[0]
+	var four: Array = found[1]
 	_prime(w, false)
 	var st = w.states
 	var p = w.people
 	var list: Array = p.alive_communities()
-	var four: Array = []
-	for c in list:
-		if c.people_id == list[0].people_id and four.size() < 4:
-			four.append(c)
 	if four.size() < 4:
 		runner._check(false, "нет четырёх родов одного народа")
 		return
@@ -1034,19 +1049,10 @@ func test_territory_by_days() -> void:
 
 ## Исчезнувшее государство пропадает с карты в тот же шаг года, не дожидаясь пересчёта (#168): вошедшее
 ## в другое — его земли сразу у того, распавшееся — ничьи; по клику (state_at) мёртвое не открывается.
-## Мир — первый из SEEDS, где у одного народа шесть родов (число родов в начале случайно).
 func test_dead_land_at_once() -> void:
-	var w = null
-	var six: Array = []
-	for s in SEEDS:
-		w = _world(s)
-		var list: Array = w.people.alive_communities()
-		six = []
-		for c in list:
-			if c.people_id == list[0].people_id and six.size() < 6:
-				six.append(c)
-		if six.size() == 6:
-			break
+	var found := _world_with_clans(6)
+	var w = found[0]
+	var six: Array = found[1]
 	_prime(w, false)
 	var st = w.states
 	if six.size() < 6:

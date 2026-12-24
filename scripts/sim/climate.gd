@@ -18,7 +18,8 @@ extends RefCounted
 ## 6. Сухой пояс у ±26° (нисходящий воздух) пятнами: сильнее у холодных течений и в глубине суши,
 ##    слабее у тёплых; экваториальные ливни тоже пятнами и слабее там, куда воздух пришёл сухим.
 ## Плавные поля считаются на грубой сетке и растягиваются на клетки карты (Image.resize), поверх —
-## высота, наветренные склоны, близость моря и мелкий шум (рваные края переходов между биомами). Без узлов Godot, случайность — шум с зерном из rng мира.
+## высота, наветренные склоны, близость моря и мелкий шум (рваные края переходов между биомами).
+## Без узлов Godot, случайность — шум с зерном из rng мира.
 
 const TEMP_POLE := -24.0  # °C на уровне моря у полюса
 const TEMP_EQUATOR := 27.0  # °C на уровне моря на экваторе
@@ -42,7 +43,7 @@ const MOISTURE_BELTS := [
 ]
 ## Сухой пояс (нисходящий воздух) не везде одинаков: в глубине суши он действует на DRY_BELT_STRENGTH,
 ## у холодного течения сильнее (на DRY_BELT_CURRENT за 1 °C холода), у тёплого слабее, но не меньше DRY_BELT_MIN.
-const DRY_BELT_STRENGTH := 0.9
+const DRY_BELT_STRENGTH := 1.0
 const DRY_BELT_CURRENT := 0.15
 const DRY_BELT_MIN := 0.15
 const DRY_BELT_VARIATION := 0.5  # сила пояса меняется по шуму на ±это (пятна пустынь и влажных субтропиков)
@@ -81,7 +82,7 @@ const SWEEP_ROUNDS := 2  # проходов по сетке в четырёх н
 const OCEAN_RECHARGE := 0.12  # сколько влаги воздух набирает над морем за клетку карты (доля до полной)
 const LAND_RAIN := 0.01  # доля влаги, которая выпадает дождём над каждой клеткой суши
 const OROGRAPHIC_RAIN := 7.0  # во сколько раз сильнее дождь на подъёме (на единицу высоты)
-const RAIN_RECYCLE := 0.62  # часть выпавшего дождя испаряется обратно (леса, реки)
+const RAIN_RECYCLE := 0.68  # часть выпавшего дождя испаряется обратно (леса, реки)
 const MARITIME_CELLS := 30.0  # за столько клеток суши по ветру воздух теряет «морскость» в e раз
 const MARITIME_BLOCK := 6.0  # горы на пути ветра отсекают морской воздух сильнее (на единицу подъёма)
 
@@ -98,7 +99,7 @@ const CURRENT_MIX := 0.35  # насколько воздух над морем �
 
 # --- Континентальность ---
 ## Сдвиг температуры в глубине суши (°C) по широте: летняя жара в субтропиках, суровые зимы на севере.
-const CONTINENTAL_SHIFT := [[0.0, 0.5], [25.0, 2.5], [40.0, 0.0], [55.0, -4.0], [70.0, -5.0], [90.0, -3.0]]
+const CONTINENTAL_SHIFT := [[0.0, 0.0], [25.0, 0.0], [40.0, 0.0], [55.0, -4.0], [70.0, -5.0], [90.0, -3.0]]
 
 # --- Влажность клетки карты ---
 const OROGRAPHIC_BONUS := 5.0  # влажность наветренного склона выше на подъём по ветру × это число
@@ -118,6 +119,7 @@ const MOISTURE_NOISE_FREQUENCY := 6.0
 const MOISTURE_DETAIL := 0.06  # и мелкие — рваные края переходов между биомами
 const MOISTURE_DETAIL_FREQUENCY := 32.0
 const BLUR_RADIUS := 2  # сглаживание влажности
+const RNG_DRAWS := 3  # сколько чисел климат берёт из rng мира (как до #197)
 
 
 ## Широта строки карты, градусы: −90 у верхнего края (север), +90 у нижнего (юг), 0 — экватор.
@@ -180,21 +182,37 @@ static func westerly(lat: float) -> bool:
 	return wind(lat).x > 0.0
 
 
+## Шум с зерном seed_value, как у генератора (make_noise): частота — «пятен» на ширину карты.
+static func _noise(g, seed_value: int, freq_per_width: float, octaves: int) -> FastNoiseLite:
+	var nz := FastNoiseLite.new()
+	nz.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	nz.seed = seed_value
+	nz.fractal_type = FastNoiseLite.FRACTAL_FBM if octaves > 1 else FastNoiseLite.FRACTAL_NONE
+	nz.fractal_octaves = maxi(octaves, 1)
+	nz.frequency = freq_per_width / float(maxi(g.w, 1))
+	return nz
+
+
 ## Размер клетки грубой сетки для карты шириной w.
 static func _cell_size(w: int) -> int:
 	return clampi(w / COARSE_MIN_WIDTH, 1, CELL)
 
 
 static func generate(g) -> void:
+	# Из rng мира берём столько же чисел, сколько до #197 (RNG_DRAWS): шумов теперь больше, но их зёрна
+	# выводятся из этих чисел. Так случайность остальной генерации (реки, люди) не сдвигается из-за климата.
+	var seeds: Array = []
+	for k in RNG_DRAWS:
+		seeds.append(g.rng.randi())
 	var nz := {
-		"lat": g.make_noise(LAT_WOBBLE_FREQUENCY, 2),
-		"turn": g.make_noise(WIND_TURN_FREQUENCY, 2),
-		"temp": g.make_noise(TEMP_NOISE_FREQUENCY, 2),
-		"wet": g.make_noise(MOISTURE_NOISE_FREQUENCY, 3),
-		"detail": g.make_noise(MOISTURE_DETAIL_FREQUENCY, 2),
-		"belt": g.make_noise(DRY_BELT_FREQUENCY, 2),
-		"rain": g.make_noise(CONVECTIVE_FREQUENCY, 2),
-		"tdetail": g.make_noise(MOISTURE_DETAIL_FREQUENCY, 2),
+		"lat": _noise(g, seeds[0], LAT_WOBBLE_FREQUENCY, 2),
+		"turn": _noise(g, hash([seeds[0], 1]), WIND_TURN_FREQUENCY, 2),
+		"temp": _noise(g, seeds[1], TEMP_NOISE_FREQUENCY, 2),
+		"tdetail": _noise(g, hash([seeds[1], 1]), MOISTURE_DETAIL_FREQUENCY, 2),
+		"wet": _noise(g, seeds[2], MOISTURE_NOISE_FREQUENCY, 3),
+		"detail": _noise(g, hash([seeds[2], 1]), MOISTURE_DETAIL_FREQUENCY, 2),
+		"belt": _noise(g, hash([seeds[2], 2]), DRY_BELT_FREQUENCY, 2),
+		"rain": _noise(g, hash([seeds[2], 3]), CONVECTIVE_FREQUENCY, 2),
 	}
 	var coarse = load("res://scripts/sim/climate_grid.gd").new(g, _cell_size(g.w), nz["lat"], nz["turn"])
 	coarse.transport()
