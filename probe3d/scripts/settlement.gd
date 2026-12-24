@@ -5,6 +5,10 @@ extends Node3D
 
 const Meshes := preload("res://scripts/meshes.gd")
 const Tex := preload("res://scripts/tex.gd")
+const Photo := preload("res://scripts/photo.gd")
+const Trees := preload("res://scripts/trees.gd")
+const TREE_CHUNK := 16.0  # сторона квадрата леса (для LOD)
+const TREE_LOD_DIST := 60.0  # ближе — подробные деревья, дальше — упрощённые
 
 const GROUND_SIZE := 120.0
 const GROUND_CELLS := 120
@@ -86,6 +90,7 @@ func _mat(kind: int, tint := Color(1, 1, 1)) -> ShaderMaterial:
 	m.set_shader_parameter("tint", tint)
 	m.set_shader_parameter("noise_tex", noise_tex)
 	m.set_shader_parameter("noise_normal", noise_normal)
+	Photo.apply(m)
 	_mats[key] = m
 	return m
 
@@ -192,8 +197,8 @@ func _build_ground() -> void:
 	mat.shader = load("res://shaders/ground.gdshader")
 	mat.set_shader_parameter("mask_tex", ImageTexture.create_from_image(mask))
 	mat.set_shader_parameter("noise_tex", noise_tex)
-	mat.set_shader_parameter("noise_normal", noise_normal)
 	mat.set_shader_parameter("ground_size", GROUND_SIZE)
+	Photo.apply(mat)
 	mi.material_override = mat
 	add_child(mi)
 	# дальний фон за краем — простая плоскость травяного цвета (скрыта дымкой)
@@ -785,31 +790,9 @@ func _build_forest() -> void:
 			continue
 		var s := rng.randf_range(1.6, 2.8)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * 1.3, s, s * 1.3))
-		bush.append(Transform3D(basis, Vector3(p.x, ground_h(p.x, p.y) - 0.45 * s, p.y)))
+		bush.append(Transform3D(basis, Vector3(p.x, ground_h(p.x, p.y) - 0.1 * s, p.y)))
 		bush_t.append(Color(0.5 + rng.randf_range(-0.05, 0.05), 0.48 + rng.randf_range(-0.04, 0.06), 0.5))
-	_add_mm("Conifers", Meshes.conifer_mesh(11, 6, 10), con, con_t, 1.2)
-	_add_mm("Broadleaf", Meshes.broadleaf_mesh(12, 7, 6, 10), brd, brd_t, 1.0)
-	_add_mm("Bushes", Meshes.broadleaf_mesh(13, 4, 5, 9), bush, bush_t, 1.0)
+	Trees.plant(self, "conifer", con, con_t, TREE_CHUNK, TREE_LOD_DIST, 0.01, 11)
+	Trees.plant(self, "broadleaf", brd, brd_t, TREE_CHUNK, TREE_LOD_DIST, 0.01, 12)
+	Trees.plant(self, "bush", bush, bush_t, TREE_CHUNK, TREE_LOD_DIST, 0.01, 13)
 	stats["trees"] = con.size() + brd.size()
-
-
-func _add_mm(node_name: String, mesh: Mesh, trs: Array[Transform3D], tints: PackedColorArray, model_h: float) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = mesh
-	mm.instance_count = trs.size()
-	for i in trs.size():
-		mm.set_instance_transform(i, trs[i])
-		mm.set_instance_custom_data(i, tints[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = node_name
-	mmi.multimesh = mm
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/foliage.gdshader")
-	mat.set_shader_parameter("model_height", model_h)
-	mat.set_shader_parameter("wind_strength", 0.01)
-	mat.set_shader_parameter("noise_tex", noise_tex)
-	mat.set_shader_parameter("leaf_detail", 1.0)
-	mmi.material_override = mat
-	add_child(mmi)

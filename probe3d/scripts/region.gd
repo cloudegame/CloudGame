@@ -5,12 +5,16 @@ extends Node3D
 const TerrainGen := preload("res://scripts/terrain_gen.gd")
 const Meshes := preload("res://scripts/meshes.gd")
 const Tex := preload("res://scripts/tex.gd")
+const Photo := preload("res://scripts/photo.gd")
+const Trees := preload("res://scripts/trees.gd")
 
 const TREE_SPACING := 0.8  # шаг сетки посадки деревьев
 const TREE_HEIGHT_MIN := 1.2
 const TREE_HEIGHT_MAX := 1.9
 const LONE_TREE_CHANCE := 0.025  # одиночные деревья на лугах
 const CONIFER_LINE := 9.0  # выше — в основном ели
+const FOREST_CHUNK := 32.0  # сторона квадрата леса (для LOD)
+const TREE_LOD_DIST := 190.0  # ближе — подробные деревья, дальше — упрощённые
 const HOUSES := 30
 const CLOUDS := 7
 
@@ -25,6 +29,7 @@ func build(seed_value: int) -> void:
 	gen = TerrainGen.new(seed_value)
 	gen.generate()
 	stats["gen_ms"] = Time.get_ticks_msec() - t0
+	stats["erosion_ms"] = gen.erosion_ms
 	_make_noise()
 	_build_terrain()
 	_build_sea()
@@ -50,9 +55,11 @@ func _build_terrain() -> void:
 	mat.shader = load("res://shaders/terrain.gdshader")
 	mat.set_shader_parameter("mask_tex", ImageTexture.create_from_image(gen.mask_image))
 	mat.set_shader_parameter("field_tex", ImageTexture.create_from_image(gen.field_image))
+	mat.set_shader_parameter("erosion_tex", ImageTexture.create_from_image(gen.erosion_image))
 	mat.set_shader_parameter("noise_tex", noise_tex)
-	mat.set_shader_parameter("noise_normal", noise_normal)
 	mat.set_shader_parameter("terrain_size", float(gen.SIZE))
+	Photo.apply(mat)
+	stats["photo_ms"] = Photo.load_ms
 	mi.material_override = mat
 	add_child(mi)
 
@@ -156,9 +163,10 @@ func _build_forest() -> void:
 				broad.append(tr)
 				broad_tint.append(tint)
 		z += TREE_SPACING
-	_add_multimesh("Conifers", Meshes.conifer_mesh(1), conifers, conifer_tint, 1.0)
-	_add_multimesh("Broadleaf", Meshes.broadleaf_mesh(2), broad, broad_tint, 0.9)
+	var chunks := Trees.plant(self, "conifer", conifers, conifer_tint, FOREST_CHUNK, TREE_LOD_DIST, 0.03, 1)
+	chunks += Trees.plant(self, "broadleaf", broad, broad_tint, FOREST_CHUNK, TREE_LOD_DIST, 0.03, 2)
 	stats["trees"] = conifers.size() + broad.size()
+	stats["tree_chunks"] = chunks
 
 
 func _add_multimesh(node_name: String, mesh: Mesh, trs: Array[Transform3D], tints: PackedColorArray, model_h: float) -> void:

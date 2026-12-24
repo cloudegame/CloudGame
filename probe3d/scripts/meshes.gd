@@ -1,10 +1,7 @@
 extends RefCounted
-## Процедурные модели пробы 3D: рельеф, лента реки, деревья, домики-макеты.
+## Процедурные модели пробы 3D: рельеф, лента реки, домики-макеты (деревья — scripts/trees.gd).
 ## Цвет вершины: rgb — цвет, a — «листва» (1) или ствол/дерево (0) — см. shaders/foliage.gdshader.
 
-const TRUNK := Color(0.30, 0.22, 0.15, 0.0)
-const PINE_GREEN := Color(0.15, 0.25, 0.13, 1.0)
-const LEAF_GREEN := Color(0.21, 0.32, 0.12, 1.0)
 
 
 ## Сетка рельефа из карты высот (нормали — по разностям соседних высот).
@@ -92,119 +89,6 @@ static func _quad(st: SurfaceTool, l0: Vector3, r0: Vector3, l1: Vector3, r1: Ve
 	st.add_vertex(r1)
 	st.set_uv(Vector2(0, d1))
 	st.add_vertex(l1)
-
-
-## Конус (или усечённый конус) в SurfaceTool. Нормали «пушистые»: наклонены наружу сильнее,
-## чтобы хвоя и листва освещались мягко, без граней.
-static func _cone(
-	st: SurfaceTool,
-	base: Vector3,
-	r0: float,
-	r1: float,
-	h: float,
-	sides: int,
-	col: Color,
-	soft: bool,
-	jitter: float = 0.0,
-	rng: RandomNumberGenerator = null
-) -> void:
-	var top := base + Vector3(0, h, 0)
-	for s in sides:
-		var a0 := TAU * s / sides
-		var a1 := TAU * (s + 1) / sides
-		var j0 := 1.0
-		var j1 := 1.0
-		if rng != null and jitter > 0.0:
-			j0 = 1.0 + rng.randf_range(-jitter, jitter)
-			j1 = j0
-		var d0 := Vector3(cos(a0), 0, sin(a0))
-		var d1 := Vector3(cos(a1), 0, sin(a1))
-		var b0 := base + d0 * r0 * j0
-		var b1 := base + d1 * r0 * j1
-		var t0 := top + d0 * r1
-		var t1 := top + d1 * r1
-		var up := 0.6 if soft else (r0 - r1) / maxf(h, 0.001)
-		var n0 := (d0 + Vector3(0, up, 0)).normalized()
-		var n1 := (d1 + Vector3(0, up, 0)).normalized()
-		var nt := Vector3.UP if soft and r1 < 0.01 else ((d0 + d1) * 0.5 + Vector3(0, up, 0)).normalized()
-		st.set_color(col)
-		st.set_normal(n0)
-		st.add_vertex(b0)
-		st.set_normal(nt if r1 < 0.01 else n0)
-		st.add_vertex(t0)
-		st.set_normal(n1)
-		st.add_vertex(b1)
-		if r1 >= 0.01:
-			st.set_normal(n1)
-			st.add_vertex(b1)
-			st.set_normal(n0)
-			st.add_vertex(t0)
-			st.set_normal(n1)
-			st.add_vertex(t1)
-		# дно конуса (для крон, видимых снизу) не нужно: камера всегда сверху
-
-
-## Кривоватая сфера-«клубок» листвы: нормали от центра (мягкий свет), радиус чуть дрожит.
-static func _blob(st: SurfaceTool, center: Vector3, radius: Vector3, col: Color, rng: RandomNumberGenerator, rings: int = 5, segs: int = 8) -> void:
-	var pts := []
-	for r in rings + 1:
-		var row := []
-		var v := float(r) / rings
-		var phi := PI * v
-		for s in segs:
-			var th := TAU * s / segs
-			var d := Vector3(sin(phi) * cos(th), cos(phi), sin(phi) * sin(th))
-			var j := 1.0 + rng.randf_range(-0.12, 0.12) if r > 0 and r < rings else 1.0
-			row.append(d * j)
-		pts.append(row)
-	for r in rings:
-		for s in segs:
-			var s1 := (s + 1) % segs
-			var q := [pts[r][s], pts[r][s1], pts[r + 1][s], pts[r + 1][s1]]
-			var tri := [[0, 2, 1], [1, 2, 3]]
-			for t in tri:
-				for vi in t:
-					var d: Vector3 = q[vi]
-					st.set_color(col)
-					st.set_normal((d + Vector3(0, 0.35, 0)).normalized())
-					st.add_vertex(center + d * radius)
-
-
-## Ель: ствол и несколько ярусов хвои. Высота модели ≈ 1 (масштаб — в MultiMesh).
-static func conifer_mesh(seed_value: int, tiers: int = 3, sides: int = 7) -> ArrayMesh:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_cone(st, Vector3.ZERO, 0.045, 0.03, 0.3, 5, TRUNK, false)
-	var y := 0.16
-	for t in tiers:
-		var k := float(t) / tiers
-		var r := lerpf(0.34, 0.12, k)
-		var h := lerpf(0.42, 0.34, k)
-		var c := PINE_GREEN.lightened(k * 0.12)
-		c.a = 1.0
-		_cone(st, Vector3(0, y, 0), r, 0.0, h, sides, c, true, 0.1, rng)
-		y += h * 0.55
-	return st.commit()
-
-
-## Лиственное дерево: ствол и 3–4 клубка кроны.
-static func broadleaf_mesh(seed_value: int, blobs: int = 4, rings: int = 4, segs: int = 7) -> ArrayMesh:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_cone(st, Vector3.ZERO, 0.05, 0.035, 0.45, 5, TRUNK, false)
-	for b in blobs:
-		var off := Vector3(rng.randf_range(-0.14, 0.14), rng.randf_range(0.0, 0.18), rng.randf_range(-0.14, 0.14))
-		if b == 0:
-			off = Vector3(0, 0.12, 0)
-		var r := rng.randf_range(0.2, 0.28)
-		var c := LEAF_GREEN.lightened(rng.randf_range(-0.05, 0.08))
-		c.a = 1.0
-		_blob(st, Vector3(0, 0.55, 0) + off, Vector3(r, r * 0.85, r), c, rng, rings, segs)
-	return st.commit()
 
 
 ## Домик-макет для среднего масштаба: стены, двускатная соломенная крыша. Высота ≈ 1.
