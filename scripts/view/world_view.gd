@@ -35,6 +35,9 @@ const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
 const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
 const DayCycle = preload("res://scripts/view/day_cycle.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
+const Settings = preload("res://scripts/view/settings.gd")
+const SettingsPanel = preload("res://scripts/view/ui/settings_panel.gd")
+const KeysWindow = preload("res://scripts/view/ui/keys_window.gd")
 const SaveSlots = preload("res://scripts/view/save_slots.gd")
 const SaveList = preload("res://scripts/view/ui/save_list.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
@@ -122,6 +125,10 @@ var labels: Array = []  # {text, pos (пиксели мира), angle, font, col
 var fit_zoom := 1.0
 ## Параметры мира из главного меню (#187): seed, continents, width, height. Пусто — из командной строки.
 var start_params := {}
+var overlay_layer: CanvasLayer  # окна поверх карты: настройки, клавиши (#189)
+var overlay_center: CenterContainer  # держит окна посередине экрана (и после смены размера окна)
+var settings_panel: SettingsPanel  # создаются при первом открытии
+var keys_window: KeysWindow
 ## Готовый мир из сохранения (#188): карта открывается на нём, без генерации, время на паузе.
 var start_world = null
 var hud_layer: CanvasLayer
@@ -149,6 +156,7 @@ func _ready() -> void:
 	var political := false
 	var card := ""  # --card=state: открыть карточку государства (самого населённого или в --focus=state)
 	var legend := false  # --legend: показать легенду карты
+	var overlay := ""  # --overlay=settings|keys: открыть окно настроек или клавиш (#189)
 	var saves_shot := false  # --saves: сохранить мир (быстрое и новое) и открыть список сохранений (#188)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
@@ -169,6 +177,8 @@ func _ready() -> void:
 			card = arg.get_slice("=", 1)
 		elif arg == "--legend":
 			legend = true
+		elif arg.begins_with("--overlay="):
+			overlay = arg.get_slice("=", 1)
 		elif arg == "--saves":
 			saves_shot = true
 		elif arg == "--night":
@@ -244,6 +254,14 @@ func _ready() -> void:
 	hud.save_pressed.connect(func(): save_to(SaveSlots.new_manual_slot(saves_dir)))
 	hud.load_pressed.connect(open_save_list)
 	hud.menu_pressed.connect(func(): menu_requested.emit())
+	hud.settings_button.pressed.connect(toggle_settings)
+	overlay_layer = CanvasLayer.new()
+	overlay_layer.layer = 2  # над панелями и карточками
+	add_child(overlay_layer)
+	overlay_center = CenterContainer.new()
+	overlay_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay_center.mouse_filter = Control.MOUSE_FILTER_IGNORE  # мимо окон мышь достаёт до карты
+	overlay_layer.add_child(overlay_center)
 	set_political(political)
 	hud.show_legend(legend)
 
@@ -261,6 +279,10 @@ func _ready() -> void:
 		if saves_shot:
 			_prepare_saves_shot(shot_days)
 			shot_days = 0
+		elif overlay == "settings":
+			toggle_settings()
+		elif overlay == "keys":
+			toggle_keys()
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
 
 
@@ -524,6 +546,12 @@ func _redraw() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_F1:
+				toggle_keys()
+			KEY_F10:
+				toggle_settings()
+			KEY_ESCAPE:
+				close_overlays()
 			KEY_SPACE:
 				time.toggle_pause()
 			KEY_1:
@@ -542,9 +570,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				save_to(SaveSlots.QUICK)
 			KEY_F9:
 				quick_load()
-			KEY_ESCAPE:
-				if save_list != null and save_list.visible:
-					save_list.visible = false
 
 
 ## Сохранить мир в слот и показать сообщение. Возвращает "" или текст ошибки.
@@ -591,6 +616,48 @@ func show_load_error(text: String) -> void:
 	hud.show_notice("Не загружено: " + text)
 	if save_list != null and save_list.visible:
 		save_list.show_status(text)
+
+
+## Окно настроек поверх карты (кнопка «Настройки», F10): открыть или закрыть.
+func toggle_settings() -> void:
+	if settings_panel == null:
+		settings_panel = SettingsPanel.new(Settings.current(), "Закрыть")
+		settings_panel.closed.connect(func(): settings_panel.visible = false)
+		settings_panel.keys_requested.connect(toggle_keys)
+		settings_panel.report_lines = report_lines
+		settings_panel.visible = false
+		overlay_center.add_child(settings_panel)
+	settings_panel.visible = not settings_panel.visible
+
+
+## Окно со всеми клавишами (F1, кнопка «Клавиши» в настройках): открыть или закрыть.
+func toggle_keys() -> void:
+	if keys_window == null:
+		keys_window = KeysWindow.new()
+		keys_window.closed.connect(func(): keys_window.visible = false)
+		keys_window.visible = false
+		overlay_center.add_child(keys_window)
+	keys_window.visible = not keys_window.visible
+
+
+## Esc: закрыть окна поверх карты.
+func close_overlays() -> void:
+	for w in [settings_panel, keys_window, save_list]:
+		if w != null:
+			w.visible = false
+
+
+## Сведения о мире для отчёта об ошибке.
+func report_lines() -> PackedStringArray:
+	return PackedStringArray(
+		[
+			(
+				"Мир: seed %d, %d×%d, %d континентов"
+				% [world.params.seed_value, world.map.width, world.map.height, world.params.continents]
+			),
+			"Дата мира: %s" % world.calendar.date_string(),
+		]
+	)
 
 
 ## Свет по циклу дня и ночи: затемнение карты (издалека слабее, вблизи полностью — по blend местности),

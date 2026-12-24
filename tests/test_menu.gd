@@ -96,7 +96,7 @@ func test_menu_emits_params() -> void:
 	var p := menu.current_params()
 	runner._check(int(p["seed"]) >= 0 and menu.seed_edit.text == str(p["seed"]), "пустое поле — случайный seed в поле")
 	runner._check(not menu.load_button.disabled, "«Загрузить» включена (#188)")
-	runner._check(menu.settings_button.disabled, "«Настройки» — пока выкл.")
+	runner._check(not menu.settings_button.disabled, "«Настройки» включена (#189)")
 	menu.load_button.pressed.emit()
 	runner._check(menu.load_page.visible and not menu.main_page.visible, "«Загрузить» открывает список сохранений")
 	menu.save_list.close_button.pressed.emit()

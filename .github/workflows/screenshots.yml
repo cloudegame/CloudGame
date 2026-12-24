@@ -135,6 +135,11 @@ jobs:
           shoot world_capital_close_night --seed=4 --days=72000 --zoom=8 --focus=capital --night
           shoot world_chiefdom_close --seed=1 --days=72000 --zoom=8 --focus=chiefdom
           shoot world_night_map --seed=1 --days=40 --zoom=0.9 --center=260,130 --night
+          # Настройки и окно клавиш (#189): в меню и поверх карты
+          shoot menu_settings --menu --view=settings
+          shoot menu_keys --menu --view=keys
+          shoot world_settings --seed=1 --days=40 --overlay=settings
+          shoot world_keys --seed=1 --days=40 --overlay=keys
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1

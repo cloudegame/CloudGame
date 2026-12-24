@@ -6,7 +6,8 @@ extends Control
 
 ## Нажата кнопка «Природа» (false) или «Политика» (true).
 signal map_mode_changed(political: bool)
-## Кнопки игры (#188): «Сохранить» (новое сохранение), «Загрузить» (список сохранений), «В меню».
+## Кнопки игры (#188): «Сохранить» (новое сохранение), «Загрузить» (список сохранений), «В меню»;
+## «Настройки» (#189) — settings_button, её подключает карта.
 signal save_pressed
 signal load_pressed
 signal menu_pressed
@@ -47,6 +48,7 @@ var time  # TimeControl
 var date_label: Label
 var speed_label: Label
 var time_buttons: Array[Button] = []
+var settings_button: Button  # «Настройки» (#189): карта подключает её сама (world_view.gd)
 var nature_button: Button
 var politics_button: Button
 var info_label: Label
@@ -235,7 +237,11 @@ func _build_game_panel() -> void:
 	load_button.pressed.connect(func(): load_pressed.emit())
 	menu_button = _icon_button("", "В меню", MENU_TIP)
 	menu_button.pressed.connect(func(): menu_pressed.emit())
-	for b in [save_button, load_button, menu_button]:
+	# Значок без надписи: четыре кнопки с надписями налезли бы на панель времени.
+	settings_button = _icon_button(
+		"settings", "", "Настройки: звук, экран, клавиши, отчёт об ошибке (F10; F1 — все клавиши)"
+	)
+	for b in [save_button, load_button, settings_button, menu_button]:
 		row.add_child(b)
 	add_child(game_panel)
 

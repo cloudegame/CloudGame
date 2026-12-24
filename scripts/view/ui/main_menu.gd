@@ -12,6 +12,9 @@ signal load_world(path: String)
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const Setup = preload("res://scripts/view/ui/new_world_setup.gd")
+const Settings = preload("res://scripts/view/settings.gd")
+const SettingsPanel = preload("res://scripts/view/ui/settings_panel.gd")
+const KeysWindow = preload("res://scripts/view/ui/keys_window.gd")
 const SaveList = preload("res://scripts/view/ui/save_list.gd")
 
 const COLOR_BACKGROUND := Color("0b1d33")  # как море за картой мира
@@ -23,12 +26,15 @@ const FORM_WIDTH := 460.0  # ширина листа «Новый мир»
 const TITLE_SIZE := 44
 const COPIED_TEXT := "Скопировано: %s"
 const LOAD_TIP := "Продолжить сохранённый мир"
-const SOON_SETTINGS := "Настройки появятся в следующей версии (0.1.1)"
+const SETTINGS_TIP := "Звук, экран, клавиши, отчёт об ошибке"
 
 var main_page: Control
 var new_page: Control
 var load_page: Control
 var save_list: SaveList  # список сохранений на странице «Загрузить» (#188)
+var settings_page: Control
+var keys_page: Control
+var settings_panel: SettingsPanel  # страница «Настройки» (#189)
 var seed_edit: LineEdit
 var continents_option: OptionButton
 var size_option: OptionButton
@@ -56,14 +62,21 @@ func _init() -> void:
 	column.add_child(new_page)
 	load_page = _build_load_page()
 	column.add_child(load_page)
+	settings_page = _build_settings_page()
+	column.add_child(settings_page)
+	keys_page = _build_keys_page()
+	column.add_child(keys_page)
 	show_page("main")
 
 
-## Показать страницу: "main" — кнопки меню, "new" — создание мира, "load" — список сохранений.
+## Показать страницу: "main" — кнопки меню, "new" — создание мира, "load" — список сохранений,
+## "settings" — настройки, "keys" — клавиши.
 func show_page(page: String) -> void:
 	main_page.visible = page == "main"
 	new_page.visible = page == "new"
 	load_page.visible = page == "load"
+	settings_page.visible = page == "settings"
+	keys_page.visible = page == "keys"
 	if page == "load":
 		save_list.refresh()
 	if page == "new":
@@ -134,8 +147,8 @@ func _build_main_page() -> Control:
 	new_button.pressed.connect(show_page.bind("new"))
 	load_button = _menu_button(list, "Загрузить", LOAD_TIP)
 	load_button.pressed.connect(show_page.bind("load"))
-	settings_button = _menu_button(list, "Настройки", SOON_SETTINGS)
-	settings_button.disabled = true
+	settings_button = _menu_button(list, "Настройки", SETTINGS_TIP)
+	settings_button.pressed.connect(show_page.bind("settings"))
 	var quit_button := _menu_button(list, "Выход", "")
 	quit_button.pressed.connect(func() -> void: quit_requested.emit())
 	return wrap
@@ -256,6 +269,23 @@ func show_load_error(text: String) -> void:
 	save_list.show_status(text)
 
 
+func _build_settings_page() -> Control:
+	var wrap := CenterContainer.new()
+	settings_panel = SettingsPanel.new(Settings.current())
+	settings_panel.closed.connect(show_page.bind("main"))
+	settings_panel.keys_requested.connect(show_page.bind("keys"))
+	wrap.add_child(settings_panel)
+	return wrap
+
+
+func _build_keys_page() -> Control:
+	var wrap := CenterContainer.new()
+	var keys := KeysWindow.new()
+	keys.closed.connect(show_page.bind("settings"))
+	wrap.add_child(keys)
+	return wrap
+
+
 func _key(text: String) -> Label:
 	var l := Label.new()
 	l.theme_type_variation = "FactKey"
@@ -289,8 +319,8 @@ func _copy_seed() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and (new_page.visible or load_page.visible):
-		show_page("main")
+	if event.is_action_pressed("ui_cancel") and not main_page.visible:
+		show_page("settings" if keys_page.visible else "main")
 		get_viewport().set_input_as_handled()
 
 
