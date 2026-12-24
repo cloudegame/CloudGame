@@ -114,6 +114,9 @@ jobs:
           shoot world_political --seed=1 --days=72000 --political
           shoot world_political_seed4 --seed=4 --days=72000 --political
           shoot world_political_close --seed=4 --days=72000 --zoom=1.5 --focus=state --political
+          # Долгая история (#172): десятки поселений — значки и подписи не налезают друг на друга.
+          shoot world_long_history --seed=5 --days=144000
+          shoot world_long_history_political --seed=5 --days=216000 --political
           # Карточки наблюдателя и легенда карты (I1, #150).
           shoot world_state_card --seed=4 --days=72000 --zoom=1.5 --focus=state --political --card=state
           shoot world_legend --seed=1 --days=72000 --zoom=1.5 --focus=settlement --legend

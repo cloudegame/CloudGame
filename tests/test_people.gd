@@ -10,6 +10,7 @@ const Calendar = preload("res://scripts/sim/calendar.gd")
 const PeopleLayer = preload("res://scripts/view/people_layer.gd")
 const InfoTexts = preload("res://scripts/view/ui/info_texts.gd")
 const LabelLayout = preload("res://scripts/view/label_layout.gd")
+const MarkLayout = preload("res://scripts/view/mark_layout.gd")
 
 const SMALL := {"width": 128, "height": 64, "chunk_size": 16}
 const MEDIUM := {"width": 256, "height": 128}
@@ -36,6 +37,7 @@ func run_all() -> void:
 	test_long_run_stable()
 	test_history_snapshots()
 	test_view_helpers()
+	test_mark_layout()
 
 
 func _world(seed_value: int, size: Dictionary = MEDIUM):
@@ -185,6 +187,110 @@ func test_history_snapshots() -> void:
 	runner._check(h2.last()["year"] == h2.MAX_SNAPSHOTS + 5, "последний снимок сохранён")
 
 
+## #172: видимые значки не лежат друг на друге, подписи — ни на значках, ни друг на друге; скрытый значок
+## закрыт видимым.
+func _check_no_overlaps(layer, alive: Array, view: Transform2D) -> void:
+	var icons: Array = []
+	var labels: Array = []
+	for it in layer._lay_items:
+		icons.append(it["icon"])
+		if layer._labels.has(it["c"].id):
+			var b: Rect2 = layer._labels[it["c"].id]
+			labels.append(Rect2(it["p"] + b.position, b.size))
+	var stacked := 0
+	for i in icons.size():
+		for j in range(i + 1, icons.size()):
+			if MarkLayout.hits(icons[i], [icons[j]], MarkLayout.ICON_SLACK_PX):
+				stacked += 1
+	runner._check(stacked == 0, "видимые значки не лежат стопкой (%d пар)" % stacked)
+	var bad := 0
+	for i in labels.size():
+		var others: Array = icons + labels.slice(0, i) + labels.slice(i + 1)
+		if MarkLayout.hits(labels[i], others, 0.0):
+			bad += 1
+	runner._check(bad == 0, "подписи не налезают на значки и друг на друга (%d)" % bad)
+	var lost := 0
+	for c in alive:
+		if layer.is_shown(c):
+			continue
+		var p: Vector2 = view * layer.icon_center(c)
+		var half := PeopleLayer.ICON_PX * 0.5
+		var box := Rect2(p - Vector2(half, half), Vector2(half, half) * 2.0)
+		if not MarkLayout.hits(box, icons, MarkLayout.ICON_SLACK_PX):
+			lost += 1
+	runner._check(lost == 0, "скрыт только значок, который лёг бы на видимый (%d)" % lost)
+
+
+## #172: на отдалении общины в соседних клетках — один значок (важнее — поселение, крупнее), подписи сдвигаются
+## или прячутся; при приближении видны все. Подписи обходят заданные места (названия государств).
+func test_mark_layout() -> void:
+	# Чистая раскладка: второй значок лёг бы на первый — скрыт, третий в стороне — виден; выбранный — всегда.
+	var a := Rect2(0, 0, 26, 26)
+	var shown: Array = MarkLayout.place_icons([a, Rect2(8, 4, 26, 26), Rect2(60, 0, 26, 26)])
+	runner._check(shown == [true, false, true], "значок на значке скрыт: %s" % [shown])
+	shown = MarkLayout.place_icons([a, Rect2(8, 4, 26, 26)], 1)
+	runner._check(shown == [false, true], "выбранный значок виден всегда: %s" % [shown])
+	runner._check(MarkLayout.place_icons([a, Rect2(24, 0, 26, 26)]) == [true, true], "касание краями — не стопка")
+	var cands := MarkLayout.candidates(Vector2(100, 100), Vector2(0, 20), Vector2(40, 12), 13.0)
+	var below_ok: bool = cands.size() == 4 and cands[0].get_center() == Vector2(100, 120)
+	runner._check(below_ok, "главное место подписи — под значком")
+	runner._check(MarkLayout.pick(cands, [cands[0]]) == 1, "место занято — подпись над значком")
+	runner._check(MarkLayout.pick(cands, cands) == -1, "все места заняты — подписи нет")
+	# Мир: три общины в соседних клетках.
+	var w = _world(2, SMALL)
+	var list: Array = w.people.alive_communities()
+	if list.size() < 3:
+		runner._check(false, "в мире хотя бы три общины")
+		return
+	var base: Vector2i = list[0].cell
+	for i in 3:
+		list[i].cell = base + Vector2i(i, 0)
+	var layer = PeopleLayer.new()
+	layer.setup(w, 8.0)
+	var screen := Rect2(-1e5, -1e5, 2e5, 2e5)
+	var far := Transform2D(0.0, Vector2(0.3, 0.3), 0.0, Vector2.ZERO)
+	layer.icon_rects(far, screen)
+	var near_shown := 0
+	for i in 3:
+		near_shown += 1 if layer.is_shown(list[i]) else 0
+	runner._check(near_shown == 1, "на отдалении у трёх соседних общин один значок (%d)" % near_shown)
+	var biggest = list[0]
+	for i in 3:
+		if list[i].headcount() > biggest.headcount():
+			biggest = list[i]
+	runner._check(layer.is_shown(biggest), "виден значок самой крупной из соседних")
+	_check_no_overlaps(layer, list, far)
+	var close := Transform2D(0.0, Vector2(6.0, 6.0), 0.0, Vector2.ZERO)
+	layer.icon_rects(close, screen)
+	var all_shown := true
+	for i in 3:
+		all_shown = all_shown and layer.is_shown(list[i])
+	runner._check(all_shown, "при приближении видны все три значка")
+	# Выбранная община видна всегда, щелчок издалека попадает только в видимые значки.
+	var hidden = list[0] if list[0] != biggest else list[1]
+	layer.icon_rects(far, screen)
+	runner._check(layer.community_at(layer.icon_center(hidden), 0.3) == biggest, "издалека щелчок — по видимому значку")
+	layer.select(hidden)
+	layer.icon_rects(far, screen)
+	runner._check(layer.is_shown(hidden), "выбранная община видна, даже если рядом крупнее")
+	layer.select(null)
+	# Подпись обходит чужое место (название государства): встаёт в другом месте или прячется.
+	layer.icon_rects(close, screen)
+	var c = biggest
+	var p: Vector2 = close * layer.icon_center(c)
+	var box: Rect2 = layer._labels[c.id]
+	var below := Rect2(p + box.position, box.size)
+	layer.layout_labels([below])
+	var moved: Rect2 = layer._labels.get(c.id, Rect2())
+	runner._check(
+		not layer._labels.has(c.id) or not Rect2(p + moved.position, moved.size).intersects(below),
+		"подпись не лежит на названии государства"
+	)
+	layer.layout_labels([])
+	runner._check(layer._labels[c.id] == box, "место освободилось — подпись снова под значком")
+	layer.free()
+
+
 ## Отображение: «человек/человека», выбор общины кликом по значку, самая большая община.
 func test_view_helpers() -> void:
 	runner._check(InfoTexts.people_text(1) == "1 человек", "1 человек")
@@ -227,15 +333,22 @@ func _check_icon_rects(w, layer) -> void:
 	var screen := Rect2(-1e5, -1e5, 2e5, 2e5)
 	var rects: Array = layer.icon_rects(view, screen)
 	var alive: Array = w.people.alive_communities()
-	runner._check(rects.size() == alive.size(), "у каждой общины своё место значка (%d)" % rects.size())
+	var n_shown := 0
+	for o in alive:
+		n_shown += 1 if layer.is_shown(o) else 0
+	runner._check(n_shown >= 1 and rects.size() >= n_shown, "у видимых общин свои места значков (%d)" % rects.size())
 	if alive.is_empty():
 		return
-	var c = alive[0]
+	var c = layer._lay_items[0]["c"]  # самая важная община в кадре
 	var p: Vector2 = view * layer.icon_center(c)
 	var r: Rect2 = rects[0]
 	runner._check(r.has_point(p), "место значка — вокруг значка на экране")
-	runner._check(r.has_point(p + Vector2(0, PeopleLayer.ICON_PX * 0.5 + 4.0)), "и число под значком")
+	var label_box: Rect2 = layer._labels.get(c.id, Rect2())
+	runner._check(label_box.size.y > 0.0, "у самой важной общины есть подпись")
+	runner._check(rects.has(Rect2(p + label_box.position, label_box.size)), "и место её подписи занято")
+	_check_no_overlaps(layer, alive, view)
 	runner._check(layer.icon_rects(view, Rect2(p + Vector2(1e4, 1e4), Vector2(10, 10))).is_empty(), "вне экрана — нет")
+	layer.icon_rects(view, screen)
 	# Подпись, которая легла бы на значок, сдвигается или прячется.
 	var label := {"center": p, "angle": 0.0, "size": Vector2(90, 14), "kind": "lake", "weight": 10.0}
 	var shown: Array = LabelLayout.place([label], Rect2(p - Vector2(400, 300), Vector2(800, 600)), [r], 2.0)

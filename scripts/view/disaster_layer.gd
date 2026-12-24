@@ -21,6 +21,9 @@ const LABEL_OUTLINE_PX := 4
 ## Подпись не выше стольких пикселей экрана от верха кадра (там панель времени) и не ближе LABEL_MARGIN_PX к краям.
 const LABEL_TOP_PX := 90.0
 const LABEL_MARGIN_PX := 8.0
+## Если место над кругом занято значками общин (#172) — подпись выше на столько строк, затем под кругом.
+const LABEL_ALT_ROWS := [1, 2]
+const LABEL_ROW_GAP_PX := 6.0
 const SEGMENTS := 64  # штрихов на окружности не меньше
 const SEGMENTS_MAX := 720  # и не больше (вблизи круг огромный)
 ## На местности (вблизи) круги бледнее, чтобы не закрывать землю.
@@ -34,6 +37,7 @@ var _view := Rect2()
 var _zoom := 1.0
 var _alpha := 1.0
 var _shown_year := -1
+var _avoid: Array = []  # места на экране, которые подписи обходят: значки общин и подписи столиц (#172)
 
 
 ## Подписи рисовать в узле node (координаты экрана) вместо слоя мира.
@@ -53,6 +57,16 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	_zoom = z
 	_alpha = lerpf(1.0, TERRAIN_ALPHA, blend)
 	_shown_year = world.disasters.year
+	queue_redraw()
+	if label_node != null:
+		label_node.queue_redraw()
+
+
+## Места на экране, которые подписи событий обходят (значки общин и подписи столиц, #172).
+func set_avoid(rects: Array) -> void:
+	if rects == _avoid:
+		return
+	_avoid = rects
 	queue_redraw()
 	if label_node != null:
 		label_node.queue_redraw()
@@ -110,7 +124,7 @@ func _draw() -> void:
 			# Подпись над верхним краем круга, постоянного размера на экране.
 			var text := label_text(e)
 			var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT)
-			draw_set_transform(label_anchor(center, r, size * k), 0.0, Vector2(k, k))
+			draw_set_transform(_free_anchor(_canvas_view(), center, r, size), 0.0, Vector2(k, k))
 			_draw_label(self, font, text, size)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -120,7 +134,6 @@ func _draw_screen_labels() -> void:
 	if world == null:
 		return
 	var view := label_node.get_viewport().get_canvas_transform()
-	var k := 1.0 / maxf(_zoom, 0.001)
 	var font := ThemeDB.fallback_font
 	for e in world.disasters.current():
 		var box := event_circle(e)
@@ -128,7 +141,7 @@ func _draw_screen_labels() -> void:
 			continue
 		var text := label_text(e)
 		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT)
-		var anchor: Vector2 = view * label_anchor(box.get_center(), box.size.x * 0.5, size * k)
+		var anchor: Vector2 = view * _free_anchor(view, box.get_center(), box.size.x * 0.5, size)
 		label_node.draw_set_transform(anchor.round(), 0.0, Vector2.ONE)
 		_draw_label(label_node, font, text, size)
 	label_node.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -147,18 +160,54 @@ func label_rects(view: Transform2D) -> Array:
 	var out: Array = []
 	if world == null:
 		return out
-	var k := 1.0 / maxf(_zoom, 0.001)
 	var font := ThemeDB.fallback_font
 	for e in world.disasters.current():
 		var box := event_circle(e)
 		if not box.intersects(_view):
 			continue
 		var size := font.get_string_size(label_text(e), HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT)
-		var anchor: Vector2 = view * label_anchor(box.get_center(), box.size.x * 0.5, size * k)
-		# Строка рисуется от anchor вверх (база на 4 пикселя выше), с обводкой.
-		var pad := float(LABEL_OUTLINE_PX)
-		out.append(Rect2(anchor - Vector2(size.x * 0.5 + pad, size.y + 4.0 + pad), size + Vector2(pad, pad) * 2.0))
+		var anchor: Vector2 = view * _free_anchor(view, box.get_center(), box.size.x * 0.5, size)
+		out.append(_screen_rect(anchor, size))
 	return out
+
+
+## Место строки на экране: строка рисуется от anchor (экран) вверх (база на 4 пикселя выше), с обводкой.
+static func _screen_rect(anchor: Vector2, size: Vector2) -> Rect2:
+	var pad := float(LABEL_OUTLINE_PX)
+	return Rect2(anchor - Vector2(size.x * 0.5 + pad, size.y + 4.0 + pad), size + Vector2(pad, pad) * 2.0)
+
+
+## Где подпись события (пиксели мира, как label_anchor), чтобы она не легла на значки общин (#172):
+## над кругом; занято — на строку-две выше; занято и там — под кругом. Всё занято — над кругом.
+## view — преобразование мира в экран, size — размер строки в пикселях экрана.
+func _free_anchor(view: Transform2D, center: Vector2, r: float, size: Vector2) -> Vector2:
+	var k := 1.0 / maxf(_zoom, 0.001)
+	var first := label_anchor(center, r, size * k)
+	if _avoid.is_empty():
+		return first
+	var row := (size.y + LABEL_ROW_GAP_PX) * k
+	var tries: Array = [first]
+	for n in LABEL_ALT_ROWS:
+		tries.append(first - Vector2(0, row * n))
+	var below := Vector2(first.x, center.y + r + size.y * k + LABEL_ROW_GAP_PX * k)
+	tries.append(below)
+	tries.append(below + Vector2(0, row))
+	for a in tries:
+		if not _hits(_screen_rect(view * a, size)):
+			return a
+	return first
+
+
+func _hits(r: Rect2) -> bool:
+	for o in _avoid:
+		if r.intersects(o):
+			return true
+	return false
+
+
+## Преобразование мира в экран для подписей в слое мира (вне дерева — без преобразования).
+func _canvas_view() -> Transform2D:
+	return get_viewport().get_canvas_transform() if is_inside_tree() else Transform2D()
 
 
 ## Где подпись события (низ середины строки, пиксели мира): над верхним краем круга; если край выше кадра —
