@@ -234,6 +234,43 @@ jobs:
             exit 1
           fi
 
+      # Проба 3D (#184): отдельный проект probe3d/ на рендерере Forward+ (Vulkan). Видеокарты нет —
+      # рисует программный Vulkan Mesa (lavapipe). Кадр считается ~2–5 с, поэтому кадров немного.
+      - name: Take 3D probe screenshots
+        if: always()
+        shell: bash
+        run: |
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1 > /dev/null
+          export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          echo "Vulkan ICD: $VK_ICD_FILENAMES"
+          mkdir -p shots logs
+          (cd probe3d && timeout 300 godot --headless --import > ../logs/probe3d_import.log 2>&1) || true
+          failed=""
+          shoot3d() {
+            name="$1"; view="$2"; shift 2
+            log="logs/$name.log"
+            code=0
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" \
+              godot --path probe3d --rendering-driver vulkan --resolution 1280x720 -- \
+              --view="$view" --screenshot="$GITHUB_WORKSPACE/shots/$name.png" --measure "$@" > "$log" 2>&1 || code=$?
+            if [ "$code" -ne 0 ] || [ ! -s "shots/$name.png" ] || grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
+              echo "::error::Кадр пробы 3D $name не снят (код $code)"; tail -n 30 "$log"; failed="$failed $name"
+            else
+              echo "Снят кадр $name"; grep "probe3d:" "$log" || true
+              grep "probe3d: замер" "$log" | sed "s/^/- $name: /" >> "$GITHUB_STEP_SUMMARY" || true
+            fi
+          }
+          # Средний масштаб (как Victoria 3 вблизи): рельеф, море, река, лес, поля, поселение-макет.
+          shoot3d probe3d_region region
+          shoot3d probe3d_region_far region_far
+          # Поселение вблизи (как Manor Lords): хижины, земля, трава, дым, вечерний свет.
+          shoot3d probe3d_settlement settlement
+          shoot3d probe3d_settlement_low settlement_low
+          if [ -n "$failed" ]; then
+            echo "::error::Не сняты кадры пробы 3D:$failed"
+            exit 1
+          fi
+
       # Главная копия кадров — ветка «screenshots» (шаг ниже). Артефакт с кадрами нужен, только когда
       # съёмка упала и в ветку ничего не попадёт; логи игры — всегда (они маленькие).
       # Сбой выгрузки (например, кончилась квота артефактов) не валит проверку и не мешает публикации (#82).
