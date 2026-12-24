@@ -169,5 +169,5 @@ func test_save_list() -> void:
 
 
 func _clear_dir() -> void:
-	for f in DirAccess.get_files_at(TEST_DIR):
+	for f in SaveSlots.files(TEST_DIR):
 		DirAccess.remove_absolute(TEST_DIR.path_join(f))

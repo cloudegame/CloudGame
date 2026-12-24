@@ -266,7 +266,7 @@ func _ready() -> void:
 func _prepare_saves_shot(days: int) -> void:
 	world.step_days(days)
 	saves_dir = SHOT_SAVES_DIR
-	for f in DirAccess.get_files_at(saves_dir):
+	for f in SaveSlots.files(saves_dir):
 		DirAccess.remove_absolute(saves_dir.path_join(f))
 	save_to(SaveSlots.QUICK)
 	world.step_days(Calendar.DAYS_PER_YEAR)

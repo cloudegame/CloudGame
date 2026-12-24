@@ -118,11 +118,18 @@ static func _read_head(f: FileAccess) -> Dictionary:
 ## Все сохранения папки, свежие сверху: [{path, slot, seed, year, date, saved_unix, …} или {path, slot, error}].
 static func list(dir := DIR) -> Array:
 	var out: Array = []
-	for file in DirAccess.get_files_at(dir):
+	for file in files(dir):
 		if file.get_extension() == EXT.trim_prefix("."):
 			out.append(read_meta(dir.path_join(file)))
 	out.sort_custom(func(a, b): return int(a.get("saved_unix", 0)) > int(b.get("saved_unix", 0)))
 	return out
+
+
+## Файлы папки сохранений; папки ещё нет (ни одного сохранения) — пусто, без ошибки в логе.
+static func files(dir := DIR) -> PackedStringArray:
+	if not DirAccess.dir_exists_absolute(dir):
+		return PackedStringArray()
+	return DirAccess.get_files_at(dir)
 
 
 static func delete(path: String) -> void:
@@ -132,7 +139,7 @@ static func delete(path: String) -> void:
 ## Имя нового ручного слота: save_N, N — на 1 больше самого большого.
 static func new_manual_slot(dir := DIR) -> String:
 	var top := 0
-	for file in DirAccess.get_files_at(dir):
+	for file in files(dir):
 		var base := file.get_basename()
 		if file.get_extension() == EXT.trim_prefix(".") and base.begins_with(MANUAL_PREFIX):
 			top = maxi(top, base.trim_prefix(MANUAL_PREFIX).to_int())
