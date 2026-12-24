@@ -10,8 +10,12 @@ extends Node2D
 ## (численность, еда, эпоха, занятия, культура, вера, технологии, летопись). На политической карте клик по землям
 ## государства (state_at) открывает карточку государства. Клик мимо — закрывает.
 ## Значок рисуется кодом; когда художник нарисует значок стоянки для карты, его можно подставить в _draw_icon.
+## Значки и подписи не налезают друг на друга (#172, MarkLayout): значок, который лёг бы на более важный,
+## на этом масштабе скрыт; подпись встаёт под значком, над ним или сбоку, а если места нет — скрыта.
+## Подписи обходят и названия государств, и подписи катаклизмов (их места даёт world_view: layout_labels).
 
 const InfoCard = preload("res://scripts/view/ui/info_card.gd")
+const MarkLayout = preload("res://scripts/view/mark_layout.gd")
 const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
 const State = preload("res://scripts/sim/people/state.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
@@ -37,6 +41,8 @@ const SELECT_RING := Color("ffd98a")
 const MARK_SELECT_R := 11.0
 const MARK_NAME_BELOW := 14.0
 const MARK_CAPITAL_NAME := Vector2(0, -18)
+const MARK_PAD_PX := 1.5  # место точки поселения — чуть шире бумажного кружка (тень)
+const MARK_SLACK_PX := 1.0  # точки политической карты могут касаться краями на столько пикселей
 const HUNGRY_RING := Color("d8342a")  # голодная община (сытость ниже HUNGRY_SATIETY)
 const HUNGRY_SATIETY := 0.9
 const TRAIL := Color(1.0, 0.96, 0.84, 0.85)  # пунктир кочевья
@@ -84,6 +90,15 @@ var _zoom := 1.0
 var _alpha := 1.0
 var _blend := 0.0  # сколько видно местности (0…1): вблизи — стоянки вместо значков
 var _marks: Node2D  # значки политической карты (MapMarks)
+## Раскладка значков и подписей (#172), пересчитывается, когда сдвинулась камера или изменились общины.
+var _lay_stamp: Array = []  # что было на экране при последней раскладке значков
+var _lay_items: Array = []  # видимые значки по важности: {c, p — середина на экране, icon: Rect2, early: bool}
+var _shown := {}  # id общины → true: значок виден
+var _labels := {}  # id общины → Rect2 подписи на экране относительно середины значка
+var _mark_rects: Array = []  # места видимых значков и подписей столиц и выбранной общины на экране
+var _label_rects: Array = []  # места остальных видимых подписей на экране
+var _avoid: Array = []  # места, которые подписи обходят: названия государств, подписи катаклизмов, панели
+var _labels_dirty := true
 
 
 func setup(w, world_cell_px: float) -> void:
@@ -132,13 +147,17 @@ func icon_center(c) -> Vector2:
 
 ## Община под точкой pos (пиксели мира) на масштабе z или null: по значку, а когда видна местность —
 ## по всей площадке стоянки (сплюснутый круг CAMP_RADIUS_CELLS). Из нескольких — ближайшая.
+## Издалека значок, скрытый раскладкой (#172), не выбирается: щелчок попадает в видимый.
 func community_at(pos: Vector2, z: float):
 	var r := ICON_PX * 0.5 / maxf(z, 0.001)
 	if _blend > 0.0:
 		r = maxf(r, CAMP_RADIUS_CELLS * cell_px)
 	var best = null
 	var best_d := r * r
+	var only_shown := _blend <= 0.0 and not _lay_stamp.is_empty()  # издалека — только видимые значки (#172)
 	for c in world.people.alive_communities():
+		if only_shown and not _shown.has(c.id) and c != selected:
+			continue
 		var off := pos - icon_center(c)
 		if _blend > 0.0:
 			off.y /= CAMP_SQUASH  # площадка ниже, чем шире
@@ -149,31 +168,172 @@ func community_at(pos: Vector2, z: float):
 	return best
 
 
-## Прямоугольники значков общин с числом под ними на экране (view — преобразование камеры) —
-## их место занято для подписей карты (#119).
+## Места видимых значков общин и их подписей на экране (view — преобразование камеры) —
+## их место занято для подписей карты (#119). Значки, скрытые раскладкой (#172), места не занимают.
 func icon_rects(view: Transform2D, screen: Rect2) -> Array:
-	var out: Array = []
 	if _alpha < RESERVE_ALPHA:
-		return out  # значки погасли: на местности видны стоянки
-	var font := ThemeDB.fallback_font
-	var h := ICON_PX + font.get_height(ICON_FONT)
-	var area := screen.grow(ICON_PX * 2.0)
+		return []  # значки погасли: на местности видны стоянки
+	layout_marks(view, screen)
+	_layout_labels()
+	return _mark_rects + _label_rects
+
+
+## Места видимых значков и подписей столиц и выбранной общины на экране: их обходят названия государств
+## и подписи катаклизмов (а остальные подписи поселений обходят уже их, layout_labels).
+func mark_rects(view: Transform2D, screen: Rect2) -> Array:
+	if _alpha < RESERVE_ALPHA:
+		return []
+	layout_marks(view, screen)
+	return _mark_rects
+
+
+## Подписи поселений обходят места avoid на экране (названия государств, подписи катаклизмов, панели).
+func layout_labels(avoid: Array) -> void:
+	if avoid != _avoid:
+		_avoid = avoid
+		_labels_dirty = true
+	_layout_labels()
+
+
+## Разложить значки при камере view на экране screen: какие видны (MarkLayout.place_icons), где подписи
+## столиц и выбранной общины. Ничего не делает, если с прошлого раза ничего не изменилось.
+func layout_marks(view: Transform2D, screen: Rect2) -> void:
+	var alive: Array = world.people.alive_communities()
+	var sum := 0
+	for c in alive:
+		sum += c.id * 7919 + c.headcount() * 31 + (1 if c.settlement != null else 0)
+	var stamp := [view, screen, political, selected, alive.size(), sum, _capitals().keys()]
+	if stamp == _lay_stamp:
+		return
+	_lay_stamp = stamp
+	_labels_dirty = true
 	var capitals := _capitals() if political else {}
-	for c in world.people.alive_communities():
+	var area := screen.grow(ICON_PX * 2.0)
+	var items: Array = []
+	for c in alive:
 		var p: Vector2 = view * icon_center(c)
-		if not area.has_point(p):
-			continue
-		if political:
-			out.append_array(_mark_rects(c, p, capitals.has(c.id), font))
-			continue
-		var tw := font.get_string_size(str(c.headcount()), HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x
-		var hh := h
+		if area.has_point(p):
+			items.append({"c": c, "p": p, "rank": _rank(c, capitals), "n": c.headcount()})
+	items.sort_custom(
+		func(a, b):
+			if a["rank"] != b["rank"]:
+				return a["rank"] < b["rank"]
+			if a["n"] != b["n"]:
+				return a["n"] > b["n"]
+			return a["c"].id < b["c"].id
+	)
+	var icons: Array = []
+	for it in items:
+		var half := _mark_half(it["c"], capitals) if political else ICON_PX * 0.5
+		it["icon"] = Rect2(it["p"] - Vector2(half, half), Vector2(half, half) * 2.0)
+		icons.append(it["icon"])
+	var forced := 0 if not items.is_empty() and items[0]["c"] == selected else -1
+	var slack := MARK_SLACK_PX if political else MarkLayout.ICON_SLACK_PX
+	var shown := MarkLayout.place_icons(icons, forced, slack)
+	_lay_items = []
+	_shown = {}
+	_mark_rects = []
+	for i in items.size():
+		if shown[i]:
+			var it: Dictionary = items[i]
+			it["early"] = it["c"] == selected or capitals.has(it["c"].id)
+			_lay_items.append(it)
+			_shown[it["c"].id] = true
+			_mark_rects.append(it["icon"])
+	# Подписи столиц и выбранной общины — сразу: их место важнее названий государств.
+	_labels = {}
+	for it in _lay_items:
+		if it["early"]:
+			_place_label(it, capitals.has(it["c"].id), _mark_rects, true)
+
+
+## Полуширина места значка политической карты на экране: столица и выбранная — с кольцом, остальные —
+## по размеру точки поселения (MapMarks), чтобы мелкие точки не занимали лишнего места.
+func _mark_half(c, capitals: Dictionary) -> float:
+	if c == selected or capitals.has(c.id):
+		return MARK_SELECT_R
+	var tier := clampi(MapMarks.settlement_tier(c.headcount()), 0, MapMarks.SETTLEMENT_STYLE.size() - 1)
+	return MapMarks.SETTLEMENT_STYLE[tier][0] + MARK_PAD_PX
+
+
+## Важность общины для раскладки: меньше — важнее (выбранная, столица, поселение, стоянка).
+func _rank(c, capitals: Dictionary) -> int:
+	if c == selected:
+		return 0
+	if capitals.has(c.id):
+		return 1
+	return 2 if c.settlement != null else 3
+
+
+## Подписи остальных видимых общин: обходят значки, подписи столиц, уже поставленные подписи и _avoid.
+func _layout_labels() -> void:
+	if not _labels_dirty:
+		return
+	_labels_dirty = false
+	_label_rects = []
+	queue_redraw()
+	if _marks != null:
+		_marks.queue_redraw()
+	var taken: Array = _mark_rects + _avoid
+	for it in _lay_items:
+		if not it["early"]:
+			_labels.erase(it["c"].id)
+			var r = _place_label(it, false, taken, false)
+			if r != null:
+				_label_rects.append(r)
+
+
+## Поставить подпись общины it (_lay_items) на первое свободное место вокруг значка; capital — подпись над
+## значком столицы. Занятое место добавляется в taken. force — поставить на главное место, даже если всё занято
+## (выбранная община). Место на экране или null, если подписи нет или ей нет места.
+func _place_label(it: Dictionary, capital: bool, taken: Array, force: bool):
+	var c = it["c"]
+	var font := ThemeDB.fallback_font
+	var fh := font.get_height(ICON_FONT)
+	var size := Vector2.ZERO
+	var first := Vector2.ZERO
+	var half := ICON_PX * 0.5
+	if political:
+		if c.settlement == null:
+			return null
+		size = Vector2(_text_w(font, c.settlement.name), fh)
+		first = MARK_CAPITAL_NAME if capital else Vector2(0, MARK_NAME_BELOW)
+		half = MARK_SELECT_R
+	else:
+		var w := _text_w(font, str(c.headcount()))
+		var lines := 1
 		if c.settlement != null:
-			tw = maxf(tw, font.get_string_size(c.settlement.name, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x)
-			hh += font.get_height(ICON_FONT)
-		var w := maxf(ICON_PX, tw)
-		out.append(Rect2(p.x - w * 0.5, p.y - ICON_PX * 0.5, w, hh))
-	return out
+			w = maxf(w, _text_w(font, c.settlement.name))
+			lines = 2
+		size = Vector2(w, fh * lines)
+		first = Vector2(0, ICON_PX * 0.5 + size.y * 0.5)
+	var cands := MarkLayout.candidates(it["p"], first, size, half)
+	var k := MarkLayout.pick(cands, taken, it["icon"])
+	if k < 0:
+		if not force:
+			return null
+		k = 0
+	var r: Rect2 = cands[k]
+	taken.append(r)
+	_labels[c.id] = Rect2(r.position - it["p"], r.size)
+	return r
+
+
+static func _text_w(font: Font, text: String) -> float:
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT).x
+
+
+## Видна ли община на карте издалека (значок не скрыт раскладкой, #172).
+func is_shown(c) -> bool:
+	return _shown.has(c.id)
+
+
+## Разложить значки и подписи по текущей камере (если раскладка устарела) — перед рисованием.
+func _ensure_layout() -> void:
+	if not is_inside_tree():
+		return
+	layout_marks(get_viewport().get_canvas_transform(), Rect2(Vector2.ZERO, get_viewport_rect().size))
+	_layout_labels()
 
 
 ## Самая большая живая община (для кадра --focus=people).
@@ -246,29 +406,31 @@ func _draw() -> void:
 	_sync_marks()
 	if political:
 		return  # значки — в узле _marks (_draw_marks)
+	_ensure_layout()
 	var font := ThemeDB.fallback_font
-	var area := _view.grow(ICON_PX * k * 2.0)
 	for c in world.people.alive_communities():
-		if has_trail(c) and not (_blend > 0.0 and c == selected):
+		if has_trail(c) and _visible(c) and not (_blend > 0.0 and c == selected):
 			_draw_trail(c, k, _alpha)
-	for c in world.people.alive_communities():
+	var fh := font.get_height(ICON_FONT)
+	var outline := Color(ICON_OUTLINE, ICON_OUTLINE.a * _alpha)
+	var ink := Color(ICON_TEXT, _alpha)
+	for c in _visible_communities():
 		var center := icon_center(c)
-		if not area.has_point(center):
-			continue
 		draw_set_transform(center, 0.0, Vector2(k, k))
 		_draw_icon(c, c == selected)
-		var text := str(c.headcount())
-		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
-		var base := Vector2(-size.x * 0.5, ICON_PX * 0.5 + font.get_ascent(ICON_FONT))
-		var outline := Color(ICON_OUTLINE, ICON_OUTLINE.a * _alpha)
-		draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
-		draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, Color(ICON_TEXT, _alpha))
+		if not _labels.has(c.id):
+			continue  # подписи нет места на этом масштабе
+		# Число, под ним — имя поселения; строки по середине места подписи (MarkLayout).
+		var box: Rect2 = _labels[c.id]
+		var lines := [str(c.headcount())]
 		if c.settlement != null:
-			var sname: String = c.settlement.name
-			var nsize := font.get_string_size(sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
-			var nbase := base + Vector2((size.x - nsize.x) * 0.5, font.get_height(ICON_FONT))
-			draw_string_outline(font, nbase, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
-			draw_string(font, nbase, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, Color(ICON_TEXT, _alpha))
+			lines.append(c.settlement.name)
+		for i in lines.size():
+			var text: String = lines[i]
+			var tw := _text_w(font, text)
+			var base := Vector2(box.get_center().x - tw * 0.5, box.position.y + font.get_ascent(ICON_FONT) + fh * i)
+			draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
+			draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ink)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -278,30 +440,26 @@ func _draw() -> void:
 func _draw_marks() -> void:
 	var m := _marks
 	var k := 1.0 / maxf(_zoom, 0.001)
-	var area := _view.grow(ICON_PX * k * 2.0)
+	_ensure_layout()
 	var capitals := _capitals()
 	var font := ThemeDB.fallback_font
 	var outline := Color(MapMarks.COLOR_PAPER, 0.85)
-	for c in world.people.alive_communities():
+	for c in _visible_communities():
 		var center := icon_center(c)
-		if not area.has_point(center):
-			continue
 		m.draw_set_transform(center, 0.0, Vector2(k, k))
 		if c == selected:
 			m.draw_circle(Vector2.ZERO, MARK_SELECT_R, SELECT_RING)
 		var s = capitals.get(c.id)
-		var base := Vector2(0, MARK_NAME_BELOW)
 		if s != null:
 			var kind := MapMarks.Capital.STATE if s.kind == State.KIND_EARLY else MapMarks.Capital.CHIEFDOM
 			MapMarks.draw_capital(m, StateLayer.color_of(s), kind)
-			base = MARK_CAPITAL_NAME
 		else:
 			MapMarks.draw_settlement(m, MapMarks.settlement_tier(c.headcount()))
-		if c.settlement == null:
+		if c.settlement == null or not _labels.has(c.id):
 			continue
 		var sname: String = c.settlement.name
-		var nsize := font.get_string_size(sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
-		var nb := base + Vector2(-nsize.x * 0.5, font.get_ascent(ICON_FONT) * 0.5)
+		var mid: Vector2 = (_labels[c.id] as Rect2).get_center()
+		var nb := mid + Vector2(-_text_w(font, sname) * 0.5, font.get_ascent(ICON_FONT) * 0.5)
 		m.draw_string_outline(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, ICON_OUTLINE_PX, outline)
 		m.draw_string(font, nb, sname, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT, MapMarks.COLOR_INK)
 	m.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -317,16 +475,24 @@ func _capitals() -> Dictionary:
 	return out
 
 
-## Место значка политической карты общины c на экране (p — его середина) и её подписи: у столицы — над значком.
-func _mark_rects(c, p: Vector2, capital: bool, font: Font) -> Array:
-	var r := MARK_SELECT_R
-	var out: Array = [Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)]
-	if c.settlement != null:
-		var base: Vector2 = MARK_CAPITAL_NAME if capital else Vector2(0, MARK_NAME_BELOW)
-		var nsize := font.get_string_size(c.settlement.name, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_FONT)
-		var fh := font.get_height(ICON_FONT)
-		out.append(Rect2(p + base - Vector2(nsize.x * 0.5, fh * 0.5), Vector2(nsize.x, fh)))
+## Общины, чьи значки видны (раскладка #172), в кадре; без раскладки (узел вне дерева) — все в кадре.
+func _visible_communities() -> Array:
+	var out: Array = []
+	if not _lay_stamp.is_empty():
+		for it in _lay_items:
+			out.append(it["c"])
+		out.reverse()  # важные рисуются последними — поверх
+		return out
+	var area := _view.grow(ICON_PX / maxf(_zoom, 0.001) * 2.0)
+	for c in world.people.alive_communities():
+		if area.has_point(icon_center(c)):
+			out.append(c)
 	return out
+
+
+## Виден ли значок общины (для пунктира кочевья): без раскладки — да.
+func _visible(c) -> bool:
+	return _lay_stamp.is_empty() or _shown.has(c.id)
 
 
 ## Видно ли кочевье общины: переходила недавно (в этом или прошлом году).

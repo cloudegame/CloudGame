@@ -327,18 +327,22 @@ func _update_terrain(budget_ms: float) -> void:
 	_update_states_view()
 
 
-## Политическая карта: масштаб и места, которые названия государств обходят (значки общин, подписи катаклизмов,
-## панели интерфейса).
+## Значки общин, подписи катаклизмов, названия государств и подписи поселений не налезают друг на друга (#172).
+## По порядку важности: значки и подписи столиц (people_layer.layout_marks) → подписи катаклизмов их обходят →
+## названия государств обходят и то и другое и панели интерфейса → остальные подписи поселений обходят всё это.
 func _update_states_view() -> void:
-	if not state_layer.political:
-		return
 	var view := get_viewport().get_canvas_transform()
 	var screen := Rect2(Vector2.ZERO, get_viewport_rect().size)
-	var taken: Array = people_layer.icon_rects(view, screen)
-	taken.append_array(disaster_layer.label_rects(view))
+	var taken: Array = people_layer.mark_rects(view, screen)
+	disaster_layer.set_avoid(taken.duplicate(), hud.reserved_rects() if hud != null else [])
+	var avoid: Array = disaster_layer.label_rects(view)
 	if hud != null:
-		taken.append_array(hud.reserved_rects())  # и панели интерфейса: название под ними не видно
-	state_layer.update_view(camera.zoom.x, terrain_blend(camera.zoom.x), taken)
+		avoid.append_array(hud.reserved_rects())  # и панели интерфейса: под ними не видно
+	taken.append_array(avoid)
+	if state_layer.political:
+		state_layer.update_view(camera.zoom.x, terrain_blend(camera.zoom.x), taken)
+		avoid.append_array(state_layer.name_rects())  # места названий с прошлого кадра: от подписей не зависят
+	people_layer.layout_labels(avoid)
 
 
 ## Природная или политическая карта (кнопки «Природа / Политика», клавиша M, --political).

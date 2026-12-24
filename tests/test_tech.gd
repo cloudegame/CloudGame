@@ -264,7 +264,8 @@ func test_view_and_history() -> void:
 	runner._check(not layer.card.facts.has("Поля"), "у кочевой общины нет строки полей")
 	var view := Transform2D()
 	var screen := Rect2(-1.0e5, -1.0e5, 2.0e5, 2.0e5)
-	var h0: float = layer.icon_rects(view, screen)[0].size.y
+	layer.icon_rects(view, screen)
+	var h0: float = layer._labels.get(c.id, Rect2()).size.y
 	c.techs.append("farming")
 	p.apply_techs(c)
 	p._develop(c)
@@ -274,7 +275,8 @@ func test_view_and_history() -> void:
 	runner._check(InfoTexts.settlement_text(c.settlement).begins_with(c.settlement.name), "поселение по имени")
 	runner._check(layer.card.facts.get("Эпоха", "") == "первые земледельцы", "эпоха: %s" % layer.card.facts)
 	runner._check(InfoTexts.food_text(c).contains("поля"), "в еде есть поля: %s" % InfoTexts.food_text(c))
-	runner._check(layer.icon_rects(view, screen)[0].size.y > h0, "под значком поселения — его имя (место занято)")
+	layer.icon_rects(view, screen)
+	runner._check(layer._labels.get(c.id, Rect2()).size.y > h0, "под значком поселения — его имя (место занято)")
 	layer.free()
 	w.step_days(Calendar.DAYS_PER_YEAR)
 	var snap: Dictionary = w.history.last()
