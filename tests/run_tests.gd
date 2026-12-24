@@ -44,6 +44,7 @@ const HistoryRun = preload("res://tests/history_run.gd")
 const PeopleTests = preload("res://tests/test_people.gd")
 const LakesTests = preload("res://tests/test_lakes.gd")
 const FoodTests = preload("res://tests/test_food.gd")
+const HistoryChartsTests = preload("res://tests/test_history_charts.gd")
 const TechTests = preload("res://tests/test_tech.gd")
 const SocietyTests = preload("res://tests/test_society.gd")
 const StatesTests = preload("res://tests/test_states.gd")
@@ -147,6 +148,7 @@ func _initialize() -> void:
 		"test_early",
 		"test_lakes",
 		"test_food",
+		"test_history_charts",
 		"test_tech",
 		"test_society",
 		"test_states",
@@ -1263,6 +1265,12 @@ func test_lakes() -> void:
 
 func test_food() -> void:
 	FoodTests.new(self).run_all()
+	_done()
+
+
+## Графики истории (#192): tests/test_history_charts.gd.
+func test_history_charts() -> void:
+	HistoryChartsTests.new(self).run_all()
 	_done()
 
 
