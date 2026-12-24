@@ -108,6 +108,8 @@ var ui_sounds: UiSounds  # звуки интерфейса (K2, #175)
 var ui_events := UiEvents.new()  # какие звуки интерфейса играть: изменения состояния интерфейса за кадр
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
+## Параметры мира из главного меню (#187): seed, continents, width, height. Пусто — из командной строки.
+var start_params := {}
 var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
 var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
@@ -160,11 +162,15 @@ func _ready() -> void:
 			if parts.size() == 2:
 				shot_center = Vector2i(parts[0].to_int(), parts[1].to_int())
 
-	if seed_value < 0:
+	var world_params := {"seed": seed_value, "continents": continents}
+	if not start_params.is_empty():
+		world_params = start_params.duplicate()
+	if int(world_params.get("seed", -1)) < 0:
 		randomize()
-		seed_value = randi() % 1000000
+		world_params["seed"] = randi() % 1000000
+	seed_value = int(world_params["seed"])
 	var started := Time.get_ticks_msec()
-	world = GameWorld.new({"seed": seed_value, "continents": continents})
+	world = GameWorld.new(world_params)
 	print(
 		(
 			"Мир seed=%d (%dx%d) создан за %d мс"

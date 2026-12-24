@@ -1,5 +1,8 @@
 extends Node
-## Точка входа игры. По умолчанию открывается карта мира (версия 0.1).
+## Точка входа игры. Без аргументов открывается главное меню (#187): «Новый мир» → карта мира с выбранными
+## seed, числом континентов и размером. С любыми аргументами мира (--seed, --screenshot, …) карта мира
+## открывается сразу, как раньше. Меню в режиме скриншотов:
+##   godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new]
 ## Прототип деревни (рынок, сон, вселение) скрыт и запускается только аргументом --prototype:
 ##   godot --path . -- --prototype
 ## Лаборатория природы художника (scenes/art_lab.tscn):
@@ -32,6 +35,7 @@ extends Node
 ##   витрина:     --showcase --screenshot=res://shots/showcase.png [--view=yard] [--night] [--zoom=3] [--center=X,Y]
 
 const WorldView = preload("res://scripts/view/world_view.gd")
+const MainMenu = preload("res://scripts/view/ui/main_menu.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
@@ -40,6 +44,10 @@ const STATE_SCENE := "res://scenes/state_showcase.tscn"
 const MAP_LAB_SCENE := "res://scenes/map_lab.tscn"
 const UI_LAB_SCENE := "res://scenes/ui_lab.tscn"
 const SOUND_LAB_SCENE := "res://scenes/sound_lab.tscn"
+const MENU_SHOT_SEED := "123456"  # seed в поле на кадре меню: кадр не зависит от случайности
+
+var menu_layer: CanvasLayer
+var menu: MainMenu
 
 
 func _ready() -> void:
@@ -74,5 +82,51 @@ func _ready() -> void:
 		return
 	if "--prototype" in args:
 		add_child(load(PROTOTYPE_SCENE).instantiate())
+	elif args.is_empty() or "--menu" in args:
+		_show_menu(args)
 	else:
 		add_child(WorldView.new())
+
+
+## Главное меню на своём слое экрана. В режиме скриншота (--screenshot=) снимает кадр и закрывает игру.
+func _show_menu(args: PackedStringArray) -> void:
+	menu_layer = CanvasLayer.new()
+	add_child(menu_layer)
+	menu = MainMenu.new()
+	menu_layer.add_child(menu)
+	menu.new_world.connect(_start_world)
+	menu.quit_requested.connect(get_tree().quit)
+	var shot_path := ""
+	var view := "main"
+	for arg in args:
+		if arg.begins_with("--screenshot="):
+			shot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--view="):
+			view = arg.get_slice("=", 1)
+	if shot_path != "":
+		menu.seed_edit.text = MENU_SHOT_SEED
+		menu.show_page(view)
+		_menu_screenshot(shot_path)
+
+
+func _menu_screenshot(path: String) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var abs_path := ProjectSettings.globalize_path(path)
+	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
+	var err := get_viewport().get_texture().get_image().save_png(abs_path)
+	print("Скриншот меню: %s (%s)" % [abs_path, error_string(err)])
+	get_tree().quit()
+
+
+## «Создать мир»: дать меню дорисовать «Создаём мир…», затем убрать его и открыть карту нового мира.
+func _start_world(params: Dictionary) -> void:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	menu_layer.queue_free()
+	menu_layer = null
+	menu = null
+	var view := WorldView.new()
+	view.start_params = params
+	add_child(view)

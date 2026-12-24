@@ -25,6 +25,7 @@ const Biomes = preload("res://scripts/sim/biomes.gd")
 const Climate = preload("res://scripts/sim/climate.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
+const MenuTests = preload("res://tests/test_menu.gd")
 const EarlyTests = preload("res://tests/test_early.gd")
 const ArtLab = preload("res://scripts/view/art_lab.gd")
 const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
@@ -115,6 +116,7 @@ func _initialize() -> void:
 		"test_worldgen_extreme_params",
 		"test_ecotone",
 		"test_ui",
+		"test_menu",
 		"test_art_lab_walkers_stay_on_path",
 		"test_geo_names_unique",
 		"test_geo_names_deterministic",
@@ -980,6 +982,12 @@ func test_early() -> void:
 ## Стиль интерфейса (отображение): тесты в tests/test_ui.gd.
 func test_ui() -> void:
 	UiTests.new(self).run_all()
+	_done()
+
+
+## Главное меню и создание мира (#187): тесты в tests/test_menu.gd.
+func test_menu() -> void:
+	MenuTests.new(self).run_all()
 	_done()
 
 

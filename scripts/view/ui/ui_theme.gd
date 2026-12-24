@@ -9,6 +9,7 @@ extends RefCounted
 ##   Label: CardTitle, CardSubtitle, SectionHeader, FactKey, FactValue, ChronicleDate, ChronicleText, Caption,
 ##          WoodLabel, DateLabel;
 ##   Button: (по умолчанию) деревянная кнопка, IconButton — квадратная кнопка с иконкой.
+##   LineEdit, SpinBox — поле ввода на пергаменте; OptionButton — деревянная кнопка, список — лист пергамента.
 
 const FONT_REGULAR := preload("res://assets/ui/fonts/Lora-Variable.ttf")
 const FONT_ITALIC := preload("res://assets/ui/fonts/Lora-Italic-Variable.ttf")
@@ -76,6 +77,7 @@ static func build() -> Theme:
 	_labels(t, semibold, bold, italic, italic_bold)
 	_buttons(t, semibold)
 	_misc(t, regular, bold, italic)
+	_inputs(t, semibold)
 	return t
 
 
@@ -213,3 +215,32 @@ static func _misc(t: Theme, regular: Font, bold: Font, italic: Font) -> void:
 	t.set_font_size("normal_font_size", "RichTextLabel", SIZE_SUBTITLE)
 	t.set_font_size("bold_font_size", "RichTextLabel", SIZE_SUBTITLE)
 	t.set_font_size("italics_font_size", "RichTextLabel", SIZE_SUBTITLE)
+
+
+## Поля ввода (меню нового мира, #187): углублённое поле на пергаменте, чернильный текст, охристая рамка фокуса.
+static func _inputs(t: Theme, semibold: Font) -> void:
+	var field := _flat(PAPER_LIGHT, Color(0.55, 0.42, 0.25, 0.8), 1, 4, 6)
+	field.content_margin_left = 10
+	field.content_margin_right = 10
+	var field_focus := _flat(PAPER_LIGHT, OCHRE, 2, 4, 6)
+	field_focus.content_margin_left = 10
+	field_focus.content_margin_right = 10
+	t.set_stylebox("normal", "LineEdit", field)
+	t.set_stylebox("focus", "LineEdit", field_focus)
+	t.set_stylebox("read_only", "LineEdit", _flat(PAPER_INSET, INK_FAINT, 1, 4, 6))
+	t.set_font("font", "LineEdit", semibold)
+	t.set_font_size("font_size", "LineEdit", SIZE_BODY)
+	t.set_color("font_color", "LineEdit", INK)
+	t.set_color("font_placeholder_color", "LineEdit", INK_FAINT)
+	t.set_color("caret_color", "LineEdit", ACCENT)
+	t.set_color("selection_color", "LineEdit", Color(OCHRE, 0.35))
+	# Выпадающий список — лист пергамента с подсветкой строки охрой.
+	var popup := _flat(PAPER_LIGHT, INK_SOFT, 1, 4, 6)
+	popup.shadow_color = Color(0.08, 0.06, 0.1, 0.35)
+	popup.shadow_size = 4
+	t.set_stylebox("panel", "PopupMenu", popup)
+	t.set_stylebox("hover", "PopupMenu", _flat(Color(OCHRE, 0.3), Color(0, 0, 0, 0), 0, 3, 4))
+	t.set_font("font", "PopupMenu", semibold)
+	t.set_font_size("font_size", "PopupMenu", SIZE_BODY)
+	t.set_color("font_color", "PopupMenu", INK)
+	t.set_color("font_hover_color", "PopupMenu", INK)
