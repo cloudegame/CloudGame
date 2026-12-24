@@ -334,7 +334,7 @@ func _update_states_view() -> void:
 	var view := get_viewport().get_canvas_transform()
 	var screen := Rect2(Vector2.ZERO, get_viewport_rect().size)
 	var taken: Array = people_layer.mark_rects(view, screen)
-	disaster_layer.set_avoid(taken.duplicate())
+	disaster_layer.set_avoid(taken.duplicate(), hud.reserved_rects() if hud != null else [])
 	var avoid: Array = disaster_layer.label_rects(view)
 	if hud != null:
 		avoid.append_array(hud.reserved_rects())  # и панели интерфейса: под ними не видно

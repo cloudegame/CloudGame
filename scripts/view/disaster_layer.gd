@@ -38,6 +38,7 @@ var _zoom := 1.0
 var _alpha := 1.0
 var _shown_year := -1
 var _avoid: Array = []  # места на экране, которые подписи обходят: значки общин и подписи столиц (#172)
+var _hidden: Array = []  # панели интерфейса на экране: под ними подпись не видно, туда её не ставить
 
 
 ## Подписи рисовать в узле node (координаты экрана) вместо слоя мира.
@@ -62,11 +63,13 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 		label_node.queue_redraw()
 
 
-## Места на экране, которые подписи событий обходят (значки общин и подписи столиц, #172).
-func set_avoid(rects: Array) -> void:
-	if rects == _avoid:
+## Места на экране, которые подписи событий обходят (значки общин и подписи столиц, #172);
+## panels — панели интерфейса: под ними подпись не видно, туда она не встаёт никогда.
+func set_avoid(rects: Array, panels: Array = []) -> void:
+	if rects == _avoid and panels == _hidden:
 		return
 	_avoid = rects
+	_hidden = panels
 	queue_redraw()
 	if label_node != null:
 		label_node.queue_redraw()
@@ -178,13 +181,13 @@ static func _screen_rect(anchor: Vector2, size: Vector2) -> Rect2:
 
 
 ## Где подпись события (пиксели мира, как label_anchor), чтобы она не легла на значки общин (#172):
-## над кругом; занято — на строку-две выше; занято и там — под кругом. Всё занято — над кругом.
-## view — преобразование мира в экран, size — размер строки в пикселях экрана.
+## над кругом; занято — на строку-две выше; занято и там — под кругом. Место годится, только если подпись
+## целиком в кадре (с отступами) и не под панелью интерфейса: край круга бывает за краем кадра.
+## Нет свободного видимого места — первое видимое (подпись важнее значка под ней); нет и видимого —
+## те же места, сдвинутые внутрь кадра. view — преобразование мира в экран, size — размер строки (пиксели экрана).
 func _free_anchor(view: Transform2D, center: Vector2, r: float, size: Vector2) -> Vector2:
 	var k := 1.0 / maxf(_zoom, 0.001)
 	var first := label_anchor(center, r, size * k)
-	if _avoid.is_empty():
-		return first
 	var row := (size.y + LABEL_ROW_GAP_PX) * k
 	var tries: Array = [first]
 	for n in LABEL_ALT_ROWS:
@@ -192,10 +195,45 @@ func _free_anchor(view: Transform2D, center: Vector2, r: float, size: Vector2) -
 	var below := Vector2(first.x, center.y + r + size.y * k + LABEL_ROW_GAP_PX * k)
 	tries.append(below)
 	tries.append(below + Vector2(0, row))
-	for a in tries:
+	var area := label_area(view)
+	var inside_first := _shift_into(view, first, size, area)  # запасное место: над кругом, но внутри кадра
+	for a in tries.duplicate():
+		tries.append(_shift_into(view, a, size, area))
+	var visible: Array = tries.filter(func(a): return _visible(_screen_rect(view * a, size), area))
+	for a in visible:
 		if not _hits(_screen_rect(view * a, size)):
 			return a
-	return first
+	return visible[0] if not visible.is_empty() else inside_first
+
+
+## Где на экране подпись события видна целиком: кадр без полосы панели времени сверху и узких полей по краям.
+func label_area(view: Transform2D) -> Rect2:
+	var p0: Vector2 = view * _view.position
+	var frame := Rect2(p0, view * _view.end - p0).abs()
+	var side := LABEL_MARGIN_PX - LABEL_OUTLINE_PX
+	return frame.grow_individual(-side, -(LABEL_TOP_PX - 4.0 - LABEL_OUTLINE_PX), -side, -side)
+
+
+## Подпись (место r на экране) видна: целиком в area и не под панелью интерфейса.
+func _visible(r: Rect2, area: Rect2) -> bool:
+	if not area.encloses(r):
+		return false
+	for p in _hidden:
+		if r.intersects(p):
+			return false
+	return true
+
+
+## Место подписи a (пиксели мира), сдвинутое так, чтобы строка была внутри area на экране.
+func _shift_into(view: Transform2D, a: Vector2, size: Vector2, area: Rect2) -> Vector2:
+	var s: Vector2 = view * a
+	var r := _screen_rect(s, size)
+	var d := Vector2.ZERO
+	if r.size.x <= area.size.x:
+		d.x = clampf(r.position.x, area.position.x, area.end.x - r.size.x) - r.position.x
+	if r.size.y <= area.size.y:
+		d.y = clampf(r.position.y, area.position.y, area.end.y - r.size.y) - r.position.y
+	return view.affine_inverse() * (s + d)
 
 
 func _hits(r: Rect2) -> bool:

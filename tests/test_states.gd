@@ -589,6 +589,28 @@ func test_disaster_label_rects() -> void:
 			r.end.y <= circle.position.y + 1.0, "подпись над кругом (%s, круг сверху %f)" % [r, circle.position.y]
 		)
 		runner._check(absf(r.get_center().x - circle.get_center().x) < 1.0, "подпись по середине круга")
+	# #172: круг уходит за нижний край кадра, а над ним всё занято значками — подпись всё равно в кадре.
+	var frame := Rect2(0, 0, 1280, 720)
+	layer.update_view(frame, 1.0, 0.0)
+	var low := {"kind": Disasters.DROUGHT, "year": 401, "x": 80, "y": 85, "radius": 10}  # круг 600…760 по y
+	w.disasters._current = [low]
+	var low_circle := layer.event_circle(low)
+	var above := Rect2(0, 0, 1280, low_circle.position.y + 4.0)  # над кругом и выше — значки
+	layer.set_avoid([above])
+	var low_rects: Array = layer.label_rects(Transform2D())
+	var area := layer.label_area(Transform2D())
+	runner._check(low_rects.size() == 1, "подпись у нижнего края есть (%d)" % low_rects.size())
+	if low_rects.size() == 1:
+		var lr: Rect2 = low_rects[0]
+		runner._check(frame.encloses(lr) and area.encloses(lr), "подпись внутри кадра: %s, кадр %s" % [lr, frame])
+		runner._check(not lr.intersects(above), "подпись не на значках: %s" % lr)
+	# Свободного места нет вовсе — подпись всё равно видна (поверх значков), но не под панелью интерфейса.
+	var panel := Rect2(0, 560, 1280, 160)
+	layer.set_avoid([frame], [panel])
+	low_rects = layer.label_rects(Transform2D())
+	if low_rects.size() == 1:
+		var lr2: Rect2 = low_rects[0]
+		runner._check(area.encloses(lr2) and not lr2.intersects(panel), "подпись видна, не под панелью: %s" % lr2)
 	# Ночью (#164): подписи — в отдельном узле на слое экрана, вне ночного затемнения карты.
 	var labels := Node2D.new()
 	layer.set_label_node(labels)
