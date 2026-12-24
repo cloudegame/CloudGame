@@ -140,6 +140,15 @@ jobs:
           shoot menu_keys --menu --view=keys
           shoot world_settings --seed=1 --days=40 --overlay=settings
           shoot world_keys --seed=1 --days=40 --overlay=keys
+          # Перемотка до эпохи (#191): выбор цели и сводка по вкладкам
+          shoot world_fast_forward --seed=1 --days=40 --overlay=fast_forward
+          shoot world_ff_states --seed=1 --fast-forward=state --tab=states
+          shoot world_ff_peoples --seed=1 --fast-forward=state --tab=peoples
+          shoot world_ff_faiths --seed=4 --fast-forward=early_state --tab=faiths
+          shoot world_ff_techs --seed=4 --days=3600 --fast-forward=farmers --tab=techs
+          shoot world_ff_economy --seed=1 --fast-forward=state --tab=economy
+          shoot world_ff_nature --seed=1 --fast-forward=state --tab=nature
+          shoot world_ff_population --seed=1 --fast-forward=state --tab=population
           # Прототип деревни (скрыт из игры, запускается с --prototype).
           shoot day --prototype --ticks=60 --seed=1
           shoot night --prototype --ticks=120 --seed=1

@@ -28,6 +28,7 @@ const UiTests = preload("res://tests/test_ui.gd")
 const MenuTests = preload("res://tests/test_menu.gd")
 const SettingsTests = preload("res://tests/test_settings.gd")
 const SaveTests = preload("res://tests/test_save.gd")
+const FastForwardTests = preload("res://tests/test_fast_forward.gd")
 const EarlyTests = preload("res://tests/test_early.gd")
 const ArtLab = preload("res://scripts/view/art_lab.gd")
 const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
@@ -130,6 +131,7 @@ func _initialize() -> void:
 		"test_menu",
 		"test_settings",
 		"test_save",
+		"test_fast_forward",
 		"test_art_lab_walkers_stay_on_path",
 		"test_geo_names_unique",
 		"test_geo_names_deterministic",
@@ -1178,6 +1180,12 @@ func test_settings() -> void:
 ## Сохранение и загрузка мира (#188): точное восстановление, слоты, старый формат, список.
 func test_save() -> void:
 	SaveTests.new(self).run_all()
+	_done()
+
+
+## Перемотка до эпохи (#191): остановка в день события, детерминированность, сводка, окно.
+func test_fast_forward() -> void:
+	FastForwardTests.new(self).run_all()
 	_done()
 
 
