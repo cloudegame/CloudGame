@@ -83,6 +83,8 @@ const COLOR_NIGHT := Color(0.3, 0.34, 0.56)
 ## Издалека (карта без местности) ночью карта темнеет слегка — на такую долю ночного затемнения;
 ## вблизи, на местности со стоянками, — полностью.
 const MAP_NIGHT_STRENGTH := 0.45
+## Звук на паузе (#200): мир притихает на столько дБ (плавно), а не обрывается.
+const PAUSE_DUCK_DB := -6.0
 
 var world
 var time := TimeControl.new()
@@ -315,8 +317,15 @@ func _update_ambience(delta: float) -> void:
 	var c := camera.position / CELL_PX
 	ambience.set_biome(ambience_pick.update(WorldAmbience.sound_at(world.map, Vector2i(c.floor())), delta))
 	var heard := _update_settlement_sound()
-	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x) * SettlementAmbience.nature_duck(heard))
+	var duck := SettlementAmbience.nature_duck(heard) * pause_gain(time.paused)
+	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x) * duck)
 	ambience.set_hour(day_cycle.hour)
+
+
+## Множитель громкости мира на паузе (#200): мир притихает, а не обрывается; громкость меняется плавно
+## (за GAIN_SECONDS микшеров природы и поселения).
+static func pause_gain(paused: bool) -> float:
+	return db_to_linear(PAUSE_DUCK_DB) if paused else 1.0
 
 
 ## Звуки поселения или стоянки, ближайшей к центру экрана (K2, #175): эпоха, размер, занятия, час.
@@ -338,14 +347,15 @@ func _update_settlement_sound() -> float:
 	if c == null:
 		place_heard = null
 		settlement_sound.set_gain(0.0)
-		return 0.0
+		return settlement_sound.gain_now  # затихает плавно — и природа поднимается плавно
 	if c != place_heard or world.people.months != _place_month:
 		place_heard = c
 		_place_month = world.people.months
 		settlement_sound.set_place(c.era, c.headcount(), c.professions)
 	settlement_sound.set_hour(day_cycle.hour)
-	settlement_sound.set_gain(SettlementAmbience.audible_gain(z, picked[1], c.headcount()))
-	return settlement_sound.gain
+	var g := SettlementAmbience.audible_gain(z, picked[1], c.headcount()) * pause_gain(time.paused)
+	settlement_sound.set_gain(g)
+	return settlement_sound.gain_now
 
 
 ## Община, чья стоянка ближе всего к центру экрана, и расстояние до неё (доли половины меньшей стороны экрана):

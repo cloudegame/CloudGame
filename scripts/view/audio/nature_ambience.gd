@@ -1,7 +1,11 @@
 extends Node
 ## Фон природы: три слоя поверх друг друга — биом, время суток, погода.
 ## Смена биома, времени суток или погоды — плавный переход (равномощное затухание/нарастание),
-## без щелчков: старый звук гаснет, новый проявляется за FADE_SECONDS.
+## без щелчков (#200): смена биома — за FADE_SECONDS, погоды — за WEATHER_FADE_SECONDS, слой времени суток
+## (птицы, сверчки) нарастает и затихает медленно, вместе со светом — за PHASE_FADE_SECONDS.
+## Общая громкость (масштаб камеры, пауза) тоже меняется плавно: set_gain задаёт цель, слышимая громкость
+## gain_now идёт к ней за GAIN_SECONDS. В начале игры gain_now = 0: природа проявляется, а не включается.
+## Расчёт громкостей — без узлов и звука (mix_step), его проверяют тесты.
 ## Только отображение: читает состояние, которое ему передают (set_biome, set_hour, set_weather).
 ##
 ## Использование:
@@ -17,7 +21,10 @@ const PHASES := ["morning", "day", "evening", "night"]
 ## «clear» — ясно, без звука погоды.
 const WEATHERS := ["clear", "rain", "wind_strong"]
 
-const FADE_SECONDS := 3.0  # длительность перехода между фонами
+const FADE_SECONDS := 4.0  # длительность перехода между фонами биомов (перекрёстный, 3–5 с)
+const PHASE_FADE_SECONDS := 30.0  # слой времени суток нарастает и затихает за столько секунд (вместе со светом)
+const WEATHER_FADE_SECONDS := 6.0  # дождь и ветер приходят и уходят за столько секунд
+const GAIN_SECONDS := 1.5  # общая громкость проходит путь 0→1 за столько секунд (масштаб, пауза, запуск)
 const SILENT_LEVEL := 0.001  # уровень, ниже которого звук останавливается
 
 ## Звуки без своего файла: играют файл другого звука с другой высотой (pitch_scale).
@@ -73,8 +80,10 @@ const WEATHER_PHASE_GAIN := {"clear": 1.0, "rain": 0.4, "wind_strong": 0.5}
 var biome := "forest"
 var phase := "day"
 var weather := "clear"
-## Общая громкость микшера 0..1 (на карте мира — по масштабу камеры). 0 — все звуки остановлены.
+## Общая громкость микшера 0..1, к которой идёт звук (на карте мира — по масштабу камеры).
 var gain := 1.0
+## Слышимая общая громкость: плавно идёт к gain. 0 — все звуки остановлены.
+var gain_now := 0.0
 
 var _players := {}  # имя звука -> AudioStreamPlayer
 var _levels := {}  # имя звука -> текущий уровень 0..1
@@ -88,14 +97,32 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	for sound in mix_step(delta):
+		_apply(sound, _levels[sound])
+
+
+## Шаг микшера на delta секунд без звука: уровни идут к целям, общая громкость — к gain.
+## Возвращает звуки, чью громкость нужно перевыставить.
+func mix_step(delta: float) -> Array:
+	var new_gain := move_toward(gain_now, gain, delta / GAIN_SECONDS)
+	if new_gain != gain_now:
+		gain_now = new_gain
+		_applied.clear()
+	var changed: Array = []
 	for sound in _all_sounds():
 		var old_level: float = _levels.get(sound, 0.0)
-		var level := step_level(old_level, _targets.get(sound, 0.0), delta)
+		var level := step_level(old_level, _targets.get(sound, 0.0), delta, fade_seconds(sound))
 		if level == old_level and _applied.get(sound, -1.0) == level:
 			continue
 		_levels[sound] = level
 		_applied[sound] = level
-		_apply(sound, level)
+		changed.append(sound)
+	return changed
+
+
+## Громкость звука сейчас, дБ (-80 — тишина): уровень и слышимая общая громкость.
+func db_of(sound: String) -> float:
+	return player_db(sound, _levels.get(sound, 0.0), gain_now)
 
 
 func set_biome(value: String) -> void:
@@ -115,12 +142,9 @@ func set_hour(hour: float) -> void:
 	set_phase(phase_for_hour(hour))
 
 
-## Общая громкость 0..1: звуки перевыставляются в следующем кадре.
+## Общая громкость 0..1: слышимая громкость плавно идёт к ней за GAIN_SECONDS.
 func set_gain(value: float) -> void:
-	value = clampf(value, 0.0, 1.0)
-	if value != gain:
-		gain = value
-		_applied.clear()
+	gain = clampf(value, 0.0, 1.0)
 
 
 func set_weather(value: String) -> void:
@@ -169,9 +193,18 @@ static func targets_for(p_biome: String, p_phase: String, p_weather: String) -> 
 	return result
 
 
-## Один шаг перехода: уровень идёт к цели с постоянной скоростью (весь путь 0→1 за FADE_SECONDS).
-static func step_level(level: float, target: float, delta: float) -> float:
-	return move_toward(level, target, delta / FADE_SECONDS)
+## Длительность перехода звука: фон биома, слой времени суток или погода.
+static func fade_seconds(sound: String) -> float:
+	if sound in PHASES:
+		return PHASE_FADE_SECONDS
+	if sound in WEATHERS:
+		return WEATHER_FADE_SECONDS
+	return FADE_SECONDS
+
+
+## Один шаг перехода: уровень идёт к цели с постоянной скоростью (весь путь 0→1 за seconds).
+static func step_level(level: float, target: float, delta: float, seconds := FADE_SECONDS) -> float:
+	return move_toward(level, target, delta / seconds)
 
 
 ## Громкость (дБ) звука на уровне level: равномощная кривая, чтобы при перекрёстном
@@ -194,7 +227,7 @@ static func _all_sounds() -> Array:
 
 
 func _apply(sound: String, level: float) -> void:
-	var db := player_db(sound, level, gain)
+	var db := player_db(sound, level, gain_now)
 	if db <= -80.0:
 		var silent: AudioStreamPlayer = _players.get(sound)
 		if silent != null and silent.playing:

@@ -17,6 +17,10 @@ const AUDIO_ROOT := "res://assets/audio"
 const MIN_LOOP_SEC := 20.0
 const MAX_LOOP_SEC := 60.0
 const UI_MAX_SEC := 2.5  # звуки интерфейса — короткие
+## Плавность (#200): за кадр (1/60 с) громкость любого звука (в долях полной, амплитуда) меняется не больше
+## этого — при любых скачках масштаба камеры, смене биома, поселения, часа суток, паузе и запуске.
+const FRAME := 1.0 / 60.0
+const MAX_AMP_STEP := 0.03
 
 var runner
 
@@ -45,6 +49,10 @@ func run_all() -> void:
 	test_ui_sounds()
 	test_settlement_pick()
 	test_ui_events()
+	test_master_effects()
+	test_no_volume_jumps_nature()
+	test_no_volume_jumps_settlement()
+	test_slow_day_night()
 
 
 ## Все аудиофайлы проекта загружаются, фоны природы — бесшовные циклы нужной длины.
@@ -431,3 +439,127 @@ func test_ui_events() -> void:
 		ui.play(e, 100.0)
 	runner._check(ui.counts.size() == 9, "счётчик: прозвучали все 9 событий (%d)" % ui.counts.size())
 	ui.free()
+
+
+# ---------- Плавность звука (#200) ----------
+
+
+## На мастере — компрессор и лимитер, на интерфейсе — фильтр высоких частот; повторный ensure() их не множит.
+func test_master_effects() -> void:
+	AudioBuses.ensure()
+	AudioBuses.ensure()
+	var master := AudioServer.get_bus_index(AudioBuses.MASTER)
+	var kinds := {}
+	for k in AudioServer.get_bus_effect_count(master):
+		var cls := AudioServer.get_bus_effect(master, k).get_class()
+		kinds[cls] = kinds.get(cls, 0) + 1
+	runner._check(kinds.get("AudioEffectCompressor", 0) == 1, "на мастере один компрессор (%s)" % str(kinds))
+	runner._check(kinds.get("AudioEffectHardLimiter", 0) == 1, "на мастере один лимитер (%s)" % str(kinds))
+	var ui := AudioServer.get_bus_index(AudioBuses.UI)
+	var lp := 0
+	for k in AudioServer.get_bus_effect_count(ui):
+		if AudioServer.get_bus_effect(ui, k) is AudioEffectLowPassFilter:
+			lp += 1
+	runner._check(lp == 1, "на шине интерфейса фильтр высоких частот")
+
+
+## Амплитуды (доли полной громкости) звуков микшера сейчас.
+func _amps(mix, sounds: Array) -> Dictionary:
+	var out := {}
+	for sname in sounds:
+		var db: float = mix.db_of(sname)
+		out[sname] = 0.0 if db <= -80.0 else db_to_linear(db)
+	return out
+
+
+## Прогнать микшер frames кадров; вернуть самый большой скачок амплитуды за кадр (и звук).
+func _run_mix(mix, sounds: Array, frames: int, worst: Array) -> void:
+	var prev := _amps(mix, sounds)
+	for f in frames:
+		mix.mix_step(FRAME)
+		var now := _amps(mix, sounds)
+		for sname in sounds:
+			var d := absf(now[sname] - prev[sname])
+			if d > worst[0]:
+				worst[0] = d
+				worst[1] = sname
+		prev = now
+
+
+## Природа: запуск, резкие скачки масштаба (колесо), смена биома, дождь, ночь — без скачков громкости.
+func test_no_volume_jumps_nature() -> void:
+	var amb := NatureAmbience.new()
+	var sounds: Array = NatureAmbience.BIOMES + NatureAmbience.PHASES + ["rain", "wind_strong"]
+	var worst := [0.0, ""]
+	amb.set_biome("forest")
+	amb.set_gain(1.0)  # запуск: сразу полная громкость — а звук всё равно проявляется
+	_run_mix(amb, sounds, 30, worst)
+	runner._check(amb.gain_now < 1.0, "в начале игры природа проявляется, а не включается (%.2f)" % amb.gain_now)
+	_run_mix(amb, sounds, 300, worst)
+	for step in [0.0, 1.0, 0.1, 1.0, 0.0, 0.7]:  # прокрутка колеса: громкость прыгает каждые 10 кадров
+		amb.set_gain(step)
+		_run_mix(amb, sounds, 10, worst)
+	amb.set_gain(1.0)
+	_run_mix(amb, sounds, 120, worst)
+	for b in ["steppe", "forest", "ocean", "coast", "steppe"]:  # камера быстро летит над биомами
+		amb.set_biome(b)
+		_run_mix(amb, sounds, 15, worst)
+	amb.set_weather("rain")
+	amb.set_hour(23.0)
+	_run_mix(amb, sounds, 600, worst)
+	amb.set_weather("clear")
+	amb.set_hour(12.0)
+	_run_mix(amb, sounds, 600, worst)
+	runner._check(
+		worst[0] <= MAX_AMP_STEP, "природа: за кадр громкость меняется плавно (%.3f, %s)" % [worst[0], worst[1]]
+	)
+	amb.free()
+
+
+## Поселение: приближение камеры, другое поселение, ночь, исчезновение из кадра — без скачков.
+func test_no_volume_jumps_settlement() -> void:
+	var s := SettlementAmbience.new()
+	var sounds: Array = SettlementAmbience.LAYERS
+	var worst := [0.0, ""]
+	s.set_place("farmers", 150, {})
+	s.set_hour(12.0)
+	for z in [1.0, 2.0, 5.0, 8.0]:  # быстрое приближение
+		s.set_gain(SettlementAmbience.audible_gain(z, 0.0, 150))
+		_run_mix(s, sounds, 5, worst)
+	runner._check(s.gain_now < s.gain, "поселение проявляется при приближении, а не включается")
+	_run_mix(s, sounds, 240, worst)
+	s.set_place("clan", 20, {})  # камера перешла к стоянке
+	_run_mix(s, sounds, 60, worst)
+	s.set_hour(23.5)
+	_run_mix(s, sounds, 300, worst)
+	s.set_gain(0.0)  # стоянка ушла из кадра
+	_run_mix(s, sounds, 200, worst)
+	runner._check(s.gain_now == 0.0, "ушла из кадра — затихла")
+	runner._check(
+		worst[0] <= MAX_AMP_STEP, "поселение: за кадр громкость меняется плавно (%.3f, %s)" % [worst[0], worst[1]]
+	)
+	s.free()
+
+
+## День и ночь: ночной слой нарастает 20–40 с, вместе со светом; смена фона биома — 3–5 с; пауза — тише.
+func test_slow_day_night() -> void:
+	runner._check(
+		NatureAmbience.fade_seconds("night") >= 20.0 and NatureAmbience.fade_seconds("night") <= 40.0,
+		"ночной слой природы нарастает за %.0f с" % NatureAmbience.fade_seconds("night")
+	)
+	runner._check(
+		NatureAmbience.fade_seconds("forest") >= 3.0 and NatureAmbience.fade_seconds("forest") <= 5.0,
+		"фон биома сменяется за %.0f с" % NatureAmbience.fade_seconds("forest")
+	)
+	runner._check(WorldView.pause_gain(true) < 1.0 and WorldView.pause_gain(false) == 1.0, "на паузе мир притихает")
+	var amb := NatureAmbience.new()
+	amb.set_biome("forest")
+	amb.set_hour(12.0)
+	for f in 60 * 60:
+		amb.mix_step(FRAME)
+	amb.set_hour(23.0)
+	for f in 60 * 10:  # через 10 с ночь ещё не наступила полностью
+		amb.mix_step(FRAME)
+	var night := amb.level_of("night")
+	runner._check(night > 0.05 and night < 0.6, "через 10 с сверчки слышны лишь отчасти (%.2f)" % night)
+	amb.free()
