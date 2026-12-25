@@ -56,6 +56,16 @@ probe3d/run.sh settlement_low /tmp/n.png --light=night
 probe3d/run.sh region /tmp/mtn.png --cam=150,75,150 --look=135,25,50    # горы вблизи
 ```
 
+## Живой фон главного меню (#225, `--menu-flight`)
+Тот же кусок мира без подписей, вечерний свет, дымка гуще: камера идёт по большому кругу над морем (круг — 12 минут)
+и смотрит вперёд по ходу на сушу, плавно поднимаясь и опускаясь. Константы — `scripts/menu_flight.gd`.
+```
+probe3d/run.sh region /tmp/menu.png --menu-flight --flight=60 [--light=day]   # кадр на 60-й секунде полёта
+godot --path probe3d -- --menu-flight                                         # полёт вживую
+```
+Кадры `assets/ui/textures/menu_bg_*.jpg` основного проекта (фон макетов меню в лаборатории интерфейса) сняты так
+в 1920×1080: `evening` — `--flight=20`, `coast` — `--flight=330`, `day` — `--flight=20 --light=day`.
+
 ## Что внутри
 | Файл | Что делает |
 |---|---|

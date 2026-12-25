@@ -9,11 +9,13 @@ extends Node3D
 ## Кусок настоящего мира в трёх масштабах с переходами (#181):
 ##   --3d-probe [--world=res://data/region_seed5.json] [--scale=map|zoom|region|dive|settlement | --t=0…2]
 ##   без --screenshot — свободный просмотр: колёсико мыши (или 1, 2, 3) — масштаб.
+## Живой фон главного меню (#225): --menu-flight [--flight=секунды] [--light=evening|day]
 
 const Region := preload("res://scripts/region.gd")
 const Settlement := preload("res://scripts/settlement.gd")
 const Lighting := preload("res://scripts/lighting.gd")
 const ProbeWorld := preload("res://scripts/probe_world.gd")
+const MenuFlight := preload("res://scripts/menu_flight.gd")
 const PROBE_WORLD := "res://data/region_seed5.json"
 ## Масштабы --3d-probe → значение t (см. probe_world.gd).
 const PROBE_SCALES := {"map": 0.0, "zoom": 0.5, "region": 1.0, "dive": 1.66, "settlement": 2.0}
@@ -42,6 +44,9 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	if args.has("3d-probe"):
 		_start_probe(seed_value)
+		return
+	if args.has("menu-flight"):
+		_start_menu_flight()
 		return
 	if view.begins_with("settlement"):
 		scene_root = Settlement.new()
@@ -83,12 +88,27 @@ func _start_probe(seed_value: int) -> void:
 		_shoot.call_deferred(args["screenshot"])
 
 
+func _start_menu_flight() -> void:
+	var flight := MenuFlight.new()
+	scene_root = flight
+	add_child(flight)
+	var shooting := args.has("screenshot")
+	flight.build(
+		args.get("world", PROBE_WORLD), args.get("light", "evening"), float(args.get("flight", "0")), not shooting
+	)
+	camera = flight.camera
+	if shooting:
+		_shoot.call_deferred(args["screenshot"])
+
+
 func _shoot(path: String) -> void:
 	for i in WARMUP_FRAMES:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
-	var abs_path := ProjectSettings.globalize_path(path) if path.begins_with("res://") or path.begins_with("user://") else path
+	var abs_path := (
+		ProjectSettings.globalize_path(path) if path.begins_with("res://") or path.begins_with("user://") else path
+	)
 	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
 	var err := img.save_png(abs_path)
 	print("probe3d: кадр %s (%s)" % [abs_path, error_string(err)])
@@ -106,7 +126,12 @@ func _measure() -> void:
 	var draws := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var vmem := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0
 	var mem := OS.get_static_memory_usage() / 1048576.0
-	print("probe3d: замер: кадр %.1f мс (%s), треугольников %d, вызовов отрисовки %d, видеопамять %.0f МБ, память %.0f МБ" % [ms, RenderingServer.get_video_adapter_name(), prims, draws, vmem, mem])
+	print(
+		(
+			"probe3d: замер: кадр %.1f мс (%s), треугольников %d, вызовов отрисовки %d, видеопамять %.0f МБ, память %.0f МБ"
+			% [ms, RenderingServer.get_video_adapter_name(), prims, draws, vmem, mem]
+		)
+	)
 
 
 ## --cam=x,y,z / --look=x,y,z — своя точка съёмки (для проверки деталей).
