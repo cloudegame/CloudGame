@@ -75,8 +75,16 @@
 | `textures/pine_bark_*` | кора елей | https://polyhaven.com/a/pine_bark |
 | `textures/bark_brown_02_*` | кора лиственных | https://polyhaven.com/a/bark_brown_02 |
 | `textures/mud_forest_*` | болото | https://polyhaven.com/a/mud_forest |
+| `textures/thatch_roof_angled_*` | солома крыш (постройки, #230) | https://polyhaven.com/a/thatch_roof_angled |
+| `textures/clay_plaster_*` | глиняные стены мазанок (#230) | https://polyhaven.com/a/clay_plaster |
+| `textures/wooden_rough_planks_*` | бревна сруба (#230) | https://polyhaven.com/a/wooden_rough_planks |
+| `textures/wood_planks_grey_*` | доски: двери, фронтоны (#230) | https://polyhaven.com/a/wood_planks_grey |
+| `textures/rock_face_*` | камень построек (#230) | https://polyhaven.com/a/rock_face |
+| `textures/sparse_grass_*` | дёрн землянки (#230) | https://polyhaven.com/a/sparse_grass |
+| `textures/brown_mud_02_*` | утоптанная земля (#230) | https://polyhaven.com/a/brown_mud_02 |
 | `foliage/broadleaf_card.png` | листва (из атласа `tree_small_02`) | https://polyhaven.com/a/tree_small_02 |
 | `foliage/fir_card.png` | хвоя (из атласа `fir_tree_01`) | https://polyhaven.com/a/fir_tree_01 |
 | `hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr` | небо и свет | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky |
+| `hdri/qwantani_sunset_puresky_1k.hdr` | небо утром и вечером (#230) | https://polyhaven.com/a/qwantani_sunset_puresky |
 
 Шейдеры `assets/shaders/world3d/` — из пробы 3D (написаны для проекта), бумажная карта и озёра — переделаны под весь мир.
