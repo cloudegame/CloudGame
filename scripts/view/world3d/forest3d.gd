@@ -24,6 +24,7 @@ const SPACING := 0.9  # шаг сетки посадки деревьев (в п
 const HEIGHT_MIN := 1.2
 const HEIGHT_MAX := 1.9
 const LONE_TREE_CHANCE := 0.025  # одиночные деревья на лугах
+const DENSITY := 0.85  # доля занятых мест сетки в сплошном лесу (в пробе 1: на карте мира в кадре больше леса)
 const CONIFER_LINE := 9.0  # выше — в основном ели
 const CONIFER_BASE := 0.18  # доля елей в тёплом лесу
 const CONIFER_COLD := 1.6  # прибавка доли елей на единицу «холода» клетки (тайга — почти одни ели)
@@ -209,8 +210,8 @@ static func place(relief: Relief, grid: Dictionary, cx: int, cz: int) -> Diction
 			var x := origin.x + lx
 			var z := origin.y + lz
 			var nrm := ChunkMesh.grid_normal(grid, lx, lz)
-			var chance := relief.forest_mask(x, z, h, 1.0 - nrm.y)
-			if chance < 0.1 and h > 1.2 and h < 26.0 and nrm.y > 0.8:
+			var chance := relief.forest_mask(x, z, h, 1.0 - nrm.y) * DENSITY
+			if chance < 0.1 * DENSITY and h > 1.2 and h < 26.0 and nrm.y > 0.8:
 				var cell := relief.cell_at(x, z)
 				var dry := cells[(cell.y * relief.width + cell.x) * 4 + 2] / 255.0 if cell.x >= 0 else 1.0
 				chance = maxf(chance, LONE_TREE_CHANCE * (1.0 - dry))

@@ -252,7 +252,7 @@ func test_forest_only_where_wooded() -> void:
 				var h: float = buf[k + 7] + 0.05
 				var nrm := ChunkMesh.grid_normal(grid, x - best.x * Relief.CHUNK, z - best.y * Relief.CHUNK)
 				total += 1
-				in_forest += 1 if _relief.forest_mask(x, z, h, 1.0 - nrm.y) > 0.05 else 0
+				in_forest += 1 if _relief.forest_mask(x, z, h, 1.0 - nrm.y) > 0.05 else 0  # одиночные — где леса нет
 	runner._check(in_forest >= total * 0.9, "деревья — в лесу (одиночных мало): %d из %d" % [in_forest, total])
 	var again := Forest3D.place(_relief, grid, best.x, best.y)
 	runner._check(
