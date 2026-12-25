@@ -367,14 +367,14 @@ func _build_live_page() -> void:
 	hint += " У набора каждое нажатие — следующий вариант."
 	box.add_child(_label(hint, 14))
 	var grid := GridContainer.new()
-	grid.columns = 4
+	grid.columns = 8  # две колонки звуков: всё помещается в кадр 1280×720 вместе со статусом
 	grid.add_theme_constant_override("v_separation", 2)
 	box.add_child(grid)
 	for entry in LiveSounds.REPLACED:
 		grid.add_child(_label(entry["name"], 14))
 		grid.add_child(_button("было", _on_live.bind(entry, false), false))
 		grid.add_child(_button("стало", _on_live.bind(entry, true), false))
-		grid.add_child(_label("   freesound " + entry["source"], 12))
+		grid.add_child(_label(" " + entry["source"] + "   ", 11))
 	var stop_row := HBoxContainer.new()
 	box.add_child(stop_row)
 	stop_row.add_child(_button("Тишина", _on_live_stop, false))
