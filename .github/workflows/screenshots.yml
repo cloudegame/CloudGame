@@ -257,6 +257,11 @@ jobs:
           shoot ui_icons --ui-lab --view=icons
           shoot ui_arms --ui-lab --view=arms
           shoot ui_arms_early --ui-lab --view=arms_early
+          # Макеты главного меню (#225): «Летопись», «Атлас», «Тишина» и лист «Новый мир» (docs/ui-style.md).
+          shoot ui_menu_a --ui-lab --view=menu_a
+          shoot ui_menu_b --ui-lab --view=menu_b
+          shoot ui_menu_c --ui-lab --view=menu_c
+          shoot ui_menu_new --ui-lab --view=menu_new
           # Государство вблизи (этап H, #151): столица за частоколом, ставка вождя, капище, знамя, каталог, ночь.
           shoot state --state-showcase
           shoot state_capital --state-showcase --view=capital
@@ -443,6 +448,8 @@ jobs:
           # Средний масштаб (как Victoria 3 вблизи): рельеф, море, река, лес, поля, поселение-макет.
           shoot3d probe3d_region region
           shoot3d probe3d_region_far region_far
+          # Живой фон главного меню (#225): медленный облёт куска мира, вечер; кадр — минута полёта.
+          shoot3d probe3d_menu_flight region --menu-flight --flight=60
           # Поселение вблизи (как Manor Lords): хижины, земля, трава, дым, вечерний свет.
           shoot3d probe3d_settlement settlement
           shoot3d probe3d_settlement_low settlement_low
