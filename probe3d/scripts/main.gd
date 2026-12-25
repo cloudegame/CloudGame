@@ -11,6 +11,7 @@ extends Node3D
 ##   --3d-probe [--world=res://data/region_seed5.json] [--scale=map|zoom|region|dive|settlement | --t=0…2]
 ##   без --screenshot — свободный просмотр: колёсико мыши (или 1, 2, 3) — масштаб.
 ## Живой фон главного меню (#225): --menu-flight [--flight=секунды] [--light=evening|day]
+## Модульные постройки (#236): --view=kit | kit_1…kit_6 | kit_natures | kit_wealth | kit_ages | kit_cultures | kit_trades | kit_shrines
 
 const Region := preload("res://scripts/region.gd")
 const Settlement := preload("res://scripts/settlement.gd")
@@ -18,6 +19,7 @@ const Lighting := preload("res://scripts/lighting.gd")
 const ProbeWorld := preload("res://scripts/probe_world.gd")
 const MenuFlight := preload("res://scripts/menu_flight.gd")
 const Life := preload("res://scripts/life.gd")
+const KitShowcase := preload("res://scripts/kit_showcase.gd")
 const PROBE_WORLD := "res://data/region_seed5.json"
 ## Масштабы --3d-probe → значение t (см. probe_world.gd).
 const PROBE_SCALES := {"map": 0.0, "zoom": 0.5, "region": 1.0, "dive": 1.66, "settlement": 2.0}
@@ -49,6 +51,9 @@ func _ready() -> void:
 	var view: String = args.get("view", "region")
 	var seed_value := int(args.get("seed", "1"))
 	var t0 := Time.get_ticks_msec()
+	if view.begins_with("kit"):
+		_start_kit(view, seed_value)
+		return
 	if args.has("3d-probe"):
 		_start_probe(seed_value)
 		return
@@ -99,6 +104,28 @@ func _start_probe(seed_value: int) -> void:
 	camera = probe.camera
 	print("probe3d: 3d-probe t=%.2f %s" % [t, str(probe.stats)])
 	if shooting:
+		_shoot.call_deferred(args["screenshot"])
+
+
+func _start_kit(view: String, seed_value: int) -> void:
+	var show := KitShowcase.new()
+	scene_root = show
+	var light := Lighting.preset(args.get("light", ""), Lighting.EVENING if view.substr(4).is_valid_int() else Lighting.DAY)
+	show.night = light == Lighting.NIGHT
+	add_child(show)
+	show.build(view, seed_value)
+	Lighting.setup(self, light, 260.0 if view == "kit" else 120.0, 0.4, 1.0)
+	print("probe3d: view=%s %s" % [view, str(show.stats)])
+	camera = Camera3D.new()
+	var cam: Array = show.cameras.get(view, show.cameras.values()[0])
+	camera.fov = cam[2]
+	camera.near = 0.3
+	camera.far = 3000.0
+	add_child(camera)
+	camera.position = _vec_arg("cam", cam[0])
+	camera.look_at(_vec_arg("look", cam[1]), Vector3.UP)
+	camera.make_current()
+	if args.has("screenshot"):
 		_shoot.call_deferred(args["screenshot"])
 
 

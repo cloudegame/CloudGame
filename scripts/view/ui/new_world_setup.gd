@@ -56,7 +56,7 @@ static func continents_text(n: int) -> String:
 ## Текст, который копирует кнопка «Скопировать seed»: друг вставляет его в поле seed целиком —
 ## и меню само ставит тот же seed, число континентов и размер (parse_share).
 static func share_text(p: Dictionary) -> String:
-	var text := "Observer Game: seed %d, континентов %d" % [int(p.get("seed", 0)), int(p.get("continents", 1))]
+	var text := "Thousand Ages: seed %d, континентов %d" % [int(p.get("seed", 0)), int(p.get("continents", 1))]
 	var w := int(p.get("width", WorldParams.DEFAULT_WIDTH))
 	for i in SIZES.size():
 		if SIZES[i][1] == w:

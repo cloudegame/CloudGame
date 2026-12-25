@@ -1,4 +1,6 @@
-# Observer Game — правила проекта для Claude Code
+# Thousand Ages — правила проекта для Claude Code
+
+Игра называется **Thousand Ages** (до 25.12.2026 — Observer Game; репозиторий пока прежний).
 
 ## Об игре
 Симуляция живого мира, где игрок — наблюдатель. Государства, экономика и поселения развиваются сами, без участия игрока.
@@ -48,7 +50,7 @@ godot --path .                                 # запустить игру
 godot --headless --path launcher -s res://tests/run_tests.gd   # тесты лаунчера (#194; перед первым — godot --headless --path launcher --import)
 godot --path launcher -- --screenshot=/abs/launcher.png [--channel=test | --offline]  # кадр лаунчера без сети
 ```
-Лаунчер — отдельный проект `launcher/` (`ObserverLauncher.exe`): скачивает и обновляет игру из GitHub Releases (каналы «Стабильная» — `v*`, «Тестовая» — `nightly`). Меняешь лаунчер — увеличь `LAUNCHER_VERSION` в `launcher/scripts/release_logic.gd`: старые лаунчеры покажут «Есть новый лаунчер».
+Лаунчер — отдельный проект `launcher/` (`ThousandAgesLauncher.exe`; игра — `ThousandAges.exe`, старые релизы — `ObserverGame.exe`, лаунчер понимает оба имени): скачивает и обновляет игру из GitHub Releases (каналы «Стабильная» — `v*`, «Тестовая» — `nightly`). Меняешь лаунчер — увеличь `LAUNCHER_VERSION` в `launcher/scripts/release_logic.gd`: старые лаунчеры покажут «Есть новый лаунчер».
 
 ## Скорость и память (бенчмарк)
 `tests/benchmark.gd` меряет генерацию мира 512×256, средний шаг дня / первого дня месяца / первого дня года через планировщик (seed 1–3, по 3 года) и память (один мир, пик процесса):
@@ -109,7 +111,7 @@ godot --path . -- --screenshot=res://shots/w3d.png --seed=1 --view3d --scale=map
 godot --path . -- --screenshot=res://shots/w3d_set.png --seed=1 --days=72000 --view3d --scale=region|close --focus=settlement [--measure]  # 3D: поселение — домики-макеты по эпохе, поля, дымки, плашка цвета государства, карточка (#218)
 godot --path . -- --screenshot=res://shots/w3d_pol.png --seed=1 --days=72000 --view3d --scale=far --political --focus=border  # 3D, политический режим: заливка государств, светящиеся границы, значки столиц (--focus=border — граница двух самых населённых соседей)
 ```
-Настройки игрока — `user://settings.cfg`, отчёты об ошибке — `user://reports` (#189); `user://` игры на Windows — `%APPDATA%\ObserverGame`.
+Настройки игрока — `user://settings.cfg`, отчёты об ошибке — `user://reports` (#189); `user://` игры на Windows — `%APPDATA%\ThousandAges` (до #232 — `ObserverGame`: при первом запуске сохранения и настройки копируются оттуда, `scripts/view/user_dir_migration.gd`).
 3D-карта мира (#217, `scripts/view/world3d/`): клавиша V или «3D-карта» в настройках (по умолчанию 2D); Q/R и средняя кнопка мыши — поворот; клик левой кнопкой по поселению (или по государству в политическом режиме, M) — та же карточка, что в 2D (#218). Время, панели, лента событий и сохранения — те же, что у 2D-карты.
 Игра без аргументов открывается главным меню («Новый мир» → карта мира); с любыми аргументами мира (`--seed`, `--screenshot`, …) — сразу на карте мира, как раньше. Прототип деревни (вселение) запускается только с `--prototype`.
 Локально нужно окно (видеокарта). Без видеокарты — программный Vulkan Mesa: `VK_ICD_FILENAMES=<путь к lvp_icd*.json> xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver vulkan --resolution 1280x720 -- --screenshot=…` (пакет `mesa-vulkan-drivers`). **В облаке скриншоты снимает GitHub**: workflow «Screenshots» (`.github/workflows/screenshots.yml`) на каждый pull request и push в `main` запускает игру с программной отрисовкой (Vulkan lavapipe; кадр, снятый не на Forward+, считается не снятым) и кладёт PNG в ветку `screenshots`: папка `pr-<номер PR>/` или `main/`. Посмотреть (картинку можно открыть инструментом чтения файлов):

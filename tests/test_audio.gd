@@ -17,6 +17,7 @@ const BiomeSoundscape = preload("res://scripts/view/audio/biome_soundscape.gd")
 const NatureEvents = preload("res://scripts/view/audio/nature_events.gd")
 const SpatialSound = preload("res://scripts/view/audio/spatial_sound.gd")
 const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
+const LiveSounds = preload("res://scripts/view/audio/live_sounds.gd")
 
 const AUDIO_ROOT := "res://assets/audio"
 const MIN_LOOP_SEC := 20.0
@@ -70,6 +71,7 @@ func run_all() -> void:
 	test_spatial_sources()
 	test_height_mix()
 	test_new_biomes_and_detail()
+	test_live_recordings()
 
 
 ## Все аудиофайлы проекта загружаются, фоны природы — бесшовные циклы нужной длины.
@@ -787,3 +789,30 @@ func _run_scape(biome: String, phase: String, weather: String, time: float, seed
 				min_gap = minf(min_gap, t - last_at[e["set"]])
 			last_at[e["set"]] = t
 	return {"counts": counts, "log": order, "events": events, "min_gap": min_gap}
+
+
+## Живые записи (#231): у каждого заменённого звука есть и запись, и прежняя синтетика (для «было/стало»),
+## у набора — столько вариантов, сколько знает SoundBank; каждая запись freesound указана в CREDITS.md.
+func test_live_recordings() -> void:
+	var credits := FileAccess.get_file_as_string("res://assets/CREDITS.md")
+	var seen := {}
+	for entry in LiveSounds.REPLACED:
+		runner._check(not seen.has(entry["path"]), "звук %s в списке один раз" % entry["path"])
+		seen[entry["path"]] = true
+		var live := LiveSounds.files_of(entry, true)
+		var synth := LiveSounds.files_of(entry, false)
+		runner._check(not live.is_empty() and not synth.is_empty(), "у %s есть «было» и «стало»" % entry["path"])
+		for path in live + synth:
+			runner._check(load(path) is AudioStream, "загружается " + path)
+		if LiveSounds.is_set(entry):
+			var set_name := LiveSounds.set_name_of(entry)
+			runner._check(SoundBank.SETS.has(set_name), "набор %s есть в SoundBank" % set_name)
+			runner._check(live.size() == SoundBank.count_of(set_name), "у набора %s все варианты живые" % set_name)
+		var bus := LiveSounds.bus_of(entry)
+		runner._check(AudioServer.get_bus_index(bus) >= 0 or bus in AudioBuses.ALL, "шина %s есть" % bus)
+		var numbers := RegEx.create_from_string("#(\\d+)")
+		for m in numbers.search_all(String(entry["source"])):
+			runner._check(
+				credits.contains("(#%s)" % m.get_string(1)), "запись #%s указана в CREDITS.md" % m.get_string(1)
+			)
+	runner._check(credits.contains("CC0"), "в CREDITS.md указана лицензия CC0")

@@ -9,6 +9,10 @@ const PART_SUFFIX := ".part"  # игра скачивается сначала �
 const OLD_SUFFIX := ".old"  # старая игра на время замены (если замена не удалась — возвращается)
 const USER_GAME_DIR := "user://game"  # запасная папка игры, если рядом с лаунчером писать нельзя
 const SECTION := "launcher"
+## Игра переименована (#232): до лаунчера 2 игра лежала под старым именем, а запасная папка — в папке
+## пользователя старого лаунчера («Observer Launcher»). При запуске это переносится на новые места.
+const OLD_GAME_FILE := "ObserverGame.exe"
+const OLD_LAUNCHER_USER_DIR := "Observer Launcher"
 
 var dir := ""  # папка игры (абсолютный путь)
 var channel := RL.CHANNEL_STABLE
@@ -22,8 +26,18 @@ static func choose_dir(base: String) -> String:
 	if not base.is_empty() and _writable(base):
 		return base
 	var user := ProjectSettings.globalize_path(USER_GAME_DIR)
+	var root := ProjectSettings.globalize_path("user://").trim_suffix("/")
+	move_dir(root.get_base_dir().path_join(OLD_LAUNCHER_USER_DIR).path_join(USER_GAME_DIR.get_file()), user)
 	DirAccess.make_dir_recursive_absolute(user)
 	return user
+
+
+## Перенести папку old на место new, если new ещё нет (иначе ничего не трогать). true — перенесли.
+static func move_dir(old: String, new: String) -> bool:
+	if not DirAccess.dir_exists_absolute(old) or DirAccess.dir_exists_absolute(new):
+		return false
+	DirAccess.make_dir_recursive_absolute(new.get_base_dir())
+	return DirAccess.rename_absolute(old, new) == OK
 
 
 static func _writable(path: String) -> bool:
@@ -38,7 +52,20 @@ static func _writable(path: String) -> bool:
 
 func _init(p_dir: String) -> void:
 	dir = p_dir
+	migrate_old_game()
 	load_config()
+
+
+## Игра под старым именем (ObserverGame.exe) получает новое: версия в launcher.cfg остаётся той же,
+## поэтому заново скачивать не нужно. Если новый файл уже есть, старый просто убирается.
+func migrate_old_game() -> void:
+	var old := dir.path_join(OLD_GAME_FILE)
+	if dir.is_empty() or not FileAccess.file_exists(old):
+		return
+	if FileAccess.file_exists(game_path()):
+		DirAccess.remove_absolute(old)
+	else:
+		DirAccess.rename_absolute(old, game_path())
 
 
 func game_path() -> String:

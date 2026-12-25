@@ -12,3 +12,4 @@ shots/
 # Python
 __pycache__/
 bench.json
+tools/audio/.cache/

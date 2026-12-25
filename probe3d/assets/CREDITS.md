@@ -26,6 +26,10 @@ OpenGL — 82, пересжаты из оригиналов). Папка скр�
 | `clay_plaster` | глиняные стены мазанок | https://polyhaven.com/a/clay_plaster |
 | `wooden_rough_planks` | бревна сруба (зелень мха убрана тоном) | https://polyhaven.com/a/wooden_rough_planks |
 | `wood_planks_grey` | доски: двери, фронтоны | https://polyhaven.com/a/wood_planks_grey |
+| `castle_wall_slates` | сухая кладка из сланца: горные дома (#236) | https://polyhaven.com/a/castle_wall_slates |
+| `clay_block_wall` | саман — сырцовый кирпич под обмазкой: пустыня (#236) | https://polyhaven.com/a/clay_block_wall |
+| `hessian_230` | грубая ткань: войлок юрт (тон и пятна — в шейдере, #236) | https://polyhaven.com/a/hessian_230 |
+| `brown_leather` | кожа: шатры, растянутые шкуры, мехи кузнеца (#236) | https://polyhaven.com/a/brown_leather |
 
 ## Небо (`hdri/`, 1K .hdr)
 
