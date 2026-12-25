@@ -7,8 +7,15 @@ extends RefCounted
 ## terrain_gen.gd, без дорогой эрозии). Озёра — чаша ниже уровня озера, реки — русла по линиям рек карты
 ## (MapData.rivers: сток генератора, сглаженный), уровень воды не растёт вниз по течению.
 ##
+## Горы (#230): эрозия по плиткам (erosion3d.gd — промоины, осыпи, кривизна для шейдера) у ближних кусков;
+## верховья рек, которые шли бы щелью сквозь хребет, отрезаются (как _trim_river_heads пробы); граница леса
+## и снега — по широте и холоду клетки (treeline, snow_line — общие формулы с terrain.gdshader).
+##
 ## После setup() объект только читается: куски строятся в потоках (WorkerThreadPool) — build_grid() и
-## деревья (forest3d.gd) не меняют его переменных. Только отображение: мир (scripts/sim) не меняется.
+## деревья (forest3d.gd) не меняют его переменных; кэш плиток эрозии охраняет Mutex (erosion3d.gd).
+## Только отображение: мир (scripts/sim) не меняется.
+
+const Erosion3D = preload("res://scripts/view/world3d/erosion3d.gd")
 
 const CELL := 8.0  # единиц рельефа на клетку мира
 const CHUNK_CELLS := 16  # сторона куска в клетках
@@ -16,6 +23,7 @@ const CHUNK := CELL * CHUNK_CELLS  # сторона куска в единица
 ## Ступени детализации (LOD): шаг сетки рельефа куска в единицах. 0 — ближняя (с руслами рек и деревьями).
 const LOD_STEPS := [1.0, 2.0, 4.0, 8.0, 16.0]
 const CARVE_MAX_LOD := 2  # русла рек прорезаются в кусках до этой детализации (дальше реки тоньше шага)
+const EROSION_MAX_LOD := 2  # эрозия гор — у кусков до этой детализации (дальше промоины тоньше шага)
 
 ## Высоты — как в пробе (terrain_gen.gd, _build_heights_world), высота мира — над уровнем моря.
 const SEA_DEPTH := 7.0
@@ -40,6 +48,20 @@ const RIVER_DEPTH := 1.3
 const RIVER_DROP := 0.03  # уровень воды падает хотя бы на столько за точку русла
 const RIVER_REACH := 2.6  # русло и берега — на столько ширин от оси
 const RIVER_END_HEIGHT := 0.1  # река кончается, где рельеф ниже этого (море)
+## Верховья рек в горах (#230, как _trim_river_heads пробы): где вода глубже RIVER_MAX_CUT под землёй (русло
+## шло бы щелью сквозь хребет) или падает круче RIVER_MAX_SLOPE (водопад по склону), река отрезается —
+## начинается ниже, как родник у подножия; первые RIVER_HEAD_NARROW единиц пути — ручей (уже).
+const RIVER_MAX_CUT := 2.2
+const RIVER_MAX_SLOPE := 0.22
+const RIVER_TRIM_ABOVE := 10.0  # обрезаем только в горах; через низкие холмы река прорезает долину
+const RIVER_HEAD_NARROW := 40.0
+const RIVER_HEAD_WIDTH := 0.4  # ширина у истока — доля полной
+## Граница леса и снега (#230): в тёплых низких широтах выше, в холодных и у полюсов ниже (единицы высоты).
+const TREELINE_WARM := 34.0
+const TREELINE_COLD := 20.0
+const TREELINE_SPREAD := 6.0  # неровность границы леса (шум), единиц
+const SNOW_WARM := 54.0
+const SNOW_COLD := 36.0
 ## Лес (общая формула с шейдером рельефа — terrain.gdshader, forest_mask): шум + сдвиг лесистостью клетки.
 const FOREST_NOISE_SIZE := 512  # сторона бесшовной картинки шума леса
 const FOREST_NOISE_FREQ := 0.011  # частота шума на пиксель картинки
@@ -68,9 +90,10 @@ var cells := PackedByteArray()  # cell_tex: RGBA на клетку
 var forest_noise := PackedByteArray()  # R-канал картинки шума леса (FOREST_NOISE_SIZE²)
 var forest_noise_image: Image
 ## Реки: точки (x, уровень воды, z) и полуширина русла (единицы) — по рекам; отрезки — по кускам.
-var rivers: Array = []  # {"points": PackedVector3Array, "widths": PackedFloat32Array}
+var rivers: Array = []  # {"points": PackedVector3Array, "widths": PackedFloat32Array, "along": PackedFloat32Array}
 var river_segments := {}  # Vector2i куска → PackedInt32Array: [река, точка, река, точка, …] отрезков рядом
 var setup_ms := 0
+var erosion := Erosion3D.new()
 
 var _n_continent := FastNoiseLite.new()
 var _n_ridge := FastNoiseLite.new()
@@ -117,6 +140,7 @@ func setup(map, sea_level: float, p_seed: int, river_lines: Array = [], river_wi
 	_build_forest_noise()
 	_build_lake_levels(map)
 	_build_rivers(river_lines, river_widths)
+	erosion.setup(self)
 	setup_ms = Time.get_ticks_msec() - t0
 
 
@@ -188,7 +212,25 @@ func cell_value(channel: int, x: float, z: float) -> float:
 func forest_mask(x: float, z: float, h: float, slope: float) -> float:
 	var f := forest_noise_at(x, z) + (cell_value(0, x, z) - 0.5) * FOREST_SHIFT
 	f = smoothstep(FOREST_EDGE.x, FOREST_EDGE.y, f)
-	return f * smoothstep(0.6, 1.6, h) * smoothstep(38.0, 30.0, h) * smoothstep(0.55, 0.35, slope)
+	var tl := treeline(x, z)
+	return f * smoothstep(0.6, 1.6, h) * smoothstep(tl + 3.0, tl - 3.0, h) * smoothstep(0.55, 0.35, slope)
+
+
+## Холод места 0…1 (#230): холод биома клетки или широта (к полюсам холоднее) — что больше.
+func coldness(x: float, z: float) -> float:
+	var lat := absf(z / maxf(size_units.y, 1.0) - 0.5) * 2.0
+	return maxf(cell_value(3, x, z), smoothstep(0.45, 0.95, lat))
+
+
+## Граница леса (единицы высоты) в точке; та же формула — в terrain.gdshader.
+func treeline(x: float, z: float) -> float:
+	var wobble := (forest_noise_at(x * 0.37 + 53.0, z * 0.37 + 17.0) - 0.5) * 2.0 * TREELINE_SPREAD
+	return lerpf(TREELINE_WARM, TREELINE_COLD, coldness(x, z)) + wobble
+
+
+## Снеговая линия (единицы высоты) в точке — та же формула, что в terrain.gdshader.
+func snow_line(x: float, z: float) -> float:
+	return lerpf(SNOW_WARM, SNOW_COLD, coldness(x, z))
 
 
 ## Веса кубического B-сплайна (как map_bspline_weights в map_smooth.gdshaderinc).
@@ -325,10 +367,16 @@ func _build_rivers(lines: Array, widths_list: Array) -> void:
 			wid.append(RIVER_WIDTH.x + cw * RIVER_WIDTH.y)
 			if h < RIVER_END_HEIGHT:
 				break
+		var trimmed := trim_head(pts, wid)
+		pts = trimmed[0]
+		wid = trimmed[1]
 		if pts.size() < 3:
 			continue
+		var along := PackedFloat32Array([0.0])  # пройденные единицы от истока (UV.y ленты реки)
+		for k in range(1, pts.size()):
+			along.append(along[k - 1] + Vector2(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z).length())
 		var id := rivers.size()
-		rivers.append({"points": pts, "widths": wid})
+		rivers.append({"points": pts, "widths": wid, "along": along})
 		for k in pts.size() - 1:
 			var a := pts[k]
 			var b := pts[k + 1]
@@ -346,9 +394,40 @@ func _build_rivers(lines: Array, widths_list: Array) -> void:
 					river_segments[key] = arr
 
 
+## Верховье реки (как _trim_river_heads пробы): река начинается после последней точки в горах, где вода
+## глубже RIVER_MAX_CUT под землёй или падает круче RIVER_MAX_SLOPE; у истока — ручей (уже).
+## Возвращает [точки, ширины] (пустые — река целиком была бы щелью в горах).
+func trim_head(pts: PackedVector3Array, wid: PackedFloat32Array) -> Array:
+	var start := 0
+	for k in pts.size():
+		var ground := base_height(pts[k].x, pts[k].z)
+		if ground < RIVER_TRIM_ABOVE:
+			continue
+		if ground - pts[k].y > RIVER_MAX_CUT:
+			start = k + 1
+		if k >= 3:
+			var run := Vector2(pts[k].x - pts[k - 3].x, pts[k].z - pts[k - 3].z).length()
+			if (pts[k - 3].y - pts[k].y) / maxf(run, 0.01) > RIVER_MAX_SLOPE:
+				start = k + 1
+	if start == 0:
+		return [pts, wid]
+	if pts.size() - start < 3:
+		return [PackedVector3Array(), PackedFloat32Array()]
+	var np := PackedVector3Array()
+	var nw := PackedFloat32Array()
+	var path := 0.0
+	for k in range(start, pts.size()):
+		if k > start:
+			path += Vector2(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z).length()
+		np.append(pts[k])
+		nw.append(wid[k] * lerpf(RIVER_HEAD_WIDTH, 1.0, clampf(path / RIVER_HEAD_NARROW, 0.0, 1.0)))
+	return [np, nw]
+
+
 ## Сетка высот куска (cx, cz) с шагом LOD_STEPS[lod]: (n + 2)² значений с полосой в одну вершину вокруг
-## (для нормалей без швов), n = CHUNK / шаг + 1. Возвращает {"n", "step", "heights", "river_dist"}:
-## river_dist — расстояние до оси ближней реки в её ширинах (для деревьев), только у ближних кусков.
+## (для нормалей без швов), n = CHUNK / шаг + 1. Возвращает {"n", "step", "heights", "river_dist", "ero"}:
+## river_dist — расстояние до оси ближней реки в её ширинах (для деревьев), только у ближних кусков;
+## ero — маски эрозии по вершинам (R промоины, G осыпи, B кривизна; erosion3d.gd), у дальних кусков — ровно.
 func build_grid(cx: int, cz: int, lod: int) -> Dictionary:
 	var step: float = LOD_STEPS[lod]
 	var n := int(CHUNK / step) + 1
@@ -360,10 +439,27 @@ func build_grid(cx: int, cz: int, lod: int) -> Dictionary:
 	for j in m:
 		for i in m:
 			hs[j * m + i] = base_height(x0 + i * step, z0 + j * step)
+	var ero := PackedColorArray()
+	ero.resize(m * m)
+	ero.fill(Color(0.0, 0.0, 0.5))
+	if lod <= EROSION_MAX_LOD:
+		var tiles := erosion.tiles_near(cx, cz)
+		var any := false
+		for t in tiles.values():
+			any = any or not t.is_empty()
+		if any:
+			var out := PackedFloat32Array([0.0, 0.0, 0.0, 0.5])
+			for j in m:
+				for i in m:
+					erosion.sample(tiles, x0 + i * step, z0 + j * step, out)
+					hs[j * m + i] += out[0]
+					ero[j * m + i] = Color(out[1], out[2], out[3])
 	var rd := PackedFloat32Array()
 	if lod <= CARVE_MAX_LOD:
 		rd = _carve(hs, m, x0, z0, step, Vector2i(cx, cz))
-	return {"n": n, "step": step, "heights": hs, "river_dist": rd, "origin": Vector2(cx * CHUNK, cz * CHUNK)}
+	return {
+		"n": n, "step": step, "heights": hs, "river_dist": rd, "ero": ero, "origin": Vector2(cx * CHUNK, cz * CHUNK)
+	}
 
 
 ## Русла рек в сетке куска (как _carve_rivers пробы): дно, берега. Возвращает расстояние до оси (в ширинах).

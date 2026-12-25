@@ -15,7 +15,8 @@ const FAR_RIVER_WIDEN := [1.0, 1.0, 1.0, 1.6, 2.4]
 const LAKE_LIFT := 0.0
 
 
-## Массивы сетки рельефа по сетке высот grid (с полосой в одну вершину вокруг): вершины, нормали, индексы.
+## Массивы сетки рельефа по сетке высот grid (с полосой в одну вершину вокруг): вершины, нормали, индексы;
+## цвет вершин — маски эрозии гор (grid.ero: R промоины, G осыпи, B кривизна — для terrain.gdshader).
 static func terrain_arrays(grid: Dictionary) -> Array:
 	var n: int = grid.n
 	var m := n + 2
@@ -23,15 +24,21 @@ static func terrain_arrays(grid: Dictionary) -> Array:
 	var hs: PackedFloat32Array = grid.heights
 	var skirt := SKIRT_BASE + step * SKIRT_STEP
 	var border := (n - 1) * 4
+	var ero: PackedColorArray = grid.get("ero", PackedColorArray())
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
 	verts.resize(n * n + border)
 	norms.resize(n * n + border)
+	cols.resize(n * n + border)
+	cols.fill(Color(0.0, 0.0, 0.5))
 	for j in n:
 		for i in n:
 			var g := (j + 1) * m + (i + 1)
 			var k := j * n + i
 			verts[k] = Vector3(i * step, hs[g], j * step)
+			if not ero.is_empty():
+				cols[k] = ero[g]
 			norms[k] = Vector3(hs[g - 1] - hs[g + 1], 2.0 * step, hs[g - m] - hs[g + m]).normalized()
 	var ind := PackedInt32Array()
 	ind.resize((n - 1) * (n - 1) * 6 + border * 12)
@@ -61,6 +68,7 @@ static func terrain_arrays(grid: Dictionary) -> Array:
 		var v := verts[ring[r]]
 		verts[base + r] = Vector3(v.x, v.y - skirt, v.z)
 		norms[base + r] = norms[ring[r]]
+		cols[base + r] = cols[ring[r]]
 	for r in ring.size():
 		var r2 := (r + 1) % ring.size()
 		var a := ring[r]
@@ -75,6 +83,7 @@ static func terrain_arrays(grid: Dictionary) -> Array:
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
 	arr[Mesh.ARRAY_INDEX] = ind
 	return arr
 
@@ -120,7 +129,7 @@ static func grid_river_dist(grid: Dictionary, x: float, z: float) -> float:
 	return rd[iz * m + ix]
 
 
-## Ленты рек куска: отрезки рек, середина которых в куске. UV.x — поперёк (0…1), UV.y — пройденные единицы.
+## Ленты рек куска: отрезки рек, середина которых в куске. UV.x — поперёк (0…1), UV.y — единицы пути от истока.
 ## Пусто — рек нет.
 static func river_arrays(relief: Relief, cx: int, cz: int, lod: int) -> Array:
 	var segs: PackedInt32Array = relief.river_segments.get(Vector2i(cx, cz), PackedInt32Array())
@@ -149,9 +158,10 @@ static func river_arrays(relief: Relief, cx: int, cz: int, lod: int) -> Array:
 		var up := Vector3(0.0, RIVER_LIFT + lift, 0.0)
 		var pa := a - origin + up
 		var pb := b - origin + up
-		# пройденные единицы — по номеру точки (одинаково в соседних кусках)
-		var da := float(k) * 2.0
-		var db := float(k + 1) * 2.0
+		# пройденные единицы от истока (одинаково в соседних кусках): течение в шейдере — в единицах пути
+		var along: PackedFloat32Array = r.get("along", PackedFloat32Array())
+		var da := along[k] if k < along.size() else float(k) * 2.0
+		var db := along[k + 1] if k + 1 < along.size() else float(k + 1) * 2.0
 		var quad := [
 			[pa - la * wa, Vector2(0, da)],
 			[pa + la * wa, Vector2(1, da)],

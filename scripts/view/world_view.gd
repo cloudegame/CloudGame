@@ -164,6 +164,8 @@ var map_data: MapData  # данные гладкой карты (реки, оз�
 var labels_canvas: CanvasLayer  # подписи карты и катаклизмов (в 3D скрыты)
 var view3d: World3DView  # 3D-карта (#217): null — показана 2D-карта
 var shot_scale_3d := ""  # --scale=map|far|region для кадра 3D-карты
+var shot_pitch_3d := 0.0  # --pitch=Г: наклон камеры кадра 3D (градусы от горизонта; 0 — по расстоянию)
+var shot_yaw_3d := 0.0  # --yaw=Г: поворот камеры кадра 3D (градусы)
 var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
 var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
@@ -227,6 +229,10 @@ func _ready() -> void:
 			want_3d = true
 		elif arg.begins_with("--scale="):
 			shot_scale_3d = arg.get_slice("=", 1)
+		elif arg.begins_with("--pitch="):
+			shot_pitch_3d = arg.get_slice("=", 1).to_float()
+		elif arg.begins_with("--yaw="):
+			shot_yaw_3d = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--width="):
 			world_w = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--height="):
@@ -472,6 +478,8 @@ func _prepare_3d_shot(zoom_value: float, center: Vector2i) -> int:
 		else:
 			camera.position = _map_size_px() * 0.5
 		camera.call("_clamp_position")
+	view3d.pitch_override = shot_pitch_3d
+	view3d.yaw = deg_to_rad(shot_yaw_3d)
 	var t0 := Time.get_ticks_msec()
 	_sync_3d()
 	view3d.update(0.0)
@@ -806,6 +814,7 @@ func _sync_3d() -> void:
 		avoid.append(card)
 	view3d.avoid_rects = avoid
 	view3d.selected = people_layer.selected
+	view3d.set_hour(day_cycle.hour)  # смена суток в 3D (#230): тот же цикл, что у 2D-карты (--night, --hour=Ч, N)
 
 
 ## Клик по 3D-карте (луч от камеры): община — её карточка, иначе государство (политический режим), иначе закрыть.

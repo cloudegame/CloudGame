@@ -95,6 +95,7 @@ var chunks := {}  # Vector2i → {"lod", "node", "seen" (кадр, когда б
 var jobs := {}  # Vector2i → {"task": id, "job": Dictionary}
 var settle_version := 0  # растёт при каждой смене расчистки (поля, дворы) — от неё зависят деревья кусков
 var yaw := 0.0
+var pitch_override := 0.0  # наклон камеры в градусах (кадр с горизонтом, --pitch=); 0 — по расстоянию
 var distance := 1000.0
 var relief_k := 1.0
 var paper_alpha := 0.0
@@ -144,6 +145,7 @@ func setup(w, data, p_state_layer, camera2d, world_cell_px: float, view_distance
 	paper = PaperMap.new()
 	paper.setup(w, data, relief, p_state_layer)
 	add_child(paper)
+	lighting.river_mat = river_mat
 	lighting.setup(self)
 	camera.fov = FOV
 	add_child(camera)
@@ -191,6 +193,9 @@ func _build_materials(lake_map: Texture2D) -> void:
 	terrain_mat.set_shader_parameter("forest_edge", Relief.FOREST_EDGE)
 	terrain_mat.set_shader_parameter("forest_shift", Relief.FOREST_SHIFT)
 	terrain_mat.set_shader_parameter("noise_tex", noise)
+	terrain_mat.set_shader_parameter("treeline", Vector2(Relief.TREELINE_WARM, Relief.TREELINE_COLD))
+	terrain_mat.set_shader_parameter("treeline_spread", Relief.TREELINE_SPREAD)
+	terrain_mat.set_shader_parameter("snow_line", Vector2(Relief.SNOW_WARM, Relief.SNOW_COLD))
 	terrain_mat.set_shader_parameter("canopy_range", Vector2(TREE_FAR - CANOPY_FADE, TREE_FAR) * view_mul)
 	Photo.apply(terrain_mat)
 	if state_layer != null:
@@ -555,7 +560,7 @@ func _apply_camera(delta: float) -> void:
 	if delta > 0.0 and absf(look.x - p.x) + absf(look.z - p.y) > distance:
 		gy = ground  # дальний перелёт — сразу на высоту рельефа
 	look = Vector3(p.x, gy, p.y)
-	var pitch := deg_to_rad(pitch_for(distance, paper_full))
+	var pitch := deg_to_rad(pitch_override if pitch_override > 0.0 else pitch_for(distance, paper_full))
 	var offset := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.transform = Transform3D.IDENTITY.looking_at(look - (look + offset), Vector3.UP).translated(look + offset)
 	camera.near = clampf(distance * 0.01, 0.2, 20.0)
@@ -570,6 +575,8 @@ func _apply_camera(delta: float) -> void:
 	relief_root.visible = under
 	sea.visible = under
 	seabed.visible = under
+	lighting.relief_k = relief_k
+	lighting.set_ground(look.y / maxf(relief_k, 0.001))
 	lighting.set_distance(distance, view_mul)
 
 
@@ -794,6 +801,11 @@ func pending() -> bool:
 	return false
 
 
+## Час цикла дня и ночи карты (day_cycle.gd): свет, небо и дымка сменяются плавно (#230).
+func set_hour(h: float) -> void:
+	lighting.set_hour(h)
+
+
 ## Сводка для замера: куски по детализации, деревья, время построения.
 func summary() -> String:
 	var by_lod := PackedInt32Array()
@@ -803,7 +815,7 @@ func summary() -> String:
 	return (
 		(
 			"кусков %d (по детализации %s), деревьев %d, построено %d за %.0f мс (самый долгий %.0f мс), "
-			+ "подготовка %d мс; поселений %d (треугольников построек %d, дымков %d), плашек %d"
+			+ "подготовка %d мс, плиток эрозии %d за %.0f мс; поселений %d (треугольников построек %d, дымков %d), плашек %d"
 		)
 		% [
 			chunks.size(),
@@ -813,6 +825,8 @@ func summary() -> String:
 			stats.build_ms,
 			stats.build_max_ms,
 			int(stats.get("setup_ms", 0)),
+			relief.erosion.tiles_built,
+			relief.erosion.build_ms,
 			settlements.records.size(),
 			settlements.totals()[0],
 			settlements.totals()[1],
