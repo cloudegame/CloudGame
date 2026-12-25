@@ -24,6 +24,10 @@ const LAYERS := [
 	"clay_plaster",  # 14 глина / мазанка
 	"wooden_rough_planks",  # 15 бревна сруба
 	"wood_planks_grey",  # 16 доски
+	"castle_wall_slates",  # 17 сухая кладка из сланца (горы, #236)
+	"clay_block_wall",  # 18 саман — сырцовый кирпич (пустыня, #236)
+	"hessian_230",  # 19 грубая ткань, войлок юрт (#236)
+	"brown_leather",  # 20 кожа: шатры, шкуры (#236)
 ]
 
 static var _albedo: Texture2DArray

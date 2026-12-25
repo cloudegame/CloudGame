@@ -475,6 +475,12 @@ jobs:
           shoot3d probe3d_world_region region --3d-probe --scale=region
           shoot3d probe3d_world_dive region --3d-probe --scale=dive
           shoot3d probe3d_world_settlement region --3d-probe --scale=settlement
+          # Модульные постройки (#236): шесть поселений разных народов и природы рядом, каждое вблизи (вечер),
+          # одно ночью; каталог деталей по осям — природа, богатство, время, культура, занятия, святилища.
+          shoot3d probe3d_kit kit
+          for i in 1 2 3 4 5 6; do shoot3d probe3d_kit_$i kit_$i; done
+          shoot3d probe3d_kit_night kit_3 --light=night
+          for v in natures wealth ages cultures trades shrines; do shoot3d probe3d_kit_$v kit_$v; done
           if [ -n "$failed" ]; then
             echo "::error::Не сняты кадры пробы 3D:$failed"
             exit 1
