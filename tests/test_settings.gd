@@ -23,6 +23,7 @@ func _init(p_runner) -> void:
 func run_all() -> void:
 	test_settings_file()
 	test_apply_audio()
+	test_graphics_quality()
 	test_settings_panel()
 	test_keys_window()
 	test_error_report()
@@ -54,6 +55,49 @@ func test_settings_file() -> void:
 	var none := Settings.new()
 	none.load_from("user://нет_такого_файла.cfg")
 	runner._check(none.volumes[Settings.MASTER] == Settings.DEFAULT_VOLUME, "нет файла — по умолчанию")
+
+
+## Качество графики (#216): по умолчанию «Среднее», сохраняется, плохое значение — в пределы, применяется к окну.
+func test_graphics_quality() -> void:
+	var s := Settings.new()
+	runner._check(s.quality == Settings.DEFAULT_QUALITY, "качество графики по умолчанию")
+	runner._check(Settings.QUALITY.size() == 3, "три уровня качества")
+	runner._check(is_equal_approx(s.view_distance(), 1.0), "обычная дальность при среднем качестве")
+	for key in ["name", "shadow", "shadow_filter", "distance", "lod", "msaa", "fxaa"]:
+		for q in Settings.QUALITY:
+			runner._check(q.has(key), "у уровня %s есть %s" % [q.get("name", "?"), key])
+	var low: Dictionary = Settings.QUALITY[0]
+	runner._check(low["msaa"] == Viewport.MSAA_DISABLED and not low["fxaa"], "низкое — без сглаживания")
+	runner._check(int(low["shadow"]) <= 1024, "низкое — маленькая карта теней")
+	s.quality = 2
+	s.save_to(TEST_CFG)
+	var t := Settings.new()
+	t.load_from(TEST_CFG)
+	runner._check(t.quality == 2, "качество графики прочитано")
+	var cfg := ConfigFile.new()
+	cfg.set_value(Settings.SECTION_DISPLAY, "quality", -5)
+	cfg.save(TEST_CFG)
+	t.load_from(TEST_CFG)
+	runner._check(t.quality == 0, "несуществующее качество — в пределы")
+	var vp := SubViewport.new()
+	s.apply_graphics(vp)
+	runner._check(vp.msaa_3d == Viewport.MSAA_2X, "высокое — сглаживание MSAA")
+	runner._check(vp.positional_shadow_atlas_size == 4096, "высокое — большая карта теней")
+	s.quality = 1
+	s.apply_graphics(vp)
+	runner._check(vp.screen_space_aa == Viewport.SCREEN_SPACE_AA_FXAA, "среднее — сглаживание FXAA")
+	runner._check(vp.msaa_3d == Viewport.MSAA_DISABLED, "среднее — без MSAA")
+	vp.free()
+	var panel := SettingsPanel.new(s)
+	panel.settings_path = TEST_CFG
+	runner._check(panel.quality_option.item_count == Settings.QUALITY.size(), "все уровни качества в окне настроек")
+	runner._check(panel.quality_option.selected == 1, "в окне выбрано текущее качество")
+	panel.quality_option.item_selected.emit(0)
+	runner._check(s.quality == 0, "выбор в окне меняет качество")
+	var u := Settings.new()
+	u.load_from(TEST_CFG)
+	runner._check(u.quality == 0, "качество сохранено в файл сразу")
+	panel.free()
 
 
 ## Громкость попадает в шины звука; 0 — тишина.

@@ -1,4 +1,5 @@
 # Автоматические скриншоты игры без видеокарты (программная отрисовка через Xvfb + Mesa).
+# Игра на рендерере Forward+ (#216) — рисует программный Vulkan Mesa (lavapipe); лаунчер — по-прежнему OpenGL.
 # Нужны художнику и директору, чтобы видеть результат работы.
 # Результат: PNG-файлы в ветке «screenshots» (pr-<номер>/ или main/). Если съёмка упала — ещё и артефакт
 # «screenshots» в запуске; логи игры — всегда артефакт «screenshot-logs» (gh run download <id> -n screenshot-logs).
@@ -17,14 +18,15 @@ permissions:
 jobs:
   screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 40  # кадров много (≈ 20 мин съёмки и 3–4 мин публикации): 30 минут уже впритык
+    timeout-minutes: 60  # кадров много (≈ 25 мин съёмки на программном Vulkan и 3–4 мин публикации)
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Godot and software rendering
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils python3-pil python3-numpy > /dev/null
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils mesa-vulkan-drivers libvulkan1 \
+            python3-pil python3-numpy > /dev/null
           wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
           unzip -q Godot_v4.4.1-stable_linux.x86_64.zip
           sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
@@ -38,22 +40,29 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         shell: bash
         run: |
+          # Программный Vulkan (lavapipe) для рендерера Forward+ (#216).
+          export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          echo "Vulkan ICD: $VK_ICD_FILENAMES"
           mkdir -p shots logs
           failed=""
           # Список кадров: имя и аргументы игры. Агенты могут добавлять сюда новые кадры.
           # Кадр не снят, если игра упала или зависла, PNG пустой или в логе есть ошибка скрипта
           # (Godot при SCRIPT ERROR не меняет код выхода). Тогда в конце шаг падает (красный).
+          # Кадр не засчитывается и тогда, когда Vulkan не поднялся и игра тихо ушла на OpenGL
+          # (fallback_to_opengl3): в логе должна быть строка «Forward+».
           shoot() {
             name="$1"; shift
             log="logs/$name.log"
             code=0
-            timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" \
-              godot --path . --rendering-driver opengl3 --resolution 1280x720 -- \
+            timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" \
+              godot --path . --rendering-driver vulkan --resolution 1280x720 -- \
               --screenshot=res://shots/$name.png "$@" > "$log" 2>&1 || code=$?
             if [ "$code" -ne 0 ]; then
               echo "::error::Кадр $name: игра завершилась с кодом $code"; tail -n 20 "$log"; failed="$failed $name"
             elif [ ! -s "shots/$name.png" ]; then
               echo "::error::Кадр $name: PNG не сохранён"; tail -n 20 "$log"; failed="$failed $name"
+            elif ! grep -q "Forward+" "$log"; then
+              echo "::error::Кадр $name: снят не на Forward+ (Vulkan не поднялся)"; head -n 5 "$log"; failed="$failed $name"
             elif grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
               echo "::error::Кадр $name: ошибка скрипта"; grep -m 5 -E -A2 "SCRIPT ERROR|Parse Error" "$log"; failed="$failed $name"
             else
