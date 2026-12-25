@@ -197,6 +197,14 @@ func test_world_hud_time_buttons() -> void:
 	runner._check(
 		hud.politics_button.button_pressed and not hud.nature_button.button_pressed, "клавиша M — кнопки догоняют"
 	)
+	# 3D-карта (#217): своя подсказка клавиш (поворот, V), при возврате к 2D — прежняя
+	hud.set_view_3d(true)
+	runner._check(
+		hud.controls_label.text.contains("Q/R") and hud.controls_label.text.contains("V — 2D"),
+		"в 3D подсказка клавиш — поворот и V"
+	)
+	hud.set_view_3d(false)
+	runner._check(hud.controls_label.text == WorldHud.CONTROLS_TEXT, "в 2D — подсказка 2D-карты")
 	hud.set_date("1 января, год 1")
 	runner._check(hud.date_label.text == "1 января, год 1", "дата в панели времени")
 	hud.free()
