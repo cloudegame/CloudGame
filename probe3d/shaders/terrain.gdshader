@@ -7,7 +7,7 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 
 uniform sampler2D mask_tex : filter_linear, repeat_disable;   // R лес, G сырость, B тропа, A поле
 uniform sampler2D field_tex : filter_linear, repeat_disable;  // цвет поля
-uniform sampler2D erosion_tex : filter_linear, repeat_disable;  // R промоины (сток воды), G осыпи (нанос)
+uniform sampler2D erosion_tex : filter_linear, repeat_disable;  // R промоины (сток воды), G осыпи (нанос), B кривизна (0,5 — ровно)
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;      // бесшовный шум (пятна)
 uniform float terrain_size = 256.0;
 uniform float snow_line = 32.0;
@@ -16,7 +16,11 @@ uniform float tile = 0.16;  // плиток фотоматериала на ед
 uniform float rock_tile = 0.07;
 // средние цвета (линейные) — фото приводятся к ним, детали остаются от фото
 uniform vec3 grass_color = vec3(0.22, 0.31, 0.105);
-uniform vec3 rock_color = vec3(0.21, 0.195, 0.175);
+uniform vec3 rock_color = vec3(0.17, 0.158, 0.142);
+// слои горных пород (#220): тёплые бурые и холодные серые пласты, наклонённые и изогнутые шумом
+uniform vec3 strata_warm = vec3(0.21, 0.165, 0.125);
+uniform vec3 strata_cool = vec3(0.135, 0.14, 0.145);
+uniform float strata_step = 2.2;  // толщина пласта, единиц высоты
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
@@ -42,7 +46,9 @@ vec3 rock_tri(vec3 p, vec3 nrm, out vec3 nm) {
 void fragment() {
 	vec2 uvm = world_pos.xz / terrain_size;
 	vec4 m = texture(mask_tex, uvm);
-	vec2 ero = texture(erosion_tex, uvm).rg;
+	vec3 ero3 = texture(erosion_tex, uvm).rgb;
+	vec2 ero = ero3.rg;
+	float curv = (ero3.b - 0.5) * 2.0;  // > 0 — ложбина, < 0 — гребень
 	vec3 fcol = texture(field_tex, uvm).rgb;
 	float h = world_pos.y / relief;
 	float slope = 1.0 - world_nrm.y;
@@ -63,22 +69,35 @@ void fragment() {
 	nm = mix(nm, ph_nrm(PH_FOREST_FLOOR, uv * 1.4), fk);
 	// альпийские луга выше 16–26
 	float ak = smoothstep(16.0, 26.0, h + (n_mid - 0.5) * 8.0);
-	vec3 alpine = ph_tone(PH_ALPINE, ph_col2(PH_ALPINE, uv * 0.8, n_mid), vec3(0.33, 0.31, 0.18));
+	// (#220) альпийский луг: ниже — сочнее и темнее, выше — бурый, каменистый; на гребнях выгорает
+	vec3 alpine_c = mix(vec3(0.17, 0.2, 0.085), vec3(0.24, 0.21, 0.13), smoothstep(20.0, 30.0, h) + clamp(-curv, 0.0, 1.0) * 0.4);
+	vec3 alpine = ph_tone(PH_ALPINE, ph_col2(PH_ALPINE, uv * 0.8, n_mid), alpine_c);
 	col = mix(col, alpine, ak);
 	nm = mix(nm, ph_nrm(PH_ALPINE, uv * 0.8), ak);
 	// скалы на уклонах и вверху; в промоинах (ero.r) — темнее
 	vec3 rnm;
 	vec3 rock = rock_tri(vec3(world_pos.x, h, world_pos.z), world_nrm, rnm);
-	rock = ph_tone(PH_ROCK, mix(rock, vec3(ph_luma(rock)), 0.35), rock_color);  // ближе к серому камню гор
-	float rock_k = smoothstep(0.28, 0.5, slope + (n_mid - 0.5) * 0.22 + ero.r * 0.15);
-	rock_k = max(rock_k, smoothstep(30.0, 42.0, h) * 0.6);
+	// цвет породы: пласты по высоте (наклонены и изогнуты шумом), между ними — тёплые и холодные
+	float layer = (h + n_big * 9.0 + world_pos.x * 0.04) / strata_step;
+	float band = fract(layer);
+	float band_id = fract(sin(floor(layer) * 12.9898) * 43758.55);
+	vec3 strata = mix(strata_cool, strata_warm, smoothstep(0.25, 0.75, band_id));
+	strata *= 0.7 + 0.45 * smoothstep(0.0, 0.2, band) * smoothstep(1.0, 0.75, band);  // тёмные швы между пластами
+	rock = ph_tone(PH_ROCK, mix(rock, vec3(ph_luma(rock)), 0.35), mix(rock_color, strata, 0.85));
+	// гребни светлее (выветрены, на солнце), ложбины и промоины темнее и влажнее
+	rock *= 1.0 + clamp(-curv, 0.0, 1.0) * 0.35 - clamp(curv, 0.0, 1.0) * 0.3;
+	rock = mix(rock, rock * vec3(0.8, 0.78, 0.74), smoothstep(0.3, 0.8, ero.r));
+	float rock_k = smoothstep(0.28, 0.5, slope + (n_mid - 0.5) * 0.22 + ero.r * 0.15 - curv * 0.08);
+	rock_k = max(rock_k, smoothstep(26.0, 36.0, h + (n_mid - 0.5) * 6.0 - curv * 4.0) * 0.85);
 	// осыпи: светлый каменный нанос у подножий склонов
-	float scree = smoothstep(0.15, 0.6, ero.g) * smoothstep(5.0, 12.0, h) * (1.0 - m.a);
-	vec3 scree_c = mix(rock, ph_tone(PH_STONE, ph_col(PH_STONE, uv * 2.0), rock_color), 0.4) * 1.25;
-	col = mix(col, scree_c, scree * 0.75);
+	// (#220) только заметный нанос у подножий скал, пятнами по шуму, не на гребнях
+	float scree = smoothstep(0.45, 0.9, ero.g + (n_mid - 0.5) * 0.3) * smoothstep(8.0, 14.0, h) * (1.0 - m.a);
+	scree *= smoothstep(0.4, -0.1, -curv) * (1.0 - m.r);
+	vec3 scree_c = mix(rock, ph_tone(PH_STONE, ph_col(PH_STONE, uv * 2.0), rock_color), 0.5) * 1.05;
+	col = mix(col, scree_c, scree * 0.6);
 	col = mix(col, rock, rock_k);
 	col *= 1.0 - smoothstep(0.2, 0.8, ero.r) * 0.25 * smoothstep(4.0, 10.0, h);
-	nm = mix(nm, rnm, max(rock_k, scree * 0.75));
+	nm = mix(nm, rnm, max(rock_k, scree * 0.6));
 	// поля: пашня, тонированная цветом лоскута; борозды
 	float furrow = sin(dot(world_pos.xz, vec2(0.6, 0.8)) * 7.0) * 0.5 + 0.5;
 	vec3 soil = ph_col(PH_SOIL, uv * 1.5);
@@ -98,9 +117,15 @@ void fragment() {
 	vec3 seabed = mix(sand * 0.9, sand * vec3(0.45, 0.5, 0.45), smoothstep(-0.5, -5.0, h));
 	col = mix(col, seabed, smoothstep(0.05, -0.4, h));
 	// снег: ниже держится только на пологих местах и в промоинах
-	float snow = smoothstep(snow_line - 4.0, snow_line + 3.0, h + (n_mid - 0.5) * 10.0 + ero.r * 3.0);
-	snow *= 1.0 - smoothstep(0.5, 0.8, slope) * 0.7;
-	vec3 snow_c = ph_tone(PH_SNOW, ph_col(PH_SNOW, uv * 0.7), vec3(0.86, 0.89, 0.95));
+	// (#220) снег копится в ложбинах и карах, сдувается с гребней; на крутых стенах — только полосами
+	// в промоинах (кулуары), граница — неровная, языками вниз по ложбинам
+	float snow_h = h + (n_mid - 0.5) * 10.0 + ero.r * 4.0 + curv * 6.0;
+	float snow = smoothstep(snow_line - 3.0, snow_line + 2.0, snow_h);
+	float steep = smoothstep(0.45, 0.75, slope);
+	snow *= 1.0 - steep * (1.0 - smoothstep(0.35, 0.7, ero.r + curv * 0.5)) * 0.85;
+	snow = smoothstep(0.15, 0.6, snow);  // чёткий край снежника
+	vec3 snow_c = ph_tone(PH_SNOW, ph_col(PH_SNOW, uv * 0.7), vec3(0.88, 0.91, 0.97));
+	snow_c *= mix(vec3(0.82, 0.88, 1.0), vec3(1.0), smoothstep(0.6, -0.2, curv));  // в ложбинах снег голубее (тень)
 	col = mix(col, snow_c, snow);
 	nm = mix(nm, ph_nrm(PH_SNOW, uv * 0.7), snow);
 

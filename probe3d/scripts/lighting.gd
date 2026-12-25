@@ -1,6 +1,9 @@
 extends RefCounted
 ## Свет и атмосфера пробы: низкое солнце, мягкие тени, небо, дымка (туман с воздушной перспективой),
-## SSAO, свечение. Два настроя: день (средний масштаб, как макет региона) и вечер (поселение вблизи).
+## SSAO, свечение. Настрои: день (средний масштаб, как макет региона), вечер (поселение вблизи),
+## утро (#220: низкое солнце с востока, туман в низинах) и ночь (#220: луна, звёздное небо, огонь в проёмах).
+## Туман по высоте (fog_height) — дымка в долинах и у леса в низинах: высота задаётся отдельно для
+## региона и поселения (у них разный масштаб высот), см. setup(..., fog_floor).
 
 const Photo := preload("res://scripts/photo.gd")
 
@@ -20,8 +23,51 @@ const DAY := {
 	"fog_color": Color(0.70, 0.77, 0.85),
 	"fog_density": 0.0011,
 	"fog_aerial": 0.25,
+	"fog_height_density": 0.04,  # лёгкая дымка в долинах
 	"ambient_energy": 0.9,
 	"exposure": 1.0,
+}
+
+## Утро: солнце только встало на востоке, розово-золотой свет, холодные голубые тени, туман лежит в низинах.
+const MORNING := {
+	"hdri": "res://assets/hdri/qwantani_sunset_puresky_1k.hdr",
+	"sky_energy": 0.4,
+	"sun_elev": 9.0,
+	"sun_azim": 75.0,
+	"sun_color": Color(1.0, 0.78, 0.62),
+	"sun_energy": 2.0,
+	"ambient_color": Color(0.55, 0.64, 0.80),
+	"sky_top": Color(0.36, 0.48, 0.70),
+	"sky_horizon": Color(0.95, 0.78, 0.66),
+	"ground_horizon": Color(0.55, 0.50, 0.46),
+	"fog_color": Color(0.80, 0.80, 0.82),
+	"fog_density": 0.0016,
+	"fog_aerial": 0.35,
+	"fog_height_density": 0.16,  # туман стелется у земли
+	"fog_height_extra": 0.9,  # туман выше дна низин на столько (единиц сцены, до масштаба)
+	"sun_scatter": 0.35,
+	"ambient_energy": 0.75,
+	"exposure": 1.05,
+}
+
+## Ночь: свет луны (холодный, слабый), звёздное небо, тёплый огонь костра и дверных проёмов.
+const NIGHT := {
+	"night_sky": true,
+	"sun_elev": 32.0,
+	"sun_azim": 210.0,
+	"sun_color": Color(0.62, 0.72, 1.0),
+	"sun_energy": 0.32,
+	"ambient_color": Color(0.20, 0.26, 0.42),
+	"sky_top": Color(0.02, 0.03, 0.07),
+	"sky_horizon": Color(0.07, 0.08, 0.12),
+	"ground_horizon": Color(0.02, 0.02, 0.03),
+	"fog_color": Color(0.05, 0.07, 0.12),
+	"fog_density": 0.0022,
+	"fog_aerial": 0.2,
+	"fog_height_density": 0.12,
+	"ambient_energy": 0.35,
+	"exposure": 1.5,
+	"glow_intensity": 0.8,
 }
 
 const EVENING := {
@@ -44,7 +90,13 @@ const EVENING := {
 }
 
 
-static func setup(root: Node3D, preset: Dictionary, shadow_distance: float) -> DirectionalLight3D:
+## Настрой по имени (--light=day|morning|evening|night); неизвестное имя — fallback.
+static func preset(name: String, fallback: Dictionary) -> Dictionary:
+	return {"day": DAY, "morning": MORNING, "evening": EVENING, "night": NIGHT}.get(name, fallback)
+
+
+## fog_floor — высота дна низин сцены (туман по высоте лежит до fog_floor + fog_height_extra × scale_y).
+static func setup(root: Node3D, preset: Dictionary, shadow_distance: float, fog_floor := 0.5, scale_y := 1.0) -> DirectionalLight3D:
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.light_color = preset.sun_color
@@ -72,7 +124,11 @@ static func setup(root: Node3D, preset: Dictionary, shadow_distance: float) -> D
 	# HDRI-небо Poly Haven (#198): свет и отражения от настоящего неба; поворачиваем так, чтобы солнце
 	# панорамы совпало с нашим DirectionalLight. Без файла остаётся процедурное небо.
 	var sky_rot := 0.0
-	if preset.has("hdri"):
+	if preset.get("night_sky", false):
+		var night_mat := ShaderMaterial.new()
+		night_mat.shader = load("res://shaders/night_sky.gdshader")
+		sky.sky_material = night_mat
+	elif preset.has("hdri"):
 		var img := Photo.hdri(preset.hdri)
 		if img != null and not img.is_empty():
 			var pano := PanoramaSkyMaterial.new()
@@ -101,7 +157,7 @@ static func setup(root: Node3D, preset: Dictionary, shadow_distance: float) -> D
 	env.ssao_intensity = 2.2
 	env.ssao_power = 1.6
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
+	env.glow_intensity = preset.get("glow_intensity", 0.35)
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
@@ -110,7 +166,10 @@ static func setup(root: Node3D, preset: Dictionary, shadow_distance: float) -> D
 	env.fog_sun_scatter = preset.get("sun_scatter", 0.1)
 	env.fog_density = preset.fog_density
 	env.fog_aerial_perspective = preset.fog_aerial
-	env.fog_sky_affect = 0.4
+	env.fog_sky_affect = 0.4 if not preset.get("night_sky", false) else 0.1
+	# туман по высоте: гуще ниже fog_height (дымка в долинах, туман у земли утром)
+	env.fog_height = fog_floor + preset.get("fog_height_extra", 0.6) * scale_y
+	env.fog_height_density = preset.get("fog_height_density", 0.0) / scale_y
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.06
 	env.adjustment_contrast = 1.04

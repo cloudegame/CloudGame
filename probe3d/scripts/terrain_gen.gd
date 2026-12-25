@@ -10,7 +10,7 @@ const MOUNTAIN_HEIGHT := 48.0
 const SMOOTH_PASSES := 1  # сглаживание шума до эрозии
 ## Эрозия (#198): капли воды размывают склоны и уносят грунт вниз (промоины, конусы выноса),
 ## осыпание (термическая эрозия) срезает слишком крутые места — горы без острых игл.
-const EROSION_DROPS := 40000
+const EROSION_DROPS := 70000  # #220: больше капель — глубже промоины и ущелья в горах
 const EROSION_STEPS := 40
 const EROSION_INERTIA := 0.3  # насколько капля держит направление
 const EROSION_CAPACITY := 1.2  # сколько грунта уносит капля (от скорости и уклона)
@@ -22,6 +22,7 @@ const EROSION_EVAPORATE := 0.025
 const EROSION_GRAVITY := 4.0
 const EROSION_MIN_START := 2.0  # капли падают только на сушу выше этой высоты
 const EROSION_PLAIN := 2.5  # ниже — размыва нет, выше нарастает за 4 единицы высоты
+const CURVATURE_GAIN := 0.09  # кривизна рельефа → маска гребней и ложбин
 const THERMAL_PASSES := 30
 const THERMAL_TALUS := 0.85  # предельная разница высот соседних клеток (≈40°), выше — осыпается
 const THERMAL_RATE := 0.5
@@ -42,6 +43,14 @@ const WORLD_FOREST_SHIFT := 0.6
 const WORLD_RIVER_WIDTH := Vector2(0.45, 0.95)  # ширина реки: база и прибавка на единицу ширины в мире
 const WORLD_RIVER_MEANDER := 3.2  # размах излучин, клеток рельефа
 const RIVER_SUBDIV := 3  # сглаживание ломаной русла (срезание углов)
+## #220: исток реки — ниже гребней: верховье, где вода ниже земли больше чем на столько, отрезается
+## (иначе русло прорезает хребет отвесной щелью)
+const RIVER_MAX_CUT := 2.2
+const RIVER_MAX_SLOPE := 0.22  # круче (падение на единицу пути) — уже не река, а водопад по склону: верховье отрезается
+const RIVER_TRIM_ABOVE := 10.0  # обрезаем только в горах; через низкие холмы река прорезает долину
+const RIVER_HEAD_NARROW := 24  # первые точки после истока — ручей: ширина растёт от 40 % до полной
+## Верхняя граница леса (#220): выше — альпийские луга, скалы и снег; неровная по шуму
+const TREELINE := Vector2(19.0, 27.0)
 
 var seed_value := 1
 var settlement_pos := SETTLEMENT_POS
@@ -91,6 +100,7 @@ func generate() -> void:
 	else:
 		_build_heights_world()
 		_trace_rivers_world()
+	_trim_river_heads()
 	_carve_rivers()
 	_build_masks()
 
@@ -428,14 +438,20 @@ func _erode() -> void:
 	heights = h
 	_thermal(THERMAL_PASSES - THERMAL_PASSES / 2, depo)
 	_smooth()
-	# маска для шейдера: промоины — по логарифму стока, осыпи — по наносу
+	# маска для шейдера: промоины — по логарифму стока, осыпи — по наносу,
+	# B — кривизна (#220): > 0,5 — ложбины и кары (тень, снег держится), < 0,5 — гребни и рёбра (светлее)
 	erosion_image = Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var hh := heights
 	for z in n:
 		for x in n:
 			var i := z * n + x
 			var f := clampf(log(1.0 + flow[i]) / 4.0 - 0.15, 0.0, 1.0)
 			var g := clampf(depo[i] * 2.5, 0.0, 1.0)
-			erosion_image.set_pixel(x, z, Color(f, g, 0.0, 1.0))
+			var c := 0.5
+			if x >= 2 and z >= 2 and x < n - 2 and z < n - 2:
+				var lap := hh[i - 2] + hh[i + 2] + hh[i - 2 * n] + hh[i + 2 * n] - 4.0 * hh[i]
+				c = clampf(0.5 + lap * CURVATURE_GAIN, 0.0, 1.0)
+			erosion_image.set_pixel(x, z, Color(f, g, c, 1.0))
 
 
 ## Осыпание: где сосед ниже больше чем на THERMAL_TALUS, часть грунта сползает к нему (копится в depo).
@@ -491,6 +507,39 @@ func _trace_river() -> void:
 			b.y = a.y
 			river_points[k] = b
 	rivers = [{"points": river_points, "widths": river_widths}]
+
+
+## Отрезать верховья рек, где уровень воды глубоко под землёй (русло шло бы щелью сквозь хребет):
+## река начинается после последней такой точки — как родник у подножия.
+func _trim_river_heads() -> void:
+	var kept: Array = []
+	for r in rivers:
+		var pts: Array[Vector3] = r.points
+		var start := 0
+		for k in pts.size():
+			var ground := height_at(pts[k].x, pts[k].z)
+			if ground < RIVER_TRIM_ABOVE:
+				continue
+			if ground - pts[k].y > RIVER_MAX_CUT:
+				start = k + 1
+			if k >= 3:
+				var run := Vector2(pts[k].x - pts[k - 3].x, pts[k].z - pts[k - 3].z).length()
+				if (pts[k - 3].y - pts[k].y) / maxf(run, 0.01) > RIVER_MAX_SLOPE:
+					start = k + 1
+		if pts.size() - start < 4:
+			continue
+		var np: Array[Vector3] = []
+		var nw := PackedFloat32Array()
+		for k in range(start, pts.size()):
+			np.append(pts[k])
+			nw.append(r.widths[k] * lerpf(0.4, 1.0, clampf(float(k - start) / RIVER_HEAD_NARROW, 0.0, 1.0)))
+		r.points = np
+		r.widths = nw
+		kept.append(r)
+	rivers = kept
+	if not rivers.is_empty():
+		river_points = rivers[0].points
+		river_widths = rivers[0].widths
 
 
 ## Русла всех рек в рельефе: дно, берега; river_dist — расстояние до ближайшей оси (в ширинах реки).
@@ -559,7 +608,8 @@ func _build_masks() -> void:
 				# лесистость клеток мира сдвигает порог: густой лес — почти сплошной, степь — редкие рощи
 				forest += (world_grid_at("forest", x, z) - 0.5) * WORLD_FOREST_SHIFT
 			forest = smoothstep(0.47, 0.6, forest)
-			forest *= smoothstep(0.6, 1.6, h) * smoothstep(38.0, 30.0, h) * smoothstep(0.55, 0.35, slope)
+			var tl := lerpf(TREELINE.x, TREELINE.y, _n_hills.get_noise_2d(x * 2.0, z * 2.0) * 0.5 + 0.5)
+			forest *= smoothstep(0.6, 1.6, h) * smoothstep(tl + 2.0, tl - 3.0, h) * smoothstep(0.55, 0.35, slope)
 			forest *= smoothstep(1.2, 2.5, rd)
 			forest *= smoothstep(SETTLEMENT_CLEARING * 0.7, SETTLEMENT_CLEARING, Vector2(x, z).distance_to(settlement_pos))
 			var wet := smoothstep(4.0, 1.2, rd) * smoothstep(-0.2, 0.4, h)

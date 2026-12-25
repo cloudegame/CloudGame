@@ -443,6 +443,11 @@ jobs:
           # Поселение вблизи (как Manor Lords): хижины, земля, трава, дым, вечерний свет.
           shoot3d probe3d_settlement settlement
           shoot3d probe3d_settlement_low settlement_low
+          # Горы вблизи (#220: эрозия, пласты скал, снег в кулуарах), река вблизи; утро с туманом и ночь со звёздами.
+          shoot3d probe3d_mountains region --cam=150,75,150 --look=135,25,50
+          shoot3d probe3d_river region --cam=128,40,215 --look=120,2,160
+          shoot3d probe3d_settlement_morning settlement --light=morning
+          shoot3d probe3d_settlement_night settlement_low --light=night
           # Кусок настоящего мира (#181, --3d-probe, данные probe3d/data/region_seed5.json): три масштаба
           # и переходы — бумажная карта → рельеф поднимается из карты → регион → облака → поселение.
           shoot3d probe3d_world_map region --3d-probe --scale=map

@@ -4,6 +4,7 @@ extends Node3D
 ##   --seed=N                                             seed рельефа
 ##   --screenshot=путь.png                                снять кадр и выйти
 ##   --measure                                            замер кадров и памяти в лог
+##   --light=day|morning|evening|night                    время суток (#220; по умолчанию: регион — день, поселение — вечер)
 ##   --cam=x,y,z --look=x,y,z                             своя камера
 ## Кусок настоящего мира в трёх масштабах с переходами (#181):
 ##   --3d-probe [--world=res://data/region_seed5.json] [--scale=map|zoom|region|dive|settlement | --t=0…2]
@@ -44,14 +45,16 @@ func _ready() -> void:
 		return
 	if view.begins_with("settlement"):
 		scene_root = Settlement.new()
+		var light := Lighting.preset(args.get("light", ""), Lighting.EVENING)
+		scene_root.night = light == Lighting.NIGHT
 		add_child(scene_root)
 		scene_root.build(seed_value)
-		Lighting.setup(self, Lighting.EVENING, 90.0)
+		Lighting.setup(self, light, 90.0, 0.4, 1.0)
 	else:
 		scene_root = Region.new()
 		add_child(scene_root)
 		scene_root.build(seed_value, args.get("world", ""))
-		Lighting.setup(self, Lighting.DAY, 420.0)
+		Lighting.setup(self, Lighting.preset(args.get("light", ""), Lighting.DAY), 420.0, 1.0, 4.0)
 	print("probe3d: view=%s seed=%d build=%d ms %s" % [view, seed_value, Time.get_ticks_msec() - t0, str(scene_root.stats)])
 	camera = Camera3D.new()
 	var cam: Array = CAMERAS.get(view, CAMERAS["region"])
