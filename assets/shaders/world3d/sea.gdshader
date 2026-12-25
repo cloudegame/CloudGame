@@ -1,0 +1,61 @@
+// 3D-карта мира (217): перенесено из пробы 3D (probe3d/shaders), формулы те же.
+// Море: цвет по глубине (бирюза у берега → глубокий синий), волны из двух бегущих карт нормалей,
+// блики солнца, пена у берега по разнице глубин.
+shader_type spatial;
+render_mode blend_mix, depth_draw_always, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D wave_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D foam_noise : filter_linear_mipmap, repeat_enable;
+uniform vec3 shallow_color : source_color = vec3(0.16, 0.52, 0.52);
+uniform vec3 deep_color : source_color = vec3(0.04, 0.20, 0.33);
+uniform float depth_scale = 0.28;
+uniform float foam_width = 0.4;
+uniform float wave_scale = 0.05;
+uniform float time_offset = 0.0;
+
+varying vec3 world_pos;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float t = TIME + time_offset;
+	vec2 uv1 = world_pos.xz * wave_scale + vec2(t * 0.011, t * 0.007);
+	vec2 uv2 = world_pos.xz * wave_scale * 2.3 + vec2(-t * 0.009, t * 0.013);
+	vec3 n1 = texture(wave_normal, uv1).rgb;
+	vec3 n2 = texture(wave_normal, uv2).rgb;
+	NORMAL_MAP = normalize(mix(n1, n2, 0.5));
+	NORMAL_MAP_DEPTH = 1.0;
+
+	// глубина воды под пикселем
+	float d = texture(depth_tex, SCREEN_UV).r;
+	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
+	vec4 view = INV_PROJECTION_MATRIX * ndc;
+	view.xyz /= view.w;
+	float water_depth = max(VERTEX.z - view.z, 0.0);  // вдоль луча зрения
+	float depth_k = 1.0 - exp(-water_depth * depth_scale);
+
+	// преломление: чуть сдвигаем то, что под водой
+	vec2 ruv = SCREEN_UV + (NORMAL_MAP.xy - 0.5) * 0.02 * (1.0 - depth_k * 0.5);
+	vec3 below = texture(screen_tex, ruv).rgb;
+	vec3 water = mix(shallow_color, deep_color, smoothstep(0.0, 1.0, depth_k));
+	vec3 col = mix(below * mix(vec3(0.75, 0.95, 0.9), shallow_color * 1.6, 0.5), water, smoothstep(0.0, 0.55, depth_k));
+
+	// пена у берега: полосы, бегущие к суше
+	float fn = texture(foam_noise, world_pos.xz * 0.11 + vec2(t * 0.02, 0.0)).r;
+	float fn2 = texture(foam_noise, world_pos.xz * 0.37 - vec2(0.0, t * 0.03)).r;
+	float shore = 1.0 - smoothstep(0.0, foam_width, water_depth);
+	float bands = smoothstep(0.55, 0.75, sin(water_depth * 9.0 - t * 1.6 + fn * 5.0) * 0.5 + 0.5) * smoothstep(foam_width * 3.0, 0.1, water_depth);
+	float foam = clamp(shore * (0.5 + fn2) + bands * fn2 * 0.8, 0.0, 1.0);
+	foam *= smoothstep(0.25, 0.55, fn2 + shore * 0.5);
+	col = mix(col, vec3(0.92, 0.95, 0.95), foam);
+
+	ALBEDO = col;
+	ROUGHNESS = mix(0.06, 0.5, foam);
+	METALLIC = 0.0;
+	SPECULAR = 0.6;
+	ALPHA = 1.0;
+}

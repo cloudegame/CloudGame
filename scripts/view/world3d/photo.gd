@@ -1,0 +1,88 @@
+extends RefCounted
+## Фотоматериалы CC0 3D-карты (Poly Haven, см. assets/CREDITS.md; перенесены из пробы 3D, #198): цвет и нормали 1K,
+## собраны в два массива текстур (Texture2DArray). Номер слоя — константа ниже, такая же —
+## в assets/shaders/world3d/photo.gdshaderinc. Файлы JPG экспортируются как есть (импорт «keep») и читаются
+## из пакета игры; mip-уровни строятся при загрузке. Массивы делаются один раз и кэшируются.
+
+const DIR := "res://assets/world3d/textures/"
+## Порядок слоёв = номера в photo.gdshaderinc.
+const LAYERS := [
+	"rocky_terrain_02",  # 0 трава сверху
+	"forest_leaves_04",  # 1 подстилка леса
+	"aerial_grass_rock",  # 2 альпийский луг, тундра
+	"rock_face_03",  # 3 скалы гор
+	"snow_02",  # 4 снег
+	"coast_sand_01",  # 5 песок, дно, пустыня
+	"pine_bark",  # 6 кора ели
+	"bark_brown_02",  # 7 кора лиственных
+	"mud_forest",  # 8 болото
+]
+const SIZE := 1024
+
+static var _albedo: Texture2DArray
+static var _normal: Texture2DArray
+static var load_ms := 0
+
+
+static func _load(path: String, fill: Color) -> Image:
+	var img := Image.new()
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty() or img.load_jpg_from_buffer(bytes) != OK:
+		push_error("world3d: нет текстуры %s" % path)
+		img = Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+		img.fill(fill)
+	img.convert(Image.FORMAT_RGBA8)
+	if img.get_width() != SIZE or img.get_height() != SIZE:
+		img.resize(SIZE, SIZE, Image.INTERPOLATE_LANCZOS)
+	img.generate_mipmaps()
+	return img
+
+
+static func _build() -> void:
+	var t0 := Time.get_ticks_msec()
+	var albedo: Array[Image] = []
+	var normal: Array[Image] = []
+	for n in LAYERS:
+		albedo.append(_load(DIR + n + "_diff_1k.jpg", Color(0.5, 0.5, 0.5)))
+		normal.append(_load(DIR + n + "_nor_gl_1k.jpg", Color(0.5, 0.5, 1.0)))
+	_albedo = Texture2DArray.new()
+	_albedo.create_from_images(albedo)
+	_normal = Texture2DArray.new()
+	_normal.create_from_images(normal)
+	load_ms = Time.get_ticks_msec() - t0
+
+
+static func albedo() -> Texture2DArray:
+	if _albedo == null:
+		_build()
+	return _albedo
+
+
+static func normal() -> Texture2DArray:
+	if _normal == null:
+		_build()
+	return _normal
+
+
+## Забыть массивы (тесты: перед выходом из Godot ресурсы в статических переменных должны быть освобождены).
+static func clear_cache() -> void:
+	_albedo = null
+	_normal = null
+
+
+## Отдать оба массива материалу (параметры photo_albedo и photo_normal из photo.gdshaderinc).
+static func apply(mat: ShaderMaterial) -> void:
+	mat.set_shader_parameter("photo_albedo", albedo())
+	mat.set_shader_parameter("photo_normal", normal())
+
+
+## Текстура с прозрачностью (карточки листвы) с mip-уровнями.
+static func card(path: String) -> ImageTexture:
+	var img := Image.new()
+	if img.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) != OK:
+		push_error("world3d: нет карточки %s" % path)
+		img = Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.convert(Image.FORMAT_RGBA8)
+	img.fix_alpha_edges()  # цвет под прозрачными краями — как у соседних листьев (без светлой каймы)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)

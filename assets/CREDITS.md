@@ -58,3 +58,25 @@
 | [Redwood Ravens in Canyon with Echos, Wing Flaps, and Rushing water](https://freesound.org/people/CVLTIV8R/sounds/835857/) (#835857) | CVLTIV8R | `events/raven` | CC0 1.0 |
 | [WATRFlow_Cannock Chase, Staffordshire, Morning_JW Audio](https://freesound.org/people/JW_Audio/sounds/840470/) (#840470) | JW_Audio | `nature/river`, `spatial/river` | CC0 1.0 |
 | [Raven on roof of Office Supply Centre](https://freesound.org/people/SoundsLikeYukon/sounds/864903/) (#864903) | SoundsLikeYukon | `events/raven` | CC0 1.0 |
+
+## 3D-карта мира (`assets/world3d/`, задача #217)
+Файлы перенесены из пробы 3D (`probe3d/assets/`, полный список источников — `probe3d/assets/CREDITS.md`). Все — **CC0**
+(общественное достояние) с [Poly Haven](https://polyhaven.com/license). JPG и PNG экспортируются в игру как есть
+(импорт «keep», читает `scripts/view/world3d/photo.gd`), небо импортируется как текстура.
+
+| Файл | Где на 3D-карте | Источник |
+|---|---|---|
+| `textures/rocky_terrain_02_*` | трава сверху | https://polyhaven.com/a/rocky_terrain_02 |
+| `textures/forest_leaves_04_*` | лесная подстилка | https://polyhaven.com/a/forest_leaves_04 |
+| `textures/aerial_grass_rock_*` | альпийские луга, тундра | https://polyhaven.com/a/aerial_grass_rock |
+| `textures/rock_face_03_*` | скалы гор | https://polyhaven.com/a/rock_face_03 |
+| `textures/snow_02_*` | снег | https://polyhaven.com/a/snow_02 |
+| `textures/coast_sand_01_*` | песок, дно, пустыня | https://polyhaven.com/a/coast_sand_01 |
+| `textures/pine_bark_*` | кора елей | https://polyhaven.com/a/pine_bark |
+| `textures/bark_brown_02_*` | кора лиственных | https://polyhaven.com/a/bark_brown_02 |
+| `textures/mud_forest_*` | болото | https://polyhaven.com/a/mud_forest |
+| `foliage/broadleaf_card.png` | листва (из атласа `tree_small_02`) | https://polyhaven.com/a/tree_small_02 |
+| `foliage/fir_card.png` | хвоя (из атласа `fir_tree_01`) | https://polyhaven.com/a/fir_tree_01 |
+| `hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr` | небо и свет | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky |
+
+Шейдеры `assets/shaders/world3d/` — из пробы 3D (написаны для проекта), бумажная карта и озёра — переделаны под весь мир.

@@ -1,6 +1,6 @@
 extends PanelContainer
-## Настройки (#189): громкость четырёх шин, размер окна, полный экран, качество графики (#216), окно клавиш
-## и отчёт об ошибке.
+## Настройки (#189): громкость четырёх шин, размер окна, полный экран, качество графики (#216), 3D-карта (#217),
+## окно клавиш и отчёт об ошибке.
 ## В главном меню — страница «Настройки», на карте — кнопка «Настройки» и F10. Изменения применяются и
 ## сохраняются сразу (scripts/view/settings.gd); отчёт пишет scripts/view/error_report.gd.
 
@@ -8,6 +8,8 @@ extends PanelContainer
 signal closed
 ## Нажата «Клавиши»: показать окно клавиш.
 signal keys_requested
+## Переключатель «3D-карта» (#217): on — 3D-карта мира вместо 2D.
+signal view3d_toggled(on: bool)
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const Settings = preload("res://scripts/view/settings.gd")
@@ -16,6 +18,7 @@ const ErrorReport = preload("res://scripts/view/error_report.gd")
 const WIDTH := 500.0
 const SLIDER_WIDTH := 220.0
 const QUALITY_HINT := "Тени, дальность прорисовки и сглаживание. Если игра тормозит — выберите «Низкое»."
+const VIEW3D_HINT := "Объёмная карта мира: рельеф, леса, реки; вдали — бумажная карта. Клавиша V."
 const REPORT_HINT := "Если игра повела себя странно или упала, нажмите «Сохранить отчёт» и пришлите папку отчёта."
 const REPORT_DONE := "Отчёт сохранён: %s"
 const REPORT_FAILED := "Не удалось сохранить отчёт"
@@ -29,6 +32,7 @@ var value_labels := {}  # шина → Label с процентами
 var resolution_option: OptionButton
 var fullscreen_check: CheckButton
 var quality_option: OptionButton
+var view3d_check: CheckButton
 var keys_button: Button
 var report_button: Button
 var open_button: Button
@@ -98,6 +102,12 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	quality_option.tooltip_text = QUALITY_HINT
 	quality_option.item_selected.connect(_on_quality)
 	screen.add_child(quality_option)
+	screen.add_child(_text("3D-карта", "Caption", false))
+	view3d_check = CheckButton.new()
+	view3d_check.button_pressed = settings.view_3d
+	view3d_check.tooltip_text = VIEW3D_HINT
+	view3d_check.toggled.connect(_on_view3d)
+	screen.add_child(view3d_check)
 	keys_button = Button.new()
 	keys_button.text = "Клавиши"
 	keys_button.tooltip_text = "Все клавиши игры (F1)"
@@ -185,6 +195,13 @@ func _on_quality(index: int) -> void:
 	if is_inside_tree():
 		settings.apply_graphics(get_viewport())
 	settings.save_to(settings_path)
+
+
+## Переключатель 3D-карты: запомнить; карту переключает тот, кто слушает view3d_toggled (world_view.gd).
+func _on_view3d(on: bool) -> void:
+	settings.view_3d = on
+	settings.save_to(settings_path)
+	view3d_toggled.emit(on)
 
 
 func _apply_display() -> void:

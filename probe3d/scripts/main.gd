@@ -6,6 +6,7 @@ extends Node3D
 ##   --measure                                            замер кадров и памяти в лог
 ##   --light=day|morning|evening|night                    время суток (#220; по умолчанию: регион — день, поселение — вечер)
 ##   --cam=x,y,z --look=x,y,z                             своя камера
+##   --view=life|life_fire|life_meadow|life_crowd [--crowd=N]  жизнь у поселения (#223): люди, звери, птицы
 ## Кусок настоящего мира в трёх масштабах с переходами (#181):
 ##   --3d-probe [--world=res://data/region_seed5.json] [--scale=map|zoom|region|dive|settlement | --t=0…2]
 ##   без --screenshot — свободный просмотр: колёсико мыши (или 1, 2, 3) — масштаб.
@@ -16,6 +17,7 @@ const Settlement := preload("res://scripts/settlement.gd")
 const Lighting := preload("res://scripts/lighting.gd")
 const ProbeWorld := preload("res://scripts/probe_world.gd")
 const MenuFlight := preload("res://scripts/menu_flight.gd")
+const Life := preload("res://scripts/life.gd")
 const PROBE_WORLD := "res://data/region_seed5.json"
 ## Масштабы --3d-probe → значение t (см. probe_world.gd).
 const PROBE_SCALES := {"map": 0.0, "zoom": 0.5, "region": 1.0, "dive": 1.66, "settlement": 2.0}
@@ -30,6 +32,11 @@ const CAMERAS := {
 	"region_top": [Vector3(128, 400, 128.1), Vector3(128, 0, 128), 40.0],
 	"settlement": [Vector3(-21, 15, 25), Vector3(1, 0, -2), 50.0],
 	"settlement_low": [Vector3(-14, 5.0, 16), Vector3(2, 2.0, -2), 55.0],
+	# жизнь вокруг поселения (#223): поляна с оленями, люди у костра, лес со стаями птиц
+	"life": [Vector3(-40, 7.5, 34), Vector3(-6, 2.0, 0), 50.0],
+	"life_fire": [Vector3(-7.5, 3.2, 5.0), Vector3(0.0, 0.6, -0.5), 46.0],
+	"life_meadow": [Vector3(-42, 5.0, 33), Vector3(-29, 0.5, 20), 46.0],
+	"life_crowd": [Vector3(-30, 18, 30), Vector3(0, 0, -2), 55.0],
 }
 
 var args := {}
@@ -48,13 +55,20 @@ func _ready() -> void:
 	if args.has("menu-flight"):
 		_start_menu_flight()
 		return
-	if view.begins_with("settlement"):
+	if view.begins_with("settlement") or view.begins_with("life"):
 		scene_root = Settlement.new()
 		var light := Lighting.preset(args.get("light", ""), Lighting.EVENING)
 		scene_root.night = light == Lighting.NIGHT
+		scene_root.placeholder_people = not view.begins_with("life")
 		add_child(scene_root)
 		scene_root.build(seed_value)
 		Lighting.setup(self, light, 90.0, 0.4, 1.0)
+		if view.begins_with("life"):
+			var life := Life.new()
+			life.fixed_step = args.has("screenshot")
+			add_child(life)
+			life.setup(scene_root, seed_value, int(args.get("crowd", "0")))
+			scene_root.stats.merge(life.stats)
 	else:
 		scene_root = Region.new()
 		add_child(scene_root)
@@ -64,7 +78,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	var cam: Array = CAMERAS.get(view, CAMERAS["region"])
 	camera.fov = cam[2]
-	camera.near = 0.2 if view.begins_with("settlement") else 1.0
+	camera.near = 0.2 if view.begins_with("settlement") or view.begins_with("life") else 1.0
 	camera.far = 3000.0
 	add_child(camera)
 	camera.position = _vec_arg("cam", cam[0])
