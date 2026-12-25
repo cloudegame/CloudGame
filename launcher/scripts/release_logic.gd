@@ -4,14 +4,20 @@ extends RefCounted
 ## Данные — ответ GitHub API /repos/<владелец>/<репозиторий>/releases (массив словарей).
 
 ## Версия самого лаунчера. Увеличивай на 1 при каждом изменении лаунчера: сборка кладёт это число
-## в файл LAUNCHER_VERSION_ASSET рядом с ObserverLauncher.exe, и старые лаунчеры скажут «Есть новый лаунчер».
-const LAUNCHER_VERSION := 1
+## в файл LAUNCHER_VERSION_ASSET рядом с ThousandAgesLauncher.exe, и старые лаунчеры скажут «Есть новый лаунчер».
+## 2 — игра переименована в «Thousand Ages» (#232).
+const LAUNCHER_VERSION := 2
 
 const REPO := "cloudegame/CloudGame"
 const RELEASES_URL := "https://api.github.com/repos/%s/releases?per_page=30" % REPO
 const COMMITS_URL := "https://api.github.com/repos/%s/commits?sha=%s&per_page=%d"
-const GAME_ASSET := "ObserverGame.exe"
-const LAUNCHER_ASSET := "ObserverLauncher.exe"
+## Файлы на GitHub. Игра переименована (#232): новые релизы — с новыми именами, старые (v0.1, v0.1.1) —
+## со старыми, поэтому файл ищется по списку имён, новое — первым.
+const GAME_ASSET := "ThousandAges.exe"
+const GAME_ASSET_OLD := "ObserverGame.exe"
+const GAME_ASSETS := [GAME_ASSET, GAME_ASSET_OLD]
+const LAUNCHER_ASSET := "ThousandAgesLauncher.exe"
+const LAUNCHER_ASSETS := [LAUNCHER_ASSET, "ObserverLauncher.exe"]
 const LAUNCHER_VERSION_ASSET := "launcher-version.txt"
 
 const CHANNEL_STABLE := "stable"  # последний релиз с тегом v* (не предрелиз)
@@ -53,7 +59,7 @@ static func pick_release(releases: Array, channel: String) -> Dictionary:
 	var best := {}
 	var best_version := []
 	for r in releases:
-		if not r is Dictionary or r.get("draft", false) or asset(r, GAME_ASSET).is_empty():
+		if not r is Dictionary or r.get("draft", false) or game_asset(r).is_empty():
 			continue
 		var tag := String(r.get("tag_name", ""))
 		if channel == CHANNEL_TEST:
@@ -82,13 +88,32 @@ static func asset(release: Dictionary, name: String) -> Dictionary:
 	return {}
 
 
+## Файл игры в релизе (новое имя, иначе старое) или пустой словарь.
+static func game_asset(release: Dictionary) -> Dictionary:
+	return first_asset(release, GAME_ASSETS)
+
+
+## Файл лаунчера в релизе (новое имя, иначе старое) или пустой словарь.
+static func launcher_asset(release: Dictionary) -> Dictionary:
+	return first_asset(release, LAUNCHER_ASSETS)
+
+
+## Первый найденный файл релиза из списка имён или пустой словарь.
+static func first_asset(release: Dictionary, names: Array) -> Dictionary:
+	for name in names:
+		var a := asset(release, name)
+		if not a.is_empty():
+			return a
+	return {}
+
+
 ## Как запомнить установленную версию. Стабильная — тег; nightly — тег, коммит и время файла
 ## (тег nightly один и тот же, меняется коммит, а пересборка того же коммита меняет файл).
 static func version_id(release: Dictionary) -> String:
 	var tag := String(release.get("tag_name", ""))
 	if tag != NIGHTLY_TAG:
 		return tag
-	return "%s@%s@%s" % [tag, short_sha(release), asset(release, GAME_ASSET).get("updated_at", "")]
+	return "%s@%s@%s" % [tag, short_sha(release), game_asset(release).get("updated_at", "")]
 
 
 ## Название версии для окна: «v0.1» или «nightly · d1df366 · 24.12.2026».
@@ -96,7 +121,7 @@ static func version_title(release: Dictionary) -> String:
 	var tag := String(release.get("tag_name", ""))
 	if tag != NIGHTLY_TAG:
 		return tag
-	var date := String(asset(release, GAME_ASSET).get("updated_at", release.get("published_at", "")))
+	var date := String(game_asset(release).get("updated_at", release.get("published_at", "")))
 	return "nightly · %s · %s" % [short_sha(release), short_date(date)]
 
 
@@ -118,7 +143,7 @@ static func short_date(iso: String) -> String:
 
 ## Нужно ли скачивать: есть релиз с файлом игры, а установлена другая версия или файла игры нет.
 static func needs_update(release: Dictionary, installed_id: String, game_exists: bool) -> bool:
-	if release.is_empty() or asset(release, GAME_ASSET).is_empty():
+	if release.is_empty() or game_asset(release).is_empty():
 		return false
 	return not game_exists or installed_id != version_id(release)
 

@@ -4,11 +4,11 @@ config_version=5
 
 [application]
 
-config/name="Observer Game"
+config/name="Thousand Ages"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.4", "Forward Plus")
 config/use_custom_user_dir=true
-config/custom_user_dir_name="ObserverGame"
+config/custom_user_dir_name="ThousandAges"
 
 [debug]
 

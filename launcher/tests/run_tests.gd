@@ -28,6 +28,9 @@ func _initialize() -> void:
 		"test_install_replaces_game",
 		"test_install_failure_keeps_old",
 		"test_config_round_trip",
+		"test_new_and_old_names",
+		"test_old_game_file_migrates",
+		"test_move_dir",
 	]
 	for t in tests:
 		_current = t
@@ -109,7 +112,7 @@ func test_pick_test() -> void:
 func test_assets_and_ids() -> void:
 	var stable := RL.pick_release(releases, RL.CHANNEL_STABLE)
 	var nightly := RL.pick_release(releases, RL.CHANNEL_TEST)
-	var a := RL.asset(stable, RL.GAME_ASSET)
+	var a := RL.game_asset(stable)
 	_check(String(a.get("url", "")).ends_with("/v0.1/ObserverGame.exe"), "файл игры стабильной: %s" % a.get("url"))
 	_check(int(a.get("size", 0)) > 0, "у файла игры есть размер")
 	_check(RL.asset(stable, "нет.exe").is_empty(), "нет такого файла — пусто")
@@ -167,7 +170,7 @@ func test_launcher_version() -> void:
 	_check(not RL.launcher_outdated(RL.LAUNCHER_VERSION), "та же версия — не предлагать")
 	_check(RL.launcher_outdated(RL.LAUNCHER_VERSION + 1), "новее — «Есть новый лаунчер»")
 	var stable := RL.pick_release(releases, RL.CHANNEL_STABLE)
-	_check(not RL.asset(stable, RL.LAUNCHER_ASSET).is_empty(), "лаунчер лежит в релизе рядом с игрой")
+	_check(not RL.launcher_asset(stable).is_empty(), "лаунчер лежит в релизе рядом с игрой (старое имя)")
 	_done()
 
 
@@ -217,3 +220,67 @@ func test_config_round_trip() -> void:
 	_check(Store.choose_dir(dir) == dir, "в папку лаунчера можно писать — игра там")
 	_check(Store.choose_dir("").ends_with("game"), "папки нет — игра в папке пользователя")
 	_done()
+
+
+## Переименование (#232): новые релизы — ThousandAges.exe, старые — ObserverGame.exe; лаунчер берёт оба,
+## новое имя — первым.
+func test_new_and_old_names() -> void:
+	var file := func(n: String) -> Dictionary:
+		return {"name": n, "browser_download_url": "https://x/" + n, "size": 10, "updated_at": "2026-12-25T10:00:00Z"}
+	var new_rel := {"tag_name": "v0.2", "assets": [file.call(RL.GAME_ASSET), file.call(RL.LAUNCHER_ASSET)]}
+	var old_rel := {"tag_name": "v0.1.1", "assets": [file.call("ObserverGame.exe"), file.call("ObserverLauncher.exe")]}
+	var both := {"tag_name": "nightly", "assets": [file.call("ObserverGame.exe"), file.call(RL.GAME_ASSET)]}
+	_check(RL.game_asset(new_rel)["name"] == "ThousandAges.exe", "новый релиз — ThousandAges.exe")
+	_check(RL.game_asset(old_rel)["name"] == "ObserverGame.exe", "старый релиз — ObserverGame.exe")
+	_check(RL.game_asset(both)["name"] == "ThousandAges.exe", "есть оба — новое имя первым")
+	_check(RL.launcher_asset(new_rel)["name"] == "ThousandAgesLauncher.exe", "новый лаунчер по новому имени")
+	_check(RL.launcher_asset(old_rel)["name"] == "ObserverLauncher.exe", "лаунчер старого релиза по старому имени")
+	_check(RL.game_asset({"assets": [file.call("другое.exe")]}).is_empty(), "без файла игры — пусто")
+	var picked := RL.pick_release([old_rel, new_rel], RL.CHANNEL_STABLE)
+	_check(picked.get("tag_name") == "v0.2", "стабильная — новый релиз с новым именем")
+	_check(RL.pick_release([both], RL.CHANNEL_TEST).get("tag_name") == "nightly", "nightly с новым именем")
+	_check(RL.needs_update(new_rel, "v0.1.1", true), "новый релиз — скачать")
+	_check(RL.LAUNCHER_VERSION >= 2, "версия лаунчера увеличена после переименования")
+	_done()
+
+
+## Игра, скачанная старым лаунчером (ObserverGame.exe), получает новое имя без повторной загрузки.
+func test_old_game_file_migrates() -> void:
+	var dir := _temp_dir("rename")
+	_write(dir.path_join(Store.OLD_GAME_FILE), "old-name")
+	_write(dir.path_join(Store.CONFIG_NAME), '[launcher]\ninstalled_id="v0.1.1"\n')
+	var store := Store.new(dir)
+	_check(store.game_path().ends_with(RL.GAME_ASSET), "игра лежит под новым именем")
+	_check(store.game_exists() and FileAccess.get_file_as_string(store.game_path()) == "old-name", "файл переименован")
+	_check(not FileAccess.file_exists(dir.path_join(Store.OLD_GAME_FILE)), "старого имени больше нет")
+	_check(store.installed_id == "v0.1.1", "версия установленной игры сохранилась")
+	_write(dir.path_join(Store.OLD_GAME_FILE), "stale")
+	Store.new(dir)
+	_check(FileAccess.get_file_as_string(store.game_path()) == "old-name", "есть новый файл — его не трогаем")
+	_check(not FileAccess.file_exists(dir.path_join(Store.OLD_GAME_FILE)), "лишний старый файл убран")
+	_done()
+
+
+## Запасная папка игры старого лаунчера переносится на новое место, существующую не затирает.
+func test_move_dir() -> void:
+	var root := _temp_dir("move")
+	_rm_tree(root)
+	DirAccess.make_dir_recursive_absolute(root)
+	var old := root.path_join("Observer Launcher/game")
+	var new := root.path_join("Thousand Ages Launcher/game")
+	DirAccess.make_dir_recursive_absolute(old)
+	_write(old.path_join("ThousandAges.exe"), "g")
+	_check(Store.move_dir(old, new), "папка перенесена")
+	_check(FileAccess.file_exists(new.path_join("ThousandAges.exe")), "игра на новом месте")
+	_check(not Store.move_dir(old, new), "старой папки нет — ничего")
+	DirAccess.make_dir_recursive_absolute(old)
+	_check(not Store.move_dir(old, new), "новая уже есть — не трогаем")
+	_done()
+
+
+func _rm_tree(path: String) -> void:
+	for sub in DirAccess.get_directories_at(path):
+		_rm_tree(path.path_join(sub))
+	for f in DirAccess.get_files_at(path):
+		DirAccess.remove_absolute(path.path_join(f))
+	DirAccess.remove_absolute(path)
