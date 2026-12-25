@@ -5,11 +5,13 @@ extends Control
 ##   и масштабу камеры, сведение с природой, звуки интерфейса (#159).
 ##   «Наборы и 3D» — наборы звуков-событий с вариантами, события биома поверх фона, слои по высоте
 ##   камеры и пресеты источников в пространстве (#222).
+##   «Живые записи» — «было/стало»: прежняя синтетика и записи CC0 с freesound.org, что её заменили (#231).
 ## Запуск:   godot --path . -- --sound-lab
 ## Скриншот: godot --path . -- --sound-lab --screenshot=res://shots/sound_lab.png
 ##           [--biome=swamp] [--hour=22] [--weather=rain]
 ##           [--view=settlements] [--era=farmers] [--pop=150] [--zoom=6] [--jobs=herders]
 ##           [--view=sets] [--height=40]
+##           [--view=live]
 ## Клавиши: Tab — следующая страница; 1–9 — биом, B — следующий биом, T — время суток, W — погода.
 ## Звуки лежат в assets/audio/, генераторы — tools/audio/.
 
@@ -21,6 +23,7 @@ const SoundBank = preload("res://scripts/view/audio/sound_bank.gd")
 const BiomeSoundscape = preload("res://scripts/view/audio/biome_soundscape.gd")
 const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
 const SpatialSound = preload("res://scripts/view/audio/spatial_sound.gd")
+const LiveSounds = preload("res://scripts/view/audio/live_sounds.gd")
 
 const BIOME_NAMES := {
 	"forest": "Лес",
@@ -139,7 +142,7 @@ const SET_NAMES := {
 	"sand_gust": "песок в порыве",
 	"thunder": "гром",
 }
-const PAGES := ["nature", "settlements", "sets"]
+const PAGES := ["nature", "settlements", "sets", "live"]
 const HEIGHT_MAX := 3000.0  # высота камеры на ползунке витрины, м
 const LEVEL_BAR_WIDTH := 24  # символов в полоске уровня
 const POP_MIN := 5.0  # люди на ползунке витрины
@@ -161,6 +164,9 @@ var _background: ColorRect
 var _pages := {}  # страница -> PanelContainer
 var _statuses := {}  # страница -> Label
 var _hour_sliders: Array = []
+var _live_player: AudioStreamPlayer  # страница «Живые записи»: один звук за раз
+var _live_now := ""  # что играет сейчас (подпись)
+var _live_index := {}  # путь звука -> номер следующего варианта набора
 
 
 func _ready() -> void:
@@ -208,6 +214,9 @@ func _ready() -> void:
 	_build_nature_page()
 	_build_settlement_page()
 	_build_sets_page()
+	_live_player = AudioStreamPlayer.new()
+	add_child(_live_player)
+	_build_live_page()
 	_show_page(page)
 
 	if shot_path != "":
@@ -221,6 +230,8 @@ func _process(_delta: float) -> void:
 			status.text = _nature_status()
 		"settlements":
 			status.text = _settlement_status()
+		"live":
+			status.text = _live_status()
 		_:
 			status.text = _sets_status()
 
@@ -344,6 +355,36 @@ func _build_sets_page() -> void:
 		var text := "%s ×%d" % [SET_NAMES.get(set_name, set_name), SoundBank.count_of(set_name)]
 		sets_row.add_child(_button(text, _on_set.bind(set_name), false))
 	box.add_child(_status_label("sets", 13))
+
+
+# ---------- Страница «Живые записи» (#231) ----------
+
+
+func _build_live_page() -> void:
+	var box := _page("live")
+	box.add_child(_label("Звуковая лаборатория — живые записи вместо синтетики", 24))
+	var hint := "«Было» — прежний синтезированный звук, «стало» — запись CC0 с freesound.org."
+	hint += " У набора каждое нажатие — следующий вариант."
+	box.add_child(_label(hint, 14))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("v_separation", 2)
+	box.add_child(grid)
+	for entry in LiveSounds.REPLACED:
+		grid.add_child(_label(entry["name"], 14))
+		grid.add_child(_button("было", _on_live.bind(entry, false), false))
+		grid.add_child(_button("стало", _on_live.bind(entry, true), false))
+		grid.add_child(_label("   freesound " + entry["source"], 12))
+	var stop_row := HBoxContainer.new()
+	box.add_child(stop_row)
+	stop_row.add_child(_button("Тишина", _on_live_stop, false))
+	box.add_child(_status_label("live", 13))
+
+
+func _live_status() -> String:
+	var lines := ["Играет: " + (_live_now if _live_player.playing else "—")]
+	lines.append("Заменено записями: %d звуков; авторы — assets/CREDITS.md." % LiveSounds.REPLACED.size())
+	return "\n".join(lines)
 
 
 func _biome_row() -> HFlowContainer:
@@ -498,6 +539,10 @@ func _update_mix() -> void:
 		g = SettlementAmbience.audible_gain(zoom, 0.0, population)
 	settlement.set_gain(g)
 	ambience.set_gain(SettlementAmbience.nature_duck(g))
+	if page == "live":
+		ambience.set_gain(0.0)  # «было/стало» слушаем без фона
+	elif _live_player != null:
+		_live_player.stop()
 	# Страница наборов: слои по высоте камеры (HeightMix); на других — фон и события в полную силу.
 	var mix := HeightMix.mix(height if page == "sets" else 0.0)
 	ambience.set_air(mix["air"])
@@ -580,6 +625,26 @@ func _on_height(value: float) -> void:
 func _on_set(set_name: String) -> void:
 	var pan := randf_range(-0.8, 0.8)
 	ambience.events.play_event({"set": set_name, "pan": pan, "volume_db": BiomeSoundscape.distance_db(0.3)})
+
+
+## «Было» или «стало»: прежний синтетический звук или живая запись; у набора — варианты по очереди.
+func _on_live(entry: Dictionary, live: bool) -> void:
+	var files: Array = LiveSounds.files_of(entry, live)
+	if files.is_empty():
+		return
+	var key := "%s/%s" % [entry["path"], live]
+	var i: int = _live_index.get(key, 0) % files.size()
+	_live_index[key] = i + 1
+	_live_player.stop()
+	_live_player.stream = load(files[i])
+	_live_player.bus = LiveSounds.bus_of(entry)
+	_live_player.play()
+	var variant := " (вариант %d из %d)" % [i + 1, files.size()] if files.size() > 1 else ""
+	_live_now = "%s — %s%s" % [entry["name"], "стало (запись)" if live else "было (синтез)", variant]
+
+
+func _on_live_stop() -> void:
+	_live_player.stop()
 
 
 func _on_ui(event: String) -> void:

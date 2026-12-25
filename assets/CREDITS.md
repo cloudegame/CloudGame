@@ -4,7 +4,7 @@
 Все шейдеры и процедурные текстуры в `assets/shaders/` написаны для проекта (агент-художник); текстуры природы генерируются шумом прямо в шейдерах, готовых картинок не используется.
 Интерфейс (`assets/ui/`, задача #33): текстуры пергамента и дерева сгенерированы кодом (`tools/gen_ui_textures.py`),
 иконки нарисованы в SVG генератором `tools/gen_ui_icons.py` (агент-художник).
-Все звуки в `assets/audio/` синтезированы для проекта кодом (агент-звукорежиссёр): генераторы — `tools/audio/` (`gen_nature.py` — природа, `gen_settlement.py` — поселения, `gen_ui.py` — интерфейс, `gen_events.py` — наборы звуков-событий, `gen_spatial.py` — моно-источники для 3D; проверка — `check_audio.py` и `mix_check.py`). Записей и сэмплов со стороны не используется, лицензия — как у проекта.
+Звуки в `assets/audio/` синтезированы для проекта кодом (агент-звукорежиссёр), кроме живых записей из таблицы ниже: генераторы — `tools/audio/` (`gen_nature.py` — природа, `gen_settlement.py` — поселения, `gen_ui.py` — интерфейс, `gen_events.py` — наборы звуков-событий, `gen_spatial.py` — моно-источники для 3D; проверка — `check_audio.py` и `mix_check.py`). Синтезированные звуки — лицензия как у проекта; живые записи — ниже (#231).
 
 Проба 3D (`probe3d/`, задача #184): рельеф, вода, деревья, постройки, трава и все материалы сделаны процедурно кодом и шейдерами (агент-художник), готовых моделей и текстур нет; шрифт подписи — Lora Italic (копия, см. ниже).
 
@@ -17,3 +17,44 @@
 | `assets/ui/fonts/AlegreyaSC-Regular.ttf` | шрифт Alegreya SC (капитель, кириллица) — подписи и заголовки разделов (#225) | Juan Pablo del Peral, Huerta Tipográfica, https://github.com/huertatipografica/Alegreya | SIL Open Font License 1.1, `assets/ui/fonts/OFL-AlegreyaSC.txt` |
 
 Фоны меню `assets/ui/textures/menu_bg_*.jpg` (#225) — кадры нашей пробы 3D (`probe3d/`, `--menu-flight`), лицензия — как у проекта; фотоматериалы в них — CC0 Poly Haven (см. `probe3d/assets/CREDITS.md`).
+
+## Живые записи звуков (#231)
+Часть звуков (звери, птицы, скот, костёр, рубка, лай, голоса, прибой, река, дождь, сильный ветер) — записи с
+[freesound.org](https://freesound.org) с лицензией **CC0 1.0** (общественное достояние, указание автора не обязательно,
+но мы благодарим авторов). Записи обрезаны, очищены от фона, сведены в циклы и наборы вариантов скриптом
+`tools/audio/gen_live.py`; лицензия каждой записи проверена по её странице (`tools/audio/freesound.py`).
+Где звучат в игре — пути внутри `assets/audio/`; прежняя синтетика этих звуков — в `assets/audio/synth/`.
+
+| Запись freesound | Автор | Где в игре | Лицензия |
+|---|---|---|---|
+| [Ambience-summer rain 07-090718.wav](https://freesound.org/people/ra_gun/sounds/79272/) (#79272) | ra_gun | `nature/rain` | CC0 1.0 |
+| [Cows moo at 10m in an estancia of Tierra del fuego (Argentina).](https://freesound.org/people/felix.blume/sounds/117795/) (#117795) | felix.blume | `events/herd`, `settlements/livestock` | CC0 1.0 |
+| [Dogs_Barking.aif](https://freesound.org/people/ikbenraar/sounds/160366/) (#160366) | ikbenraar | `settlements/dogs` | CC0 1.0 |
+| [Felix Blume - Cows Mooing 1 min](https://freesound.org/people/qubodup/sounds/181955/) (#181955) | qubodup | `events/herd`, `settlements/livestock` | CC0 1.0 |
+| [Gulls on The isles of Scilly](https://freesound.org/people/plantmonkey/sounds/377107/) (#377107) | plantmonkey | `events/gull` | CC0 1.0 |
+| [Sheep bleating](https://freesound.org/people/zachrau/sounds/383144/) (#383144) | zachrau | `events/herd`, `settlements/livestock` | CC0 1.0 |
+| [Yellow-rumped Cacique Birds in the Amazonian Rainforest](https://freesound.org/people/felix.blume/sounds/408651/) (#408651) | felix.blume | `events/bird_tropic` | CC0 1.0 |
+| [Macaws at Dawn, Fazenda in Goiás, Brazil](https://freesound.org/people/marc.om/sounds/426274/) (#426274) | marc.om | `events/bird_tropic` | CC0 1.0 |
+| [wind strong winter through big maple trees with no leaves in suburbs BIG Montreal, Canada.flac](https://freesound.org/people/kyles/sounds/454373/) (#454373) | kyles | `nature/wind_strong` | CC0 1.0 |
+| [Raven Squawks](https://freesound.org/people/mycompasstv/sounds/476693/) (#476693) | mycompasstv | `events/raven` | CC0 1.0 |
+| [Cooper Creek 20160313_014852 solitary wolf howl very clear.wav](https://freesound.org/people/betchkal/sounds/500646/) (#500646) | betchkal | `events/wolf` | CC0 1.0 |
+| [Seagulls in Kiel.wav](https://freesound.org/people/svenne2000/sounds/507380/) (#507380) | svenne2000 | `events/gull` | CC0 1.0 |
+| [Seagulls_short.wav](https://freesound.org/people/Lydmakeren/sounds/510917/) (#510917) | Lydmakeren | `events/gull` | CC0 1.0 |
+| [Common Raven - Yellowstone National Park](https://freesound.org/people/Nivatius/sounds/519591/) (#519591) | Nivatius | `events/raven` | CC0 1.0 |
+| [Campfire Close Crackling Sticks.mp3](https://freesound.org/people/FunWithSound/sounds/588401/) (#588401) | FunWithSound | `events/fire_pop` | CC0 1.0 |
+| [Ocean Waves on Beach](https://freesound.org/people/goochiano/sounds/623052/) (#623052) | goochiano | `nature/coast` | CC0 1.0 |
+| [Goat farm in Barlovento, La Palma, Canary Islands](https://freesound.org/people/nomadas/sounds/623795/) (#623795) | nomadas | `events/herd`, `settlements/livestock` | CC0 1.0 |
+| [geroezemoes.wav](https://freesound.org/people/gecop/sounds/640254/) (#640254) | gecop | `settlements/voices_crowd` | CC0 1.0 |
+| [Wolfes howl howling Wolf Pack heulen](https://freesound.org/people/Borgory/sounds/651193/) (#651193) | Borgory | `events/wolf` | CC0 1.0 |
+| [Peruvian Amazon birds](https://freesound.org/people/nonamethefish/sounds/653741/) (#653741) | nonamethefish | `events/bird_tropic` | CC0 1.0 |
+| [chopping wood with axe.wav](https://freesound.org/people/21100495/sounds/655325/) (#655325) | 21100495 | `events/axe`, `settlements/chopping` | CC0 1.0 |
+| [Dogs Barking in the Distance](https://freesound.org/people/FiretailHorizons/sounds/662879/) (#662879) | FiretailHorizons | `settlements/dogs` | CC0 1.0 |
+| [Village indigenous ouskirts with bird, children playing football far away, cricket, waterfall hum, insect sometimes recorded in Playa Blanca in Amazon rainforest](https://freesound.org/people/felix.blume/sounds/674658/) (#674658) | felix.blume | `settlements/children` | CC0 1.0 |
+| [Chopping a tree trunk with an Axe. OWI.wav](https://freesound.org/people/JesterWhoo/sounds/706978/) (#706978) | JesterWhoo | `events/axe`, `settlements/chopping` | CC0 1.0 |
+| [dog barks in the distance 2](https://freesound.org/people/rozhkovkirill/sounds/724918/) (#724918) | rozhkovkirill | `settlements/dogs` | CC0 1.0 |
+| [Campfire 01](https://freesound.org/people/HECKFRICKER/sounds/729395/) (#729395) | HECKFRICKER | `events/fire_pop`, `settlements/fire`, `spatial/fire` | CC0 1.0 |
+| [Amazon Jungle in the Morning at Rainforest Tambopata National Reserve](https://freesound.org/people/alberto_cendra_woodman/sounds/737513/) (#737513) | alberto_cendra_woodman | `events/bird_tropic` | CC0 1.0 |
+| [Axe chopping wood](https://freesound.org/people/xkeril/sounds/753925/) (#753925) | xkeril | `events/axe`, `settlements/chopping` | CC0 1.0 |
+| [Redwood Ravens in Canyon with Echos, Wing Flaps, and Rushing water](https://freesound.org/people/CVLTIV8R/sounds/835857/) (#835857) | CVLTIV8R | `events/raven` | CC0 1.0 |
+| [WATRFlow_Cannock Chase, Staffordshire, Morning_JW Audio](https://freesound.org/people/JW_Audio/sounds/840470/) (#840470) | JW_Audio | `nature/river`, `spatial/river` | CC0 1.0 |
+| [Raven on roof of Office Supply Centre](https://freesound.org/people/SoundsLikeYukon/sounds/864903/) (#864903) | SoundsLikeYukon | `events/raven` | CC0 1.0 |

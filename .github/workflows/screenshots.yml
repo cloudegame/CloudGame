@@ -189,6 +189,8 @@ jobs:
           # Наборы звуков и 3D (#222): джунгли утром у земли, горы с высоты.
           shoot sound_lab_sets --sound-lab --view=sets --biome=jungle --hour=7 --height=20
           shoot sound_lab_sets_high --sound-lab --view=sets --biome=mountain --hour=13 --height=1500
+          # Живые записи вместо синтетики (#231): «было/стало».
+          shoot sound_lab_live --sound-lab --view=live
           # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
           shoot art_lab_animals --art-lab --view=animals
           shoot art_lab_animals_night --art-lab --view=animals --night

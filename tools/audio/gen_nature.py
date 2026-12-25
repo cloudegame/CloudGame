@@ -26,6 +26,7 @@ from synth import (
     circ_reverb,
     filter_circular,
     finish,
+    out_dir,
     impulse_conv,
     noise_burst,
     poisson_times,
@@ -476,7 +477,7 @@ def main(names):
             continue
         rng = np.random.default_rng(1000 + i)
         stereo = SOUNDS[name](rng)
-        path = os.path.join(OUT_DIR, name + ".ogg")
+        path = os.path.join(out_dir("nature", name), name + ".ogg")  # заменённые записями (#231) — в synth/
         write_ogg(stereo, path)
         print("%-12s %5.1f с  -> %s" % (name, stereo.shape[1] / SR, os.path.relpath(path, ROOT)))
 

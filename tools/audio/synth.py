@@ -9,6 +9,7 @@
 """
 
 import math
+import os
 
 import numpy as np
 
@@ -214,3 +215,24 @@ def finish(buf, rms_db, peak_db=-3.0, fade_ms=0.0):
     if peak > limit:
         gain *= limit / peak
     return (x * gain).astype(np.float32)
+
+
+# Звуки, которые в игре заменены живыми записями CC0 (#231, tools/audio/gen_live.py): генераторы
+# синтетики пишут их не в игру, а в assets/audio/synth/ — для витрины «было/стало» в лаборатории.
+# Тот же список — в scripts/view/audio/live_sounds.gd (REPLACED).
+LIVE_REPLACED = {
+    "events/wolf", "events/gull", "events/raven", "events/bird_tropic", "events/herd", "events/axe", "events/fire_pop",
+    "settlements/fire", "settlements/livestock", "settlements/chopping", "settlements/dogs", "settlements/children",
+    "settlements/voices_crowd", "nature/coast", "nature/river", "nature/rain", "nature/wind_strong",
+    "spatial/fire", "spatial/river",
+}
+
+
+def out_dir(category, name):
+    """Папка для синтетического звука category/name (events/wolf, nature/coast): в игру или в synth/."""
+    root = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "audio"))
+    if f"{category}/{name}" in LIVE_REPLACED:
+        root = os.path.join(root, "synth")
+    path = os.path.join(root, category, name) if category == "events" else os.path.join(root, category)
+    os.makedirs(path, exist_ok=True)
+    return path
