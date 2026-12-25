@@ -22,6 +22,9 @@ const SEEDS := [1, 2, 3]
 const NORMAL := {"width": 512, "height": 256}
 const CLAN_SEEDS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]  # где искать мир с несколькими родами одного народа
 const PRIME_TECHS := ["fishing", "shelters", "hides"]  # со стартовыми — 6 технологий: эпоха «племя»
+## Стоянки в начале — 10–20 человек (#210), а союз складывают рода от States.MIN_MEMBER_POP человек (вместе
+## States.FORM_POP): к эпохе «племени» рода вырастают — _prime увеличивает их во столько раз.
+const PRIME_GROW := 3.0
 const FOUND_YEARS := 40  # лет на основание (вероятность FORM_CHANCE в год)
 const JOIN_TRIES := 200
 const OWN_LAND_YEARS := 30  # test_camp_own_land: столько лет шагов государств на каждом seed
@@ -77,10 +80,14 @@ func _world(seed_value: int):
 	return GameWorld.new(d)
 
 
-## Все рода — «племя» (6 технологий); если ties — соседние рода одного народа связаны обменом.
+## Все рода — «племя» (6 технологий) и выросли в PRIME_GROW раз; если ties — соседние рода одного народа
+## связаны обменом.
 func _prime(w, ties := true) -> void:
 	var p = w.people
 	for c in p.alive_communities():
+		c.children *= PRIME_GROW
+		c.adults *= PRIME_GROW
+		c.elders *= PRIME_GROW
 		for id in PRIME_TECHS:
 			if not c.techs.has(id):
 				c.techs.append(id)

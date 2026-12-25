@@ -140,6 +140,8 @@ jobs:
           shoot menu_keys --menu --view=keys
           shoot world_settings --seed=1 --days=40 --overlay=settings
           shoot world_keys --seed=1 --days=40 --overlay=keys
+          shoot world_charts --seed=4 --days=72000 --overlay=charts
+          shoot world_charts_eras --seed=4 --days=72000 --overlay=charts_eras
           # Перемотка до эпохи (#191): выбор цели и сводка по вкладкам
           shoot world_fast_forward --seed=1 --days=40 --overlay=fast_forward
           shoot world_ff_states --seed=1 --fast-forward=state --tab=states

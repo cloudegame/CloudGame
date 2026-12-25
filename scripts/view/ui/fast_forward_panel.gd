@@ -23,7 +23,7 @@ const UiTheme = preload("res://scripts/view/ui/ui_theme.gd")
 const THEME := preload("res://assets/ui/observer_theme.tres")
 
 const WIDTH := 660.0
-const PAGE_HEIGHT := 300.0  # высота вкладки сводки (дальше — прокрутка)
+const PAGE_HEIGHT := 250.0  # высота вкладки сводки (дальше — прокрутка)
 const CHART_HEIGHT := 170.0
 const TEXT_WIDTH := WIDTH - 8.0  # ширина переносимого текста: без неё перенос считается от нулевой ширины
 const TARGETS_INFO := (

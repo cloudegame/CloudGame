@@ -1,6 +1,6 @@
 extends RefCounted
 ## Тесты людей (этап G1, #100): scripts/sim/people/, scripts/sim/history.gd, значки и карточка общин.
-## Старт мира (5–15 общин по 20–60 человек в пригодных местах, имя рода на языке народа), детерминированность,
+## Старт мира (5–15 общин по 10–20 человек в пригодных местах, имя рода на языке народа), детерминированность,
 ## 50 лет на 5 seed без вымирания и взрыва, годовой шаг через планировщик, снимки истории.
 ## Подключены в run_tests.gd (test_people). Без окна.
 
@@ -20,7 +20,9 @@ const YEARS := 50
 const MIN_KEEP := 0.7
 const MAX_GROWTH := 3.0
 ## Община, перекочевавшая в этом или прошлом году, — не больше стольких ёмкостей новой стоянки.
-const MOVED_CAPACITY := 1.5
+## Было 1.5; с #210 общины уходят при меньшем истощении угодий (MOVE_DEPLETION), и на seed 1 род в 42 человека
+## перешёл на стоянку ёмкостью 25 (1,66): _try_move по-прежнему выбирает место по еде месяца, без численности.
+const MOVED_CAPACITY := 1.8
 
 var runner
 
@@ -46,7 +48,7 @@ func _world(seed_value: int, size: Dictionary = MEDIUM):
 	return GameWorld.new(d)
 
 
-## Старт: 5–15 общин по 20–60 человек на суше; у каждой имя рода и язык народа; общины не вплотную.
+## Старт: 5–15 общин по 10–20 человек (#210) на суше; у каждой имя рода и язык народа; общины не вплотную.
 func test_start() -> void:
 	for seed_value in [1, 2, 3]:
 		var w = _world(seed_value)
@@ -56,7 +58,10 @@ func test_start() -> void:
 		runner._check(n >= 5 and n <= 15, "seed %d: общин 5–15, а не %d" % [seed_value, n])
 		for c in p.communities:
 			var size: int = c.headcount()
-			runner._check(size >= 20 and size <= 60, "%s: в начале 20–60 человек, а не %d" % [c.name, size])
+			runner._check(
+				size >= People.START_SIZE.x and size <= People.START_SIZE.y,
+				"%s: в начале 10–20 человек, а не %d" % [c.name, size]
+			)
 			var i: int = m.index(c.cell.x, c.cell.y)
 			runner._check(m.biome[i] != m.BIOME_NONE, "%s стоит на суше, а не в воде" % c.name)
 			runner._check(c.name.begins_with("род ") and c.name.length() > 6, "имя рода: «%s»" % c.name)
