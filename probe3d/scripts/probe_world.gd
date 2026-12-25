@@ -82,7 +82,9 @@ func build(seed_value: int, world_path: String, start_t: float, need_all: bool) 
 		var sp: Vector2 = g.settlement_pos
 		_settle3 = Vector3(sp.x, g.height_at(sp.x, sp.y), sp.y)
 		_build_paper()
-		Lighting.setup(light_region, Lighting.DAY, 420.0)
+		var day: Dictionary = Lighting.DAY.duplicate()
+		day["fog_height_density"] = 0.0  # рельеф сплющивается в бумагу: дымка в долинах легла бы на карту
+		Lighting.setup(light_region, day, 420.0)
 	if need_all or t >= T_SWITCH:
 		settlement = Settlement.new()
 		add_child(settlement)
