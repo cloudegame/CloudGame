@@ -2,11 +2,15 @@
 // смешиваются по высоте, уклону и данным клеток мира (cell_tex: R лес, G сырость, B сухость, A холод —
 // scripts/view/world3d/relief.gd). Лес — та же формула, что у расстановки деревьев (relief.gd, forest_mask):
 // под деревьями подстилка; у дальних кусков без деревьев (canopy = 1) лес — тёмная крона сверху.
+// Поселения (#218, settlements3d.gd): settle_tex — R поле, G двор (утоптанная земля), B время года поля; на них
+// леса нет. Политический режим (political > 0): полупрозрачная заливка государств (region_map, palette — как
+// у бумажной карты и 2D), у границы гуще, граница светится (EMISSION выше порога свечения окружения).
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 #include "res://assets/shaders/world3d/photo.gdshaderinc"
 #include "res://assets/shaders/map_smooth.gdshaderinc"
+#include "res://assets/shaders/noise.gdshaderinc"
 
 uniform sampler2D cell_tex : filter_linear, repeat_disable;  // данные клеток мира (см. выше)
 uniform vec2 map_cells = vec2(512.0, 256.0);
@@ -28,6 +32,21 @@ uniform vec3 canopy_color = vec3(0.06, 0.10, 0.04);
 uniform vec3 canopy_cold_color = vec3(0.04, 0.07, 0.04);
 instance uniform float canopy = 0.0;  // 1 — у куска нет деревьев: лес рисуется кроной
 uniform vec2 canopy_range = vec2(330.0, 400.0);  // дальше от камеры деревья не рисуются — лес кроной (плавно)
+uniform sampler2D settle_tex : filter_linear, repeat_disable;  // R поле, G двор, B время года поля (по клеткам)
+uniform vec2 clear_edge = vec2(0.2, 0.35);  // расчистка (поле или двор): леса нет выше (деревья — с 0,3)
+uniform vec2 field_size = vec2(4.2, 7.5);  // лоскут поля, единицы
+uniform float field_angle = 0.42;  // поворот лоскутов, радианы
+uniform vec3 field_ripe : source_color = vec3(0.80, 0.68, 0.38);
+uniform vec3 field_sown : source_color = vec3(0.50, 0.58, 0.27);
+uniform vec3 field_plough : source_color = vec3(0.50, 0.38, 0.25);
+uniform vec3 field_stubble : source_color = vec3(0.70, 0.60, 0.40);
+uniform vec3 yard_color = vec3(0.23, 0.17, 0.10);
+uniform float political = 0.0;  // 0 — природа, 1 — политический режим
+uniform sampler2D region_map : filter_nearest, repeat_disable;  // 0 море, 1 ничья земля, 2+ — государство
+uniform sampler2D palette : filter_nearest, repeat_disable;  // цвета государств (16×1)
+uniform float state_fill = 0.36;  // заливка государства (оттенок цвета государства при яркости рельефа)
+uniform float state_pool = 0.3;  // у границы гуще
+uniform float border_glow = 1.6;  // яркость светящейся границы (свечение окружения — от 1,2)
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
@@ -38,6 +57,64 @@ void vertex() {
 }
 
 float n(vec2 p) { return texture(noise_tex, p).r; }
+
+vec3 state_color(int id) {
+	return texture(palette, vec2((float(id - 2) + 0.5) / 16.0, 0.5)).rgb;
+}
+
+// Государство под точкой (клетки q) и граница: доли областей — веса B-сплайна, как у бумажной карты
+// (paper.gdshader) и political_map.gdshader. Возвращает id (−1 — нет), border — расстояние до границы в пикселях.
+int state_at(vec2 q, out float border_px, out float near_border) {
+	vec2 warp = (vec2(nz_fbm3(q * 0.25 + 40.0), nz_fbm3(q * 0.25 + 71.0)) - 0.5) * 1.1;
+	vec2 st = q + warp - 0.5;
+	vec2 ci = floor(st);
+	vec2 w0;
+	vec2 w1;
+	vec2 w2;
+	vec2 w3;
+	map_bspline_weights(st - ci, w0, w1, w2, w3);
+	vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x);
+	vec4 wy = vec4(w0.y, w1.y, w2.y, w3.y);
+	int ids[6];
+	float ws[6];
+	for (int k = 0; k < 6; k++) {
+		ids[k] = -1;
+		ws[k] = 0.0;
+	}
+	for (int j = 0; j < 4; j++) {
+		for (int i = 0; i < 4; i++) {
+			int id = map_id_at(region_map, ci + vec2(float(i - 1), float(j - 1)), map_cells);
+			if (id == 0) {
+				continue;
+			}
+			float w = wx[i] * wy[j];
+			for (int k = 0; k < 6; k++) {
+				if (ids[k] == id || ids[k] < 0) {
+					ids[k] = id;
+					ws[k] += w;
+					break;
+				}
+			}
+		}
+	}
+	int a = 0;
+	for (int k = 1; k < 6; k++) {
+		if (ws[k] > ws[a]) {
+			a = k;
+		}
+	}
+	int b = -1;
+	for (int k = 0; k < 6; k++) {
+		if (k != a && ids[k] >= 0 && (b < 0 || ws[k] > ws[b])) {
+			b = k;
+		}
+	}
+	float wb = b >= 0 ? ws[b] : 0.0;
+	float s = (ws[a] - wb) / max(ws[a] + wb, 1e-4);
+	border_px = b >= 0 ? s / max(fwidth(s), 1e-5) : 1e4;
+	near_border = b >= 0 ? 1.0 - smoothstep(0.0, 0.6, s) : 0.0;
+	return ids[a];
+}
 
 vec3 rock_tri(vec3 p, vec3 nrm, out vec3 nm) {
 	vec3 w = pow(abs(nrm), vec3(4.0));
@@ -64,6 +141,9 @@ void fragment() {
 	float fm = texture(forest_noise, world_pos.xz / forest_noise_units).r + (cd.r - 0.5) * forest_shift;
 	fm = smoothstep(forest_edge.x, forest_edge.y, fm);
 	fm *= smoothstep(0.6, 1.6, h) * smoothstep(38.0, 30.0, h) * smoothstep(0.55, 0.35, slope);
+	// поселения: на полях и дворах леса нет (деревья — settlements3d.gd clear_at)
+	vec4 se = texture(settle_tex, world_pos.xz / (map_cells * cell_units));
+	fm *= 1.0 - smoothstep(clear_edge.x, clear_edge.y, max(se.r, se.g));
 
 	// трава: фото сверху, пятна сочнее/суше; сухие земли — жёлтая трава; сырые — темнее
 	vec3 grass = ph_tone(PH_GRASS_AERIAL, ph_col2(PH_GRASS_AERIAL, uv, n_mid), mix(grass_color, dry_grass_color, smoothstep(0.2, 0.7, dry)));
@@ -94,6 +174,40 @@ void fragment() {
 	crown *= 0.75 + n(world_pos.xz * 0.35) * 0.5;
 	col = mix(col, mix(floor_c, crown, can), fk);
 	nm = mix(nm, ph_nrm(PH_FOREST_FLOOR, uv * 1.4), fk * (1.0 - can));
+	// поля лоскутами: ряды лоскутов разной ширины, межи — трава, борозды вдоль лоскута; часть — под паром;
+	// край полей — по целым лоскутам (поле там, где под серединой лоскута доля поля выше порога лоскута)
+	float fk2 = smoothstep(0.05, 0.25, se.r) * (1.0 - smoothstep(0.2, 0.4, slope)) * (1.0 - smoothstep(0.25, 0.55, se.g));
+	if (fk2 > 0.001) {
+		vec2 dir = vec2(cos(field_angle), sin(field_angle));
+		vec2 side = vec2(-dir.y, dir.x);
+		vec2 fq = vec2(dot(world_pos.xz, dir), dot(world_pos.xz, side)) / field_size;
+		float row = floor(fq.y);
+		float fx = fq.x + nz_hash12(vec2(row, 7.0)) * 3.0;
+		fx += (nz_value(vec2(fx * 0.7, row * 3.1)) - 0.5) * 1.3;  // ширина лоскутов гуляет
+		vec2 fid = vec2(floor(fx), row);
+		vec2 ff = vec2(fract(fx), fract(fq.y));
+		vec2 pc = dir * (fq.x - ff.x + 0.5) * field_size.x + side * (row + 0.5) * field_size.y;  // середина лоскута
+		float here = texture(settle_tex, pc / (map_cells * cell_units)).r;
+		float hv = nz_hash12(fid + 13.0);
+		float own = step(0.35 + nz_hash12(fid + 3.0) * 0.4, here) * step(0.2, hv);  // 20% — под паром
+		// время года (B): 1 — колосья, 0,5 — всходы, 0 — пашня и жнивьё (часть лоскутов светлее — стерня)
+		vec3 bare = mix(field_plough, field_stubble, step(0.55, nz_hash12(fid + 9.0)));
+		vec3 crop = se.b > 0.75 ? field_ripe : (se.b > 0.25 ? field_sown : bare);
+		crop *= 0.86 + nz_hash12(fid + 5.0) * 0.28;
+		crop = mix(crop, field_plough, step(0.85, hv) * 0.8);
+		float furrow = sin(ff.y * 6.2832 * 7.0) * 0.5 + 0.5;
+		vec3 soil = ph_col(PH_MUD, uv * 1.5);
+		vec3 field = crop * (0.84 + furrow * 0.2) * (ph_luma(soil) / max(ph_luma(ph_avg(PH_MUD)), 0.01) * 0.3 + 0.7);
+		float edge = min(min(ff.x, 1.0 - ff.x) * field_size.x, min(ff.y, 1.0 - ff.y) * field_size.y);
+		float balk = smoothstep(0.15, 0.4, edge);
+		col = mix(col, field, fk2 * balk * own);
+		nm = mix(nm, vec3(0.5, 0.5, 1.0), fk2 * balk * own * 0.5);
+	}
+	// дворы: утоптанная земля у жилищ
+	float yk = smoothstep(0.25, 0.7, se.g + (n_mid - 0.5) * 0.3);
+	vec3 dirt = ph_tone(PH_MUD, ph_col(PH_MUD, uv * 1.7), yard_color);
+	col = mix(col, dirt, yk * 0.8);
+	nm = mix(nm, ph_nrm(PH_MUD, uv * 1.7), yk * 0.8);
 	// альпийские луга выше 16–26
 	float ak = smoothstep(16.0, 26.0, h + (n_mid - 0.5) * 8.0);
 	vec3 alpine = ph_tone(PH_ALPINE, ph_col2(PH_ALPINE, uv * 0.8, n_mid), vec3(0.33, 0.31, 0.18));
@@ -124,7 +238,26 @@ void fragment() {
 	col = mix(col, snow_c, snow);
 	nm = mix(nm, ph_nrm(PH_SNOW, uv * 0.7), snow);
 
+	// политический режим: заливка государства, у границы гуще, граница светится
+	vec3 glow = vec3(0.0);
+	if (political > 0.001 && h > -0.3) {
+		float border_px;
+		float near_b;
+		int sid = state_at(world_pos.xz / cell_units, border_px, near_b);
+		if (sid >= 2) {
+			vec3 sc = pow(state_color(sid), vec3(2.2));  // палитра — sRGB
+			vec3 hue = sc / max(max(sc.r, max(sc.g, sc.b)), 1e-3);
+			vec3 tinted = sc * clamp(ph_luma(col) / max(ph_luma(sc), 1e-3), 0.6, 1.6);
+			col = mix(col, tinted, (state_fill + state_pool * near_b) * political);
+			float line = 1.0 - smoothstep(1.2, 3.0, border_px);
+			float halo = 1.0 - smoothstep(2.0, 12.0, border_px);
+			glow = hue * (line * border_glow + halo * halo * 0.5) * political;
+			col = mix(col, sc, line * political);
+		}
+	}
+
 	ALBEDO = col;
+	EMISSION = glow;
 	ROUGHNESS = mix(0.95, 0.6, snow) - smoothstep(0.3, -0.2, h) * 0.3;
 	SPECULAR = 0.3;
 	NORMAL_MAP = nm;

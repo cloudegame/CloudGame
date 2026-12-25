@@ -8,6 +8,7 @@ extends RefCounted
 const Photo = preload("res://scripts/view/world3d/photo.gd")
 const Relief = preload("res://scripts/view/world3d/relief.gd")
 const ChunkMesh = preload("res://scripts/view/world3d/chunk_mesh.gd")
+const Settlements3D = preload("res://scripts/view/world3d/settlements3d.gd")
 const SHADER := preload("res://assets/shaders/world3d/tree.gdshader")
 
 const CONIFER_HI := [9, 7]  # ярусов лап, лап в ярусе
@@ -31,6 +32,7 @@ const CONIFER_COLD := 1.6  # прибавка доли елей на едини�
 const RIVER_CLEAR := 2.5  # у реки (в её ширинах) деревьев нет
 const SQUARES := 2  # кусок делится на SQUARES² квадратов леса (у каждого своя ближняя и дальняя детализация)
 const FLOATS := 16  # чисел на дерево в буфере MultiMesh: 12 — положение, 4 — оттенок
+const CLEAR_TREES := 0.3  # на полях и дворах поселений (расчистка выше этого, settlements3d.gd) деревьев нет
 
 static var _meshes := {}
 static var _cards := {}
@@ -189,7 +191,8 @@ static func _material(part: int, tex_name: String, leaf_col: Color) -> ShaderMat
 ## Деревья куска (cx, cz) по его сетке высот grid: буферы MultiMesh по квадратам леса.
 ## Возвращает {"squares": [{"center": Vector3, "conifer": PackedFloat32Array, "broadleaf": …}], "count": int}.
 ## Координаты деревьев — относительно центра квадрата (центр — относительно угла куска).
-static func place(relief: Relief, grid: Dictionary, cx: int, cz: int) -> Dictionary:
+## settle — картинка поселений (settlements3d.gd, RGBA на клетку): на полях и дворах деревьев нет.
+static func place(relief: Relief, grid: Dictionary, cx: int, cz: int, settle := PackedByteArray()) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([relief.seed_value, cx, cz, 7919])
 	var origin := Vector2(cx * Relief.CHUNK, cz * Relief.CHUNK)
@@ -199,6 +202,7 @@ static func place(relief: Relief, grid: Dictionary, cx: int, cz: int) -> Diction
 	var count := 0
 	var cells: PackedByteArray = relief.cells
 	var steps := int(Relief.CHUNK / SPACING)
+	var clearing := Settlements3D.chunk_has_clear(settle, relief.width, relief.height, cx, cz)
 	for j in steps:
 		for i in steps:
 			var lx := (i + 0.5 + rng.randf_range(-0.45, 0.45)) * SPACING
@@ -218,6 +222,8 @@ static func place(relief: Relief, grid: Dictionary, cx: int, cz: int) -> Diction
 			if roll > chance:
 				continue
 			if ChunkMesh.grid_river_dist(grid, lx, lz) < RIVER_CLEAR:
+				continue
+			if clearing and Settlements3D.clear_at(settle, relief.width, relief.height, x, z) > CLEAR_TREES:
 				continue
 			var height := rng.randf_range(HEIGHT_MIN, HEIGHT_MAX)
 			var cold := relief.cell_value(3, x, z)
