@@ -15,7 +15,9 @@ permissions:
 env:
   # Должна совпадать с версией Godot, в которой открывают проект локально.
   GODOT_VERSION: 4.4.1
-  EXPORT_NAME: ObserverGame
+  # Игра называется Thousand Ages (#232; было Observer Game).
+  EXPORT_NAME: ThousandAges
+  LAUNCHER_NAME: ThousandAgesLauncher
 
 jobs:
   test-and-build:
@@ -74,10 +76,19 @@ jobs:
             echo "::error::В тестах лаунчера ошибки скриптов"; grep -m 5 -E -A2 "SCRIPT ERROR|Parse Error" launcher_test.log; exit 1
           fi
           mkdir -p build/launcher
-          godot --headless --path launcher --export-release "Windows Desktop" "$GITHUB_WORKSPACE/build/launcher/ObserverLauncher.exe"
+          godot --headless --path launcher --export-release "Windows Desktop" "$GITHUB_WORKSPACE/build/launcher/${LAUNCHER_NAME}.exe"
           sed -n 's/^const LAUNCHER_VERSION := \([0-9]*\).*/\1/p' launcher/scripts/release_logic.gd > build/launcher/launcher-version.txt
           if ! grep -qE '^[0-9]+$' build/launcher/launcher-version.txt; then echo "::error::Не найден LAUNCHER_VERSION"; exit 1; fi
           ls -la build/launcher
+
+      # Переходная копия игры под старым именем (#232): лаунчеры версии 1 видят только релизы с файлом
+      # ObserverGame.exe. С копией они скачивают игру как раньше и показывают «Есть новый лаунчер»
+      # (ссылка ведёт на страницу релиза). Новый лаунчер берёт ThousandAges.exe. Убрать копию, когда старых
+      # лаунчеров не останется (решает владелец).
+      - name: Compat copy for old launchers
+        run: |
+          mkdir -p build/compat
+          cp build/windows/${EXPORT_NAME}.exe build/compat/ObserverGame.exe
 
       # .exe выкладываем только для main, тегов и ручного запуска: в pull request'е экспорт лишь
       # проверяется, а файл никому не нужен и зря тратит квоту хранилища артефактов (#82).
@@ -174,12 +185,14 @@ jobs:
           make_latest: false
           body: |
             Автоматическая тестовая сборка из основной ветки — коммит ${{ github.sha }}.
-            Скачайте ObserverGame.exe ниже и запустите. Перезаписывается, когда в main меняется игра или лаунчер (коммиты только в документах её не трогают).
-            Или скачайте один раз ObserverLauncher.exe: он сам скачивает и обновляет игру (канал «Тестовая»).
+            Скачайте ThousandAges.exe ниже и запустите. Перезаписывается, когда в main меняется игра или лаунчер (коммиты только в документах её не трогают).
+            Или скачайте один раз ThousandAgesLauncher.exe: он сам скачивает и обновляет игру (канал «Тестовая»).
+            ObserverGame.exe — та же игра под старым именем, для лаунчеров старой версии.
           files: |
             build/windows/${{ env.EXPORT_NAME }}.exe
-            build/launcher/ObserverLauncher.exe
+            build/launcher/${{ env.LAUNCHER_NAME }}.exe
             build/launcher/launcher-version.txt
+            build/compat/ObserverGame.exe
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -187,6 +200,7 @@ jobs:
         with:
           files: |
             build/windows/${{ env.EXPORT_NAME }}.exe
-            build/launcher/ObserverLauncher.exe
+            build/launcher/${{ env.LAUNCHER_NAME }}.exe
             build/launcher/launcher-version.txt
+            build/compat/ObserverGame.exe
           generate_release_notes: true

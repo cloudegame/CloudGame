@@ -16,6 +16,7 @@ const Settings = preload("res://scripts/view/settings.gd")
 const SettingsPanel = preload("res://scripts/view/ui/settings_panel.gd")
 const KeysWindow = preload("res://scripts/view/ui/keys_window.gd")
 const SaveList = preload("res://scripts/view/ui/save_list.gd")
+const UiTheme = preload("res://scripts/view/ui/ui_theme.gd")
 
 const COLOR_BACKGROUND := Color("0b1d33")  # как море за картой мира
 const COLOR_GRID := Color(0.81, 0.9, 1.0, 0.07)  # градусная сетка старой карты на фоне
@@ -23,7 +24,11 @@ const COLOR_EQUATOR := Color(1.0, 0.85, 0.55, 0.12)
 const GRID_STEP := 60.0  # шаг сетки фона, пикселей
 const MENU_WIDTH := 300.0  # ширина столбца кнопок главного меню
 const FORM_WIDTH := 460.0  # ширина листа «Новый мир»
-const TITLE_SIZE := 44
+## Название игры (#232, решение владельца 25.12): «Thousand Ages», в меню — вариант B «Атлас»:
+## крупные заглавные с разрядкой.
+const GAME_TITLE := "THOUSAND AGES"
+const TITLE_SIZE := 52
+const TITLE_SPACING := 12  # разрядка букв названия, пикселей
 const COPIED_TEXT := "Скопировано: %s"
 const LOAD_TIP := "Продолжить сохранённый мир"
 const SETTINGS_TIP := "Звук, экран, клавиши, отчёт об ошибке"
@@ -121,8 +126,12 @@ func _build_title() -> Control:
 	box.add_theme_constant_override("separation", 2)
 	var title := Label.new()
 	title.theme_type_variation = "DateLabel"
-	title.text = "Observer Game"
+	title.text = GAME_TITLE
 	title.add_theme_font_size_override("font_size", TITLE_SIZE)
+	var spaced := FontVariation.new()
+	spaced.base_font = UiTheme.font(false, UiTheme.WEIGHT_SEMIBOLD)
+	spaced.spacing_glyph = TITLE_SPACING
+	title.add_theme_font_override("font", spaced)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var sub := Label.new()

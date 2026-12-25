@@ -61,7 +61,7 @@ static func info_lines() -> PackedStringArray:
 	var v := Engine.get_version_info()
 	return PackedStringArray(
 		[
-			"Отчёт об ошибке Observer Game",
+			"Отчёт об ошибке Thousand Ages",
 			"Время: %s" % Time.get_datetime_string_from_system(false, true),
 			"Версия игры: %s" % str(ProjectSettings.get_setting("application/config/version", "—")),
 			"Godot: %s" % v.get("string", ""),

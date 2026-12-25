@@ -38,6 +38,7 @@ const WorldView = preload("res://scripts/view/world_view.gd")
 const MainMenu = preload("res://scripts/view/ui/main_menu.gd")
 const Settings = preload("res://scripts/view/settings.gd")
 const SaveSlots = preload("res://scripts/view/save_slots.gd")
+const UserDirMigration = preload("res://scripts/view/user_dir_migration.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
 const ART_LAB_SCENE := "res://scenes/art_lab.tscn"
 const SHOWCASE_SCENE := "res://scenes/settlement_showcase.tscn"
@@ -95,6 +96,8 @@ func _ready() -> void:
 ## Настройки игрока (#189): громкость и качество графики (#216) — всегда, размер окна и полный экран — кроме
 ## кадров (их размер постоянный).
 func _apply_settings(args: PackedStringArray) -> void:
+	# Игра переименована (#232): сохранения и настройки — из старой папки, до первого чтения настроек.
+	UserDirMigration.run()
 	var s = Settings.current()
 	s.apply_audio()
 	s.apply_graphics(get_viewport())

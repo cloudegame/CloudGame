@@ -1,5 +1,5 @@
 extends Control
-## Окно лаунчера Observer Game (#194): проверяет релизы на GitHub, скачивает новую игру выбранного канала
+## Окно лаунчера Thousand Ages (#194): проверяет релизы на GitHub, скачивает новую игру выбранного канала
 ## («Стабильная» — последний релиз v*, «Тестовая» — nightly), показывает «что нового», запускает игру.
 ## Логика выбора версии — release_logic.gd, файлы — install_store.gd; здесь окно и сеть.
 ## Кадр без сети (для CI):  godot --path launcher -- --screenshot=/abs/path.png [--channel=test] [--offline]
@@ -7,6 +7,7 @@ extends Control
 const RL = preload("res://scripts/release_logic.gd")
 const Store = preload("res://scripts/install_store.gd")
 const FONT := preload("res://assets/fonts/Lora-Variable.ttf")
+const GAME_TITLE := "Thousand Ages"  # название игры (#232; было Observer Game)
 const FIXTURE := "res://tests/releases.json"  # пример ответа GitHub для кадра и тестов
 
 const API_TIMEOUT := 20.0  # секунд на ответ GitHub API
@@ -102,7 +103,7 @@ func _request_node(timeout: float) -> HTTPRequest:
 
 
 func _headers() -> PackedStringArray:
-	return PackedStringArray(["User-Agent: ObserverLauncher/%d" % RL.LAUNCHER_VERSION, "Accept: application/json"])
+	return PackedStringArray(["User-Agent: ThousandAgesLauncher/%d" % RL.LAUNCHER_VERSION, "Accept: application/json"])
 
 
 ## Один запрос к GitHub API при запуске (без токена — 60 запросов в час).
@@ -127,7 +128,7 @@ func _on_releases(result: int, code: int, _headers_in: PackedStringArray, body: 
 
 func _go_offline() -> void:
 	online = false
-	title_label.text = "Observer Game — нет связи"
+	title_label.text = GAME_TITLE + " — нет связи"
 	if store.game_exists():
 		status_label.text = "Нет связи с GitHub. Можно играть в установленную версию."
 	else:
@@ -155,7 +156,7 @@ func _apply_channel() -> void:
 	var lver := RL.asset(release, RL.LAUNCHER_VERSION_ASSET)
 	if not lver.is_empty():
 		http_lver.cancel_request()
-		http_lver.request(lver["url"], PackedStringArray(["User-Agent: ObserverLauncher"]))
+		http_lver.request(lver["url"], PackedStringArray(["User-Agent: ThousandAgesLauncher"]))
 	if RL.needs_update(release, store.installed_id, store.game_exists()):
 		_start_download()
 	else:
@@ -177,20 +178,20 @@ func _on_launcher_version(result: int, code: int, _h: PackedStringArray, body: P
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		return
 	if RL.launcher_outdated(RL.parse_launcher_version(body.get_string_from_utf8())):
-		var a := RL.asset(release, RL.LAUNCHER_ASSET)
+		var a := RL.launcher_asset(release)
 		launcher_link.uri = a.get("url", String(release.get("html_url", "")))
 		launcher_link.visible = true
 
 
 func _start_download() -> void:
-	var a := RL.asset(release, RL.GAME_ASSET)
+	var a := RL.game_asset(release)
 	store.discard_part()
 	http_game.download_file = store.part_path()
 	progress.value = 0.0
 	progress.visible = true
 	downloading = true
 	status_label.text = "Скачиваем %s…" % RL.version_title(release)
-	if http_game.request(a["url"], PackedStringArray(["User-Agent: ObserverLauncher"])) != OK:
+	if http_game.request(a["url"], PackedStringArray(["User-Agent: ThousandAgesLauncher"])) != OK:
 		_download_failed("запрос не отправлен")
 	_refresh_buttons()
 
@@ -198,7 +199,7 @@ func _start_download() -> void:
 func _on_game_downloaded(result: int, code: int, _h: PackedStringArray, _body: PackedByteArray) -> void:
 	downloading = false
 	progress.visible = false
-	var expected := int(RL.asset(release, RL.GAME_ASSET).get("size", 0))
+	var expected := int(RL.game_asset(release).get("size", 0))
 	var size := 0
 	var f := FileAccess.open(store.part_path(), FileAccess.READ)
 	if f:
@@ -300,7 +301,7 @@ func _build_ui() -> void:
 	margin.add_child(col)
 
 	title_label = Label.new()
-	title_label.text = "Observer Game"
+	title_label.text = GAME_TITLE
 	title_label.add_theme_font_size_override("font_size", 34)
 	col.add_child(title_label)
 
@@ -353,7 +354,7 @@ func _build_ui() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(status_label)
 	launcher_link = LinkButton.new()
-	launcher_link.text = "Есть новый лаунчер — скачать ObserverLauncher.exe"
+	launcher_link.text = "Есть новый лаунчер — скачать " + RL.LAUNCHER_ASSET
 	launcher_link.add_theme_color_override("font_color", COLOR_ACCENT)
 	launcher_link.visible = false
 	col.add_child(launcher_link)

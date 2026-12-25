@@ -8,10 +8,12 @@ const SettingsPanel = preload("res://scripts/view/ui/settings_panel.gd")
 const KeysWindow = preload("res://scripts/view/ui/keys_window.gd")
 const MainMenu = preload("res://scripts/view/ui/main_menu.gd")
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
+const UserDirMigration = preload("res://scripts/view/user_dir_migration.gd")
 
 const TEST_CFG := "user://test_settings.cfg"
 const TEST_LOGS := "user://test_logs"
 const TEST_REPORTS := "user://test_reports"
+const TEST_MIGRATION := "user://test_migration"
 
 var runner
 
@@ -28,7 +30,53 @@ func run_all() -> void:
 	test_keys_window()
 	test_error_report()
 	test_menu_pages()
+	test_user_dir_migration()
+	test_game_title()
 	_cleanup()
+
+
+## Переименование игры (#232): сохранения и настройки из старой папки ObserverGame копируются в новую
+## один раз; свои данные новой папки не затираются; старая папка остаётся.
+func test_user_dir_migration() -> void:
+	var root := ProjectSettings.globalize_path(TEST_MIGRATION)
+	_remove_tree(root)
+	var old := root.path_join(UserDirMigration.OLD_DIR_NAME)
+	var new := root.path_join("ThousandAges")
+	DirAccess.make_dir_recursive_absolute(old.path_join("saves"))
+	DirAccess.make_dir_recursive_absolute(new.path_join("logs"))  # логи новая игра пишет сразу при запуске
+	_write(old.path_join("settings.cfg"), "[display]\nquality=0\n")
+	_write(old.path_join("saves/quick.save"), "мир")
+	_write(old.path_join("saves/auto_1.save"), "мир 2")
+	_write(old.path_join("logs/godot.log"), "старый лог")
+	runner._check(UserDirMigration.migrate(old, new) == 3, "скопированы настройки и два сохранения")
+	runner._check(
+		FileAccess.get_file_as_string(new.path_join("saves/quick.save")) == "мир", "сохранение на новом месте"
+	)
+	runner._check(FileAccess.file_exists(new.path_join("settings.cfg")), "настройки на новом месте")
+	runner._check(not FileAccess.file_exists(new.path_join("logs/godot.log")), "старые логи не переносятся")
+	runner._check(FileAccess.file_exists(old.path_join("saves/quick.save")), "старая папка не тронута")
+	var s := Settings.new()
+	s.load_from(new.path_join("settings.cfg"))
+	runner._check(s.quality == 0, "перенесённые настройки читаются")
+	_write(new.path_join("saves/quick.save"), "новый мир")
+	runner._check(UserDirMigration.migrate(old, new) == 0, "второй раз не переносится")
+	runner._check(FileAccess.get_file_as_string(new.path_join("saves/quick.save")) == "новый мир", "новое не затёрто")
+	var fresh := root.path_join("Fresh")
+	DirAccess.make_dir_recursive_absolute(fresh.path_join("saves"))
+	runner._check(UserDirMigration.migrate(old, fresh) == 0, "у новой папки свои сохранения — не переносим")
+	runner._check(UserDirMigration.migrate(root.path_join("нет"), root.path_join("Empty")) == 0, "старой папки нет")
+	runner._check(UserDirMigration.migrate(new, new) == 0, "та же папка — ничего")
+	runner._check(
+		ProjectSettings.get_setting("application/config/custom_user_dir_name") == "ThousandAges", "папка игры"
+	)
+	_remove_tree(root)
+
+
+## Название игры (#232): Thousand Ages в окне, в меню и в тексте «поделиться seed».
+func test_game_title() -> void:
+	runner._check(ProjectSettings.get_setting("application/config/name") == "Thousand Ages", "название окна")
+	runner._check(MainMenu.GAME_TITLE == "THOUSAND AGES", "название в меню")
+	runner._check(ErrorReport.info_lines()[0].contains("Thousand Ages"), "название в отчёте об ошибке")
 
 
 ## Настройки сохраняются и читаются; плохие значения из файла приводятся в пределы.
@@ -185,6 +233,7 @@ func test_menu_pages() -> void:
 
 
 func _write(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	f.store_string(text)
 	f.close()
