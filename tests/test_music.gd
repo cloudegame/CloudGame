@@ -33,6 +33,7 @@ func run_all() -> void:
 	test_night_quieter()
 	test_no_volume_jumps()
 	test_settings_music_volume()
+	test_sound_lab_compiles()
 
 
 ## Треки эпох и акценты загружаются; треки — не циклы (после трека пауза), акценты — 5–20 с.
@@ -226,3 +227,9 @@ func test_settings_music_volume() -> void:
 	var s := Settings.new()
 	runner._check(s.volumes[AudioBuses.MUSIC] < 0.6, "музыка по умолчанию негромкая")
 	runner._check(s.volumes[AudioBuses.NATURE] == Settings.DEFAULT_VOLUME, "природа по умолчанию — как была")
+
+
+## Звуковая лаборатория (страницы «Живые записи» и «Музыка») собирается: ошибку в ней иначе видно только на кадрах.
+func test_sound_lab_compiles() -> void:
+	var script = load("res://scripts/view/sound_lab.gd")
+	runner._check(script is GDScript and script.can_instantiate(), "sound_lab.gd без ошибок разбора")

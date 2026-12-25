@@ -404,6 +404,7 @@ func _build_live_page() -> void:
 func _live_status() -> String:
 	var lines := ["Играет: " + (_live_now if _live_player.playing else "—")]
 	lines.append("Заменено записями: %d звуков; авторы — assets/CREDITS.md." % LiveSounds.REPLACED.size())
+	return "\n".join(lines)
 
 
 # ---------- Страница «Музыка» (#234) ----------
