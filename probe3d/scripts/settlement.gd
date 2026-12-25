@@ -49,6 +49,7 @@ const GARDENS := [
 var stats := {}
 ## Ночь (#220): в дверных проёмах — тёплый свет очага, у костра — ярче огонь. Задать до build().
 var night := false
+var placeholder_people := true  # простые фигуры-заглушки; в сцене жизни (#223) вместо них — модели
 var noise_tex: Texture2D
 var noise_normal: Texture2D
 var rng := RandomNumberGenerator.new()
@@ -77,7 +78,8 @@ func build(seed_value: int) -> void:
 		_build_garden(g[0], g[1], deg_to_rad(g[2]))
 	_build_fire(Vector2(0.5, -1.0))
 	_build_props()
-	_build_people()
+	if placeholder_people:
+		_build_people()
 	var t1 := Time.get_ticks_msec()
 	_build_grass()
 	stats["grass_ms"] = Time.get_ticks_msec() - t1

@@ -3,6 +3,7 @@
 // просвечивание (BACKLIGHT), лёгкий ветер по высоте. Края карточек — alpha scissor со сглаживанием.
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_lambert_wrap, specular_schlick_ggx;
+#include "res://shaders/life.gdshaderinc"
 
 #include "res://shaders/photo.gdshaderinc"
 
@@ -23,9 +24,12 @@ void vertex() {
 	tint = INSTANCE_CUSTOM.rgb * 2.0;
 	rel_h = clamp(VERTEX.y / model_height, 0.0, 1.0);
 	vec3 wp = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float sway = sin(TIME * 1.3 + wp.x * 0.37 + wp.z * 0.21) * wind_strength * rel_h * rel_h;
-	VERTEX.x += sway * model_height;
-	VERTEX.z += sway * 0.6 * model_height;
+	float gust = life_gust(wp);  // в порыв крона клонится по ветру и качается сильнее
+	float sway = sin(TIME * 1.3 * (1.0 + gust * 0.4) + wp.x * 0.37 + wp.z * 0.21) * wind_strength * rel_h * rel_h;
+	sway *= 1.0 + gust * 0.8;
+	vec3 lean = life_wind_local(MODEL_MATRIX) * gust * wind_strength * 1.4 * rel_h * rel_h;
+	VERTEX.x += (sway + lean.x) * model_height;
+	VERTEX.z += (sway * 0.6 + lean.z) * model_height;
 }
 
 void fragment() {
@@ -58,4 +62,5 @@ void fragment() {
 			NORMAL = -NORMAL;
 		}
 	}
+	ALBEDO *= life_cloud((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);  // тень облака (#223)
 }

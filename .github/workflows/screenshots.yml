@@ -463,6 +463,11 @@ jobs:
           shoot3d probe3d_river region --cam=128,40,215 --look=120,2,160
           shoot3d probe3d_settlement_morning settlement --light=morning
           shoot3d probe3d_settlement_night settlement_low --light=night
+          # Жизнь у поселения (#223): люди и звери с анимациями (CC0), птицы, искры, порывы ветра, тени облаков;
+          # life_crowd — замер кадра при 267 анимированных фигурах (+200 к сцене).
+          shoot3d probe3d_life life
+          shoot3d probe3d_life_fire life_fire
+          shoot3d probe3d_life_crowd life_crowd --crowd=200
           # Кусок настоящего мира (#181, --3d-probe, данные probe3d/data/region_seed5.json): три масштаба
           # и переходы — бумажная карта → рельеф поднимается из карты → регион → облака → поселение.
           shoot3d probe3d_world_map region --3d-probe --scale=map
