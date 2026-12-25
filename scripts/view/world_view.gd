@@ -30,6 +30,7 @@ const DisasterLayer = preload("res://scripts/view/disaster_layer.gd")
 const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
 const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience.gd")
+const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
 const SettlementPick = preload("res://scripts/view/audio/settlement_pick.gd")
 const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
 const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
@@ -79,7 +80,7 @@ const RIVER_SEED_SALT := 7919  # генератор сдвига точек ре
 ## 3D-карта (#217): масштабы кадра --view3d --scale=… — расстояние камеры до земли в единицах рельефа
 ## (клетка = 8 единиц); map — вся карта (бумага), far — рельеф издалека, region — регион под углом, как в пробе 3D,
 ## close — поселение вблизи (домики-макеты, #218).
-const SHOT_3D_DISTANCE := {"far": 1000.0, "region": 190.0, "close": 60.0}
+const SHOT_3D_DISTANCE := {"far": 1000.0, "region": 190.0, "close": 60.0, "inside": 60.0}
 const SHOT_3D_WARMUP_FRAMES := 3  # кадров до снимка 3D: тени и SSAO успевают обновиться
 const MEASURE_FRAMES_3D := 5  # кадров замера 3D (программная отрисовка в CI — секунды на кадр)
 
@@ -474,10 +475,34 @@ func _prepare_3d_shot(zoom_value: float, center: Vector2i) -> int:
 		camera.call("_clamp_position")
 	var t0 := Time.get_ticks_msec()
 	_sync_3d()
+	view3d.darkness = day_cycle.darkness()
 	view3d.update(0.0)
 	view3d.build_now()
+	if shot_scale_3d == "inside":
+		# поселение вблизи (#219): община у клетки кадра (--focus), без облаков; люди и звери стоят
+		var c = people_layer.selected
+		if c == null:
+			c = _community_near(Vector2i((camera.position / CELL_PX).floor()))
+		people_layer.select(null)  # карточка закрыла бы поселение
+		if c != null:
+			view3d.enter_now(c)
+			view3d.close.animate = false
+			hud.set_view_3d(true, true)
+			print("Поселение вблизи: %s" % view3d.close_summary())
 	print("3D-карта: %s" % view3d.summary())
 	return Time.get_ticks_msec() - t0
+
+
+## Живая община ближе всех к клетке cell или null.
+func _community_near(cell: Vector2i):
+	var best = null
+	var best_d := INF
+	for c in world.people.alive_communities():
+		var d := Vector2(c.cell).distance_to(Vector2(cell))
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
 
 
 ## Замер 3D-карты (--measure): кадр, треугольники, вызовы отрисовки, видеопамять, память, построение.
@@ -541,7 +566,9 @@ func _process(delta: float) -> void:
 			_update_terrain(TERRAIN_BUDGET_MS)
 		else:
 			_sync_3d()
+			view3d.darkness = day_cycle.darkness()
 			view3d.update(delta)
+			hud.set_view_3d(true, view3d.close != null)
 			people_layer.refresh_card()
 		_update_ambience(delta)
 		_update_ui_sounds()
@@ -560,8 +587,17 @@ func _update_ambience(delta: float) -> void:
 	ambience.set_biome(ambience_pick.update(WorldAmbience.sound_at(world.map, Vector2i(c.floor())), delta))
 	var heard := _update_settlement_sound()
 	var duck := SettlementAmbience.nature_duck(heard) * pause_gain(time.paused)
-	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x) * duck)
-	ambience.set_detail(WorldAmbience.detail_gain(camera.zoom.x))  # события природы — только вблизи (#222)
+	if view3d != null:
+		# 3D (#219, #222): слои по высоте камеры над землёй — над картой ветер высоты, у земли — детали;
+		# у поселения вблизи костёр и поселение звучат из своих точек (settlement_close.gd)
+		var mix := HeightMix.mix(view3d.audio_height_m())
+		ambience.set_gain(mix.bed * duck)
+		ambience.set_air(mix.air)
+		ambience.set_detail(mix.details)
+	else:
+		ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x) * duck)
+		ambience.set_air(0.0)
+		ambience.set_detail(WorldAmbience.detail_gain(camera.zoom.x))  # события природы — только вблизи (#222)
 	ambience.set_hour(day_cycle.hour)
 
 
@@ -579,6 +615,9 @@ func _update_settlement_sound() -> float:
 		add_child(settlement_sound)
 	var z := camera.zoom.x
 	var picked: Array = [null, INF]
+	if view3d != null and view3d.close != null:
+		settlement_sound.set_gain(0.0)  # вблизи поселение звучит в пространстве (#219)
+		return 0.0
 	if SettlementAmbience.zoom_gain(z) > 0.0:
 		picked = nearest_community(
 			world.people.alive_communities(),

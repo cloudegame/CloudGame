@@ -75,6 +75,9 @@
 | `textures/pine_bark_*` | кора елей | https://polyhaven.com/a/pine_bark |
 | `textures/bark_brown_02_*` | кора лиственных | https://polyhaven.com/a/bark_brown_02 |
 | `textures/mud_forest_*` | болото | https://polyhaven.com/a/mud_forest |
+| `textures/sparse_grass_*` | трава вблизи (поселение вблизи, #219) | https://polyhaven.com/a/sparse_grass |
+| `textures/brown_mud_02_*` | утоптанная земля, тропы (поселение вблизи) | https://polyhaven.com/a/brown_mud_02 |
+| `textures/farm_soil_*` | пашня, делянки (поселение вблизи) | https://polyhaven.com/a/farm_soil |
 | `foliage/broadleaf_card.png` | листва (из атласа `tree_small_02`) | https://polyhaven.com/a/tree_small_02 |
 | `foliage/fir_card.png` | хвоя (из атласа `fir_tree_01`) | https://polyhaven.com/a/fir_tree_01 |
 | `hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr` | небо и свет | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky |

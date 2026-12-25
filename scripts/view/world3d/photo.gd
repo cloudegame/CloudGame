@@ -18,10 +18,15 @@ const LAYERS := [
 	"mud_forest",  # 8 болото
 ]
 const SIZE := 1024
+## Поселение вблизи (#219, settlement_close.gd) — свой маленький массив (грузится, только когда к поселению
+## спустились): трава вблизи, утоптанная земля, пашня, песок. Номера — в settle_ground.gdshader.
+const CLOSE_LAYERS := ["sparse_grass", "brown_mud_02", "farm_soil", "coast_sand_01"]
 
 static var _albedo: Texture2DArray
 static var _normal: Texture2DArray
 static var load_ms := 0
+static var _close_albedo: Texture2DArray
+static var _close_normal: Texture2DArray
 
 
 static func _load(path: String, fill: Color) -> Image:
@@ -68,6 +73,24 @@ static func normal() -> Texture2DArray:
 static func clear_cache() -> void:
 	_albedo = null
 	_normal = null
+	_close_albedo = null
+	_close_normal = null
+
+
+## Массивы поселения вблизи (CLOSE_LAYERS) — параметрам close_albedo и close_normal материала.
+static func apply_close(mat: ShaderMaterial) -> void:
+	if _close_albedo == null:
+		var albedo: Array[Image] = []
+		var normal: Array[Image] = []
+		for n in CLOSE_LAYERS:
+			albedo.append(_load(DIR + n + "_diff_1k.jpg", Color(0.5, 0.5, 0.5)))
+			normal.append(_load(DIR + n + "_nor_gl_1k.jpg", Color(0.5, 0.5, 1.0)))
+		_close_albedo = Texture2DArray.new()
+		_close_albedo.create_from_images(albedo)
+		_close_normal = Texture2DArray.new()
+		_close_normal.create_from_images(normal)
+	mat.set_shader_parameter("close_albedo", _close_albedo)
+	mat.set_shader_parameter("close_normal", _close_normal)
 
 
 ## Отдать оба массива материалу (параметры photo_albedo и photo_normal из photo.gdshaderinc).
