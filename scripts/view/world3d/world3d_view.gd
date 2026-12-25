@@ -485,6 +485,7 @@ func update_plates() -> void:
 				}
 			)
 		)
+	plates.selected = selected
 	plates.layout(entries, avoid_rects, political)
 
 

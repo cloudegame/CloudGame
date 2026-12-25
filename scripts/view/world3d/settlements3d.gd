@@ -68,6 +68,7 @@ var props_mat: ShaderMaterial
 var smoke_mat: ShaderMaterial
 var stats := {"rebuilt": 0}  # сколько раз перестроены узлы общин
 var _months := -1
+var _settle_sig: Array = []  # от чего собрана картинка поселений (_update_settle)
 var _clear := {}  # клетка → доля расчистки 0…255 (поле или двор): от неё зависят деревья кусков
 
 
@@ -359,9 +360,27 @@ static func season_byte(m: int) -> int:
 func _update_settle() -> Array:
 	var m = world.map
 	var w: int = m.width
+	var month: int = world.calendar.month()
+	# от чего зависит картинка: места, их размер, поля и время года (не поменялось — картинку не пересобираем)
+	var sig: Array = []
+	for id in records:
+		var rec: Dictionary = records[id]
+		var c = rec.community
+		var n := fields_of(c)
+		sig.append(
+			[
+				id,
+				rec.center,
+				rec.radius,
+				n,
+				season_byte(world.people.foraging.season_month(c.cell, month)) if n > 0 else 0
+			]
+		)
+	if sig == _settle_sig:
+		return []
+	_settle_sig = sig
 	var data := PackedByteArray()
 	data.resize(w * m.height * 4)
-	var month: int = world.calendar.month()
 	var touched := {}
 	for id in records:
 		var rec: Dictionary = records[id]

@@ -19,6 +19,7 @@ const TEXT := Color(0.98, 0.94, 0.84)
 const FLAG_COLOR := Color(0.93, 0.80, 0.34)
 const STEM := Color(0.1, 0.08, 0.06, 0.55)  # тонкая черта от плашки к поселению
 const GAP := 2.0  # плашки не ближе
+const SELECT_RING := Color("ffd98a")  # обводка плашки выбранной общины (как кольцо выбора на 2D-карте)
 ## Политический режим: название под значком.
 const MARK_NAME_BELOW := 9.0
 const INK := Color("2e2a24")
@@ -29,6 +30,7 @@ const OUTLINE_PX := 4
 ## "ground": Vector2 (поселение на экране), "top": Vector2 (точка плашки на экране), "rect": Rect2}.
 var shown: Array = []
 var political := false
+var selected = null  # выбранная община: её плашка обведена
 
 
 func _init() -> void:
@@ -107,6 +109,8 @@ func _draw_plate(e: Dictionary) -> void:
 	draw_rect(Rect2(r.position + Vector2(1, 2), r.size), Color(0, 0, 0, 0.25))
 	draw_rect(r, plate)
 	draw_rect(r, col.darkened(0.6), false, 1.0)
+	if e.community == selected and selected != null:
+		draw_rect(r.grow(1.5), SELECT_RING, false, 2.0)
 	var x := r.position.x + PAD.x
 	var mid := r.position.y + r.size.y * 0.5
 	if int(e.capital) > 0:

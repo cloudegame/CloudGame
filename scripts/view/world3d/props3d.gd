@@ -20,7 +20,7 @@ const BANNER := "banner"
 const TOTEM := "totem"
 
 ## Цвета (линейные доли, как в пробе); альфа 0 — свой цвет, альфа 1 — цвет государства (STATE_TINT).
-const BRANCH := Color(0.34, 0.30, 0.20, 0.0)  # шалаш: кора и лапник
+const BRANCH := Color(0.44, 0.37, 0.24, 0.0)  # шалаш: кора и лапник
 const BRANCH_DARK := Color(0.22, 0.24, 0.14, 0.0)
 const HIDE := Color(0.60, 0.48, 0.34, 0.0)  # шкуры
 const HIDE_DARK := Color(0.30, 0.22, 0.15, 0.0)
