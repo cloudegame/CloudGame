@@ -1,6 +1,17 @@
 # Звуки игры
 
-Все звуки синтезированы кодом, генераторы — `tools/audio/`. Частота — 44,1 кГц (#222).
+Звуки синтезированы кодом (генераторы — `tools/audio/`), кроме живых записей CC0 с freesound.org (#231, список ниже).
+Частота — 44,1 кГц (#222).
+
+## Живые записи вместо синтетики (#231)
+Заменены записями (пути и имена файлов прежние — игра подхватывает их сама): наборы `events/` wolf, gull, raven,
+bird_tropic, herd, axe, fire_pop; слои поселений `settlements/` fire, livestock, chopping, dogs, children,
+voices_crowd; фоны `nature/` coast, river, rain, wind_strong; источники 3D `spatial/` fire, river.
+Сборка — `python3 tools/audio/gen_live.py` (скачивает записи с freesound.org в `tools/audio/.cache/`, проверяет
+лицензию CC0, вырезает звуки, приглушает фон записи, сводит циклы, громкость — как у прежних файлов);
+номера записей и авторы — `assets/CREDITS.md`. Прежняя синтетика этих звуков — `synth/<тот же путь>`
+(генераторы `gen_*.py` пишут её туда же); сравнить «было/стало» — страница «Живые записи» звуковой лаборатории.
+Список заменённых — `scripts/view/audio/live_sounds.gd` и `LIVE_REPLACED` в `tools/audio/synth.py`.
 
 ## nature/ — фоны природы (бесшовные циклы 30 с, стерео, 44,1 кГц, Ogg Vorbis)
 | Файл | Что звучит | Слой |
@@ -78,7 +89,7 @@
 Пресеты расстояний и шин — `scripts/view/audio/spatial_sound.gd`, слои по высоте камеры — `height_mix.gd`.
 
 Сведение и смена фонов — `scripts/view/audio/nature_ambience.gd`, шины — `default_bus_layout.tres`
-и `scripts/view/audio/audio_buses.gd`. Послушать: `godot --path . -- --sound-lab` (Tab — страницы поселений и интерфейса, наборов и 3D).
+и `scripts/view/audio/audio_buses.gd`. Послушать: `godot --path . -- --sound-lab` (Tab — страницы поселений и интерфейса, наборов и 3D, живых записей).
 
 Пересоздать звуки: `python3 tools/audio/gen_nature.py`, `gen_settlement.py`, `gen_ui.py`, `gen_events.py`, `gen_spatial.py` (нужны numpy,
 scipy и ffmpeg), затем `python3 tools/audio/check_audio.py` — длина, пик, стык цикла, писки — и

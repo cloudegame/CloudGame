@@ -17,7 +17,7 @@ import numpy as np
 import gen_nature as gn
 import gen_settlement as gs
 from gen_events import write_mono_ogg
-from synth import SR, Buf, band_noise, bubble, finish, poisson_times, slow_mod
+from synth import SR, Buf, band_noise, bubble, finish, out_dir, poisson_times, slow_mod
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_DIR = os.path.join(ROOT, "assets", "audio", "spatial")
@@ -65,7 +65,7 @@ def main(names):
             continue
         rng = np.random.default_rng(7000 + i)
         mono = to_mono(SOURCES[name](rng))
-        path = os.path.join(OUT_DIR, name + ".ogg")
+        path = os.path.join(out_dir("spatial", name), name + ".ogg")  # заменённые записями (#231) — в synth/
         write_mono_ogg(mono, path)
         print("%-11s %5.1f с  -> %s" % (name, len(mono) / SR, os.path.relpath(path, ROOT)))
 

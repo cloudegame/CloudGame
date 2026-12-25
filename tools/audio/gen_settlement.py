@@ -17,7 +17,7 @@ import numpy as np
 
 import voice as vc
 from gen_nature import write_ogg
-from synth import SR, Buf, band_noise, circ_reverb, filter_circular, finish, poisson_times, slow_mod, spaced_times
+from synth import SR, Buf, band_noise, circ_reverb, filter_circular, finish, out_dir, poisson_times, slow_mod, spaced_times
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_DIR = os.path.join(ROOT, "assets", "audio", "settlements")
@@ -380,7 +380,7 @@ def main(names):
             continue
         rng = np.random.default_rng(2000 + i)
         stereo = quiet_seam(SOUNDS[name](rng))
-        path = os.path.join(OUT_DIR, name + ".ogg")
+        path = os.path.join(out_dir("settlements", name), name + ".ogg")  # заменённые записями (#231) — в synth/
         write_ogg(stereo, path)
         print("%-12s %5.1f с  -> %s" % (name, stereo.shape[1] / SR, os.path.relpath(path, ROOT)))
 

@@ -25,7 +25,7 @@ from scipy.signal import fftconvolve
 
 import creatures as cr
 import voice as vc
-from synth import SR, bubble, filter_circular, silence, tone_sweep
+from synth import SR, bubble, filter_circular, out_dir, silence, tone_sweep
 from gen_settlement import click, modes
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -491,7 +491,7 @@ def main(names):
         if names and name not in names:
             continue
         fn, count, by_index = SETS[name]
-        folder = os.path.join(OUT_DIR, name)
+        folder = out_dir("events", name)  # заменённые живыми записями (#231) — в synth/
         os.makedirs(folder, exist_ok=True)
         for old in os.listdir(folder):  # лишние старые варианты (если их стало меньше)
             if old.endswith(".ogg") and int(old.rsplit("_", 1)[1].split(".")[0]) > count:
