@@ -20,6 +20,7 @@ uniform sampler2D lake_map : filter_linear, repeat_disable;  // 1 — клетк
 uniform vec2 map_cells = vec2(512.0, 256.0);
 uniform float cell_units = 8.0;
 uniform vec2 lake_edge = vec2(0.42, 0.5);  // край воды по доле озера под точкой
+uniform vec2 calm_far = vec2(100.0, 600.0);  // вдали рябь мельче пикселя: волны и блики гаснут (не «снег» бликов)
 
 varying vec3 world_pos;
 
@@ -34,7 +35,8 @@ void fragment() {
 	vec3 n1 = texture(wave_normal, uv1).rgb;
 	vec3 n2 = texture(wave_normal, uv2).rgb;
 	NORMAL_MAP = normalize(mix(n1, n2, 0.5));
-	NORMAL_MAP_DEPTH = 1.0;
+	float calm = smoothstep(calm_far.x, calm_far.y, -VERTEX.z);
+	NORMAL_MAP_DEPTH = mix(1.0, 0.15, calm);
 
 	// глубина воды под пикселем
 	float d = texture(depth_tex, SCREEN_UV).r;
@@ -57,11 +59,12 @@ void fragment() {
 	float bands = smoothstep(0.55, 0.75, sin(water_depth * 9.0 - t * 1.6 + fn * 5.0) * 0.5 + 0.5) * smoothstep(foam_width * 3.0, 0.1, water_depth);
 	float foam = clamp(shore * (0.5 + fn2) + bands * fn2 * 0.8, 0.0, 1.0);
 	foam *= smoothstep(0.25, 0.55, fn2 + shore * 0.5);
+	foam *= 1.0 - calm * 0.8;
 	col = mix(col, vec3(0.92, 0.95, 0.95), foam);
 
 	ALBEDO = col;
-	ROUGHNESS = mix(0.06, 0.5, foam);
+	ROUGHNESS = mix(mix(0.06, 0.3, calm), 0.5, foam);
 	METALLIC = 0.0;
-	SPECULAR = 0.6;
+	SPECULAR = mix(0.6, 0.35, calm);
 	ALPHA = smoothstep(lake_edge.x, lake_edge.y, map_bspline(lake_map, world_pos.xz / (map_cells * cell_units), map_cells).r);
 }

@@ -49,6 +49,10 @@ const CONTROLS_TIME := (
 const CONTROLS_TEXT := (
 	CONTROLS_TIME + "  Колесо — масштаб, правая кнопка или стрелки — двигать.  F5 — сохранить, F9 — загрузить"
 )
+## 3D-карта (#217): свои клавиши камеры (поворот, V — назад к 2D); стрелки и F5/F9 — как в 2D, в строку не влезают
+const CONTROLS_TEXT_3D := (
+	CONTROLS_TIME + "  Колесо — масштаб, правая кнопка — двигать, средняя или Q/R — поворот, V — 2D"
+)
 
 var time  # TimeControl
 var date_label: Label
@@ -65,6 +69,7 @@ var time_panel: PanelContainer
 var mode_panel: PanelContainer
 var info_panel: PanelContainer
 var controls_panel: PanelContainer
+var controls_label: Label  # подсказка клавиш внизу (своя для 3D-карты)
 var legend_button: Button
 var game_panel: PanelContainer  # кнопки игры слева сверху (#188)
 ## Под кнопками игры — кнопка «Графики» (#192): в верхнем ряду при ширине 1280 места нет.
@@ -335,8 +340,15 @@ func _build_info_panel() -> void:
 func _build_controls_panel() -> void:
 	controls_panel = PanelContainer.new()
 	controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	controls_panel.add_child(_label(CONTROLS_TEXT, "Caption"))
+	controls_label = _label(CONTROLS_TEXT, "Caption")
+	controls_panel.add_child(controls_label)
 	add_child(controls_panel)
+
+
+## Подсказка клавиш для 2D- или 3D-карты (#217).
+func set_view_3d(on: bool) -> void:
+	controls_label.text = CONTROLS_TEXT_3D if on else CONTROLS_TEXT
+	layout()
 
 
 func _icon_button(icon_name: String, text: String, tip: String) -> Button:

@@ -81,6 +81,8 @@ var stats := {"built": 0, "build_ms": 0.0, "build_max_ms": 0.0, "trees": 0}
 var coarse_first := true  # пустой кусок сначала строится грубо (в игре: быстрее закрыть дыру)
 var apply_budget_ms := APPLY_BUDGET_MS
 var _frame := 0
+var _fit_map_px := Vector2.ZERO  # размер 2D-карты для paper_full (set_fit)
+var _fit_margin := 1.0
 var _drag := 0  # кнопка мыши, которой тянем (0 — не тянем)
 var _wanted := {}  # Vector2i → нужная детализация (последний кадр)
 var _wanted_view := []  # камера, для которой посчитан _wanted (камера стоит — кадр не пересчитываем)
@@ -113,6 +115,8 @@ func setup(w, data, state_layer, camera2d, world_cell_px: float, view_distance :
 
 func _ready() -> void:
 	camera.make_current()
+	_refit()  # вне дерева окно было 1280×720 — теперь настоящее
+	get_viewport().size_changed.connect(_refit)
 	_apply_camera(0.0)
 
 
@@ -207,8 +211,19 @@ func zoom_for_distance(d: float) -> float:
 	return distance_for_zoom(1.0) / maxf(d, 0.001)
 
 
-## Расстояние камеры, на котором видна вся карта (масштаб 2D «карта целиком»): малый мир целиком — тоже бумага.
-func set_fit_zoom(z: float) -> void:
+## Карта целиком (масштаб 2D «карта целиком»): map_px — размер 2D-карты в пикселях, margin — доля экрана под неё.
+## Малый мир целиком — тоже бумага. Пересчитывается по реальному окну: при входе в дерево и смене размера окна.
+func set_fit(map_px: Vector2, margin: float) -> void:
+	_fit_map_px = map_px
+	_fit_margin = margin
+	_refit()
+
+
+func _refit() -> void:
+	if _fit_map_px.x <= 0.0 or _fit_map_px.y <= 0.0:
+		return
+	var screen := screen_size()
+	var z := minf(screen.x / _fit_map_px.x, screen.y / _fit_map_px.y) * _fit_margin
 	paper_full = minf(PAPER_FULL, distance_for_zoom(z) * 0.98)
 
 
@@ -400,6 +415,7 @@ func _update_chunks() -> void:
 		_start_job(r[1], r[2])
 	for key in chunks.keys():
 		if not _wanted.has(key) and _frame - int(chunks[key].seen) > UNLOAD_FRAMES:
+			stats.trees -= int(chunks[key].trees)
 			_drop(chunks[key].node)
 			chunks.erase(key)
 

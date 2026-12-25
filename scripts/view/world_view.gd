@@ -771,7 +771,7 @@ func set_view_3d(on: bool, remember := true) -> void:
 	if on:
 		view3d = World3DView.new()
 		view3d.setup(world, map_data, state_layer, camera, CELL_PX, Settings.current().view_distance())
-		view3d.set_fit_zoom(fit_zoom)
+		view3d.set_fit(_map_size_px(), FIT_MARGIN)
 		add_child(view3d)
 		camp_layer.update_view(Rect2(), camera.zoom.x, 0.0)  # стоянки вблизи и свет костров — убрать
 		view3d.update(0.0)
@@ -780,6 +780,8 @@ func set_view_3d(on: bool, remember := true) -> void:
 		view3d = null
 		camera.make_current()
 	visible = not on  # 2D-карта и её слои; панели — на своих CanvasLayer, остаются
+	if hud != null:
+		hud.set_view_3d(on)
 	labels_canvas.visible = not on
 	camera.process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
 	people_layer.set_process_unhandled_input(not on)  # клик по значкам общин — только на 2D-карте

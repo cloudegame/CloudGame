@@ -330,6 +330,15 @@ func test_view_builds_chunks() -> void:
 	for i in World3DView.UNLOAD_FRAMES + 2:
 		v.update(0.0)
 	runner._check(v.chunks.is_empty(), "куски вне кадра выгружены")
+	runner._check(v.stats.trees == 0, "деревья выгруженных кусков не считаются: %d" % v.stats.trees)
+	# «только бумага» — с расстояния, где вся карта на экране (по размеру окна, не по 2D-масштабу заранее)
+	v.set_fit(Vector2(96, 48) * CELL_PX, 0.96)
+	var scr := v.screen_size()
+	var fit := minf(scr.x / (96 * CELL_PX), scr.y / (48 * CELL_PX)) * 0.96
+	runner._check(
+		absf(v.paper_full - minf(World3DView.PAPER_FULL, v.distance_for_zoom(fit) * 0.98)) < 0.01,
+		"бумага целиком — по окну: %.1f" % v.paper_full
+	)
 	runner.root.remove_child(v)
 	v.free()
 	runner.root.remove_child(cam)

@@ -30,6 +30,8 @@ const PLAIN_HILLS := 3.2
 ## Озёра: чаша глубиной LAKE_DEPTH под уровнем озера; берег вокруг — не ниже уровня + LAKE_RIM.
 const LAKE_DEPTH := 1.8
 const LAKE_RIM := 0.5
+const LAKE_SHORE := Vector2(0.08, 0.36)  # берег опускается до LAKE_RIM над водой при такой доле озера под точкой
+const LAKE_BOWL := 0.6  # с такой доли — дно чаши (край воды — lake_edge в lake.gdshader, 0.42…0.5)
 const LAKE_NEAR := 2  # клеток вокруг озера, где берег знает уровень озера
 const NO_LAKE := -1000.0
 ## Реки (как в пробе): ширина = база + ширина в мире (доли клетки) × прибавка; русло глубиной RIVER_DEPTH.
@@ -267,7 +269,11 @@ func base_height(x: float, z: float) -> float:
 	if lvl > NO_LAKE:
 		var k := _sample(lake, x, z)
 		if k > 0.0001:
-			h = lerpf(maxf(h, lvl + LAKE_RIM), lvl - LAKE_DEPTH, smoothstep(0.3, 0.6, k))
+			# сначала берег спускается к уровню чуть выше воды (склон — вне воды), потом — чаша: так вода
+			# встречает берег у края по карте озёр при любой высоте суши, а не «лесенкой» по сетке на крутом склоне
+			var rim := lvl + LAKE_RIM
+			h = lerpf(maxf(h, rim), rim, smoothstep(LAKE_SHORE.x, LAKE_SHORE.y, k))
+			h = lerpf(h, lvl - LAKE_DEPTH, smoothstep(LAKE_SHORE.y, LAKE_BOWL, k))
 	return h
 
 
