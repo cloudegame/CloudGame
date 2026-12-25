@@ -80,7 +80,7 @@ const LAYOUT_DWELLING := {
 	Props3D.MAZANKA: "mazanka",
 }
 ## Цвета моделей props3d подобраны для макетов издалека; вблизи они слишком светлые — × PROP_SHADE.
-const PROP_SHADE := 0.62
+const PROP_SHADE := 0.45
 const FENCE_POST_M := 1.1  # высота кола плетня
 const FENCE_STEP_M := 1.3  # шаг кольев плетня
 ## Лес: сетка посадки TREE_STEP метров, высота дерева — TREE_M × высота модели; на поляне (CLEAR_M от середины
@@ -92,7 +92,7 @@ const TREE_KEEP_M := 3.5
 const LONE_TREE := 0.03
 const MAX_TREES := 2200
 const TREE_SQUARE_M := 65.0  # квадраты леса (у каждого своя ближняя и дальняя детализация)
-const TREE_HI_M := 85.0  # ближе — подробные деревья с тенью
+const TREE_HI_M := 70.0  # ближе — подробные деревья с тенью
 const TREE_FAR_M := 700.0
 ## Люди: фигура на PEOPLE_PER_FIGURE человек, не больше MAX_FIGURES; днём у огня сидят DAY_SITTERS,
 ## ночью NIGHT_SITTERS, остальные спят у входов. Скорость шага — WALK_SPEED м/с, у места работы — WORK_STAY с.
@@ -963,6 +963,7 @@ func _tree_node(tk: String, hi: bool, list: Array, c: Vector3) -> MultiMeshInsta
 	if hi:
 		mmi.visibility_range_end = TREE_HI_M * view_mul
 	else:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # вдали тень дерева не видна
 		mmi.visibility_range_begin = TREE_HI_M * view_mul
 		mmi.visibility_range_end = TREE_FAR_M * view_mul
 	return mmi
