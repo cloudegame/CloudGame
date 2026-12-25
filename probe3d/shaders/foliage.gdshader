@@ -2,6 +2,7 @@
 // мягкая «просвечивающая» листва (обёрнутый свет) и лёгкий ветер по высоте.
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_lambert_wrap, specular_schlick_ggx;
+#include "res://shaders/life.gdshaderinc"
 
 uniform float wind_strength = 0.03;
 uniform float ao_bottom = 0.55;  // затенение низа кроны
@@ -21,9 +22,12 @@ void vertex() {
 	rel_h = clamp(VERTEX.y / model_height, 0.0, 1.0);
 	mpos = VERTEX + INSTANCE_CUSTOM.rgb * 13.0;
 	vec3 wp = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float sway = sin(TIME * 1.3 + wp.x * 0.37 + wp.z * 0.21) * wind_strength * rel_h * rel_h;
-	VERTEX.x += sway * model_height;
-	VERTEX.z += sway * 0.6 * model_height;
+	float gust = life_gust(wp);  // в порыв крона клонится по ветру и качается сильнее
+	float sway = sin(TIME * 1.3 * (1.0 + gust * 0.4) + wp.x * 0.37 + wp.z * 0.21) * wind_strength * rel_h * rel_h;
+	sway *= 1.0 + gust * 0.8;
+	vec3 lean = life_wind_local(MODEL_MATRIX) * gust * wind_strength * 1.4 * rel_h * rel_h;
+	VERTEX.x += (sway + lean.x) * model_height;
+	VERTEX.z += (sway * 0.6 + lean.z) * model_height;
 }
 
 void fragment() {
@@ -40,4 +44,5 @@ void fragment() {
 	ROUGHNESS = mix(0.85, 0.78, leaf);
 	SPECULAR = 0.25;
 	BACKLIGHT = vec3(0.12, 0.15, 0.05) * leaf;
+	ALBEDO *= life_cloud((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);  // тень облака (#223)
 }
