@@ -3,7 +3,7 @@
 Запуск из корня проекта:
     python3 tools/audio/gen_nature.py            # все звуки
     python3 tools/audio/gen_nature.py forest rain  # только выбранные
-Результат: assets/audio/nature/<имя>.ogg (стерео, 32 кГц, Ogg Vorbis), бесшовные циклы.
+Результат: assets/audio/nature/<имя>.ogg (стерео, 44,1 кГц, Ogg Vorbis), бесшовные циклы.
 Нужны numpy и ffmpeg (с libvorbis). Проверка: python3 tools/audio/check_audio.py.
 
 Каждый звук задаётся рецептом ниже; seed фиксирован, поэтому файлы пересоздаются одинаково.
@@ -37,7 +37,7 @@ from synth import (
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_DIR = os.path.join(ROOT, "assets", "audio", "nature")
 LOOP_SECONDS = 30.0
-OGG_QUALITY = "3"  # качество Vorbis (0–10): ~80–110 кбит/с для стерео 32 кГц
+OGG_QUALITY = "3"  # качество Vorbis (0–10): ~80–110 кбит/с для стерео 44,1 кГц
 
 # Целевая громкость (RMS, dBFS): фоны биомов громче, слои времени суток и погоды тише —
 # окончательный баланс задаётся в Godot (scripts/view/audio/nature_ambience.gd).
@@ -349,6 +349,86 @@ def wind_strong(rng):
     return finish(buf, RMS_LAYER + 2.0)
 
 
+# ---------------------------------------------------------------- новые биомы (#222): только база,
+# живность звучит отдельными событиями (assets/audio/events/, scripts/view/audio/biome_soundscape.gd).
+
+
+def jungle(rng):
+    """Джунгли: влажный тёплый воздух, мягкий шелест крупной листвы, ровный звон насекомых, капель."""
+    buf = Buf(LOOP_SECONDS)
+    n = buf.n
+    l, r, env = wind_bed(rng, n, 80, 400, 0.05, 0.35)
+    buf.add_bed(l, r, 0.35)
+    leaves_env = np.exp(0.8 * slow_mod(rng, n, 0.09)) * env
+    buf.add_bed(band_noise(rng, n, 700, 4000, tilt=-4) * leaves_env, band_noise(rng, n, 700, 4000, tilt=-4) * leaves_env, 0.3)
+    # Звон насекомых: несколько «голосов» с несущей 3–7 кГц и медленным нарастанием, каждый со своей стороны.
+    for _ in range(6):
+        carrier = rng.uniform(3000, 7000)
+        rate = rng.uniform(30, 90)
+        t = np.arange(n) / SR
+        pulses = 0.6 + 0.4 * np.sin(2 * np.pi * round(rate * LOOP_SECONDS) / LOOP_SECONDS * t)
+        tone = filter_circular(rng.standard_normal(n), carrier * 0.95, carrier * 1.05, order=3)
+        tone /= np.sqrt(np.mean(tone**2)) + 1e-12
+        swell = np.exp(0.8 * slow_mod(rng, n, 0.05))
+        p = rng.uniform(-0.9, 0.9)
+        buf.data[0] += 0.05 * tone * pulses * swell * np.cos((p + 1) * np.pi / 4)
+        buf.data[1] += 0.05 * tone * pulses * swell * np.sin((p + 1) * np.pi / 4)
+    drips = Buf(LOOP_SECONDS)
+    for t in poisson_times(rng, n, 1.2):
+        drips.place(bubble(rng.uniform(1100, 2400), rng.uniform(0.02, 0.04), rise=2.0), t, rng.uniform(0.05, 0.2), rng.uniform(-0.9, 0.9))
+    distant(rng, drips, lo=600, hi=8000, t60=1.2, wet=0.5, dry=0.7)
+    mix(buf, drips, 1.0)
+    return finish(buf, RMS_BED)
+
+
+def savanna(rng):
+    """Саванна: тёплый ветер по высокой сухой траве, далёкий ровный стрёкот, простор."""
+    buf = Buf(LOOP_SECONDS)
+    n = buf.n
+    l, r, env = wind_bed(rng, n, 300, 2400, 0.07, 0.5, tilt=-3)
+    buf.add_bed(l, r, 0.5)
+    buf.add_bed(*wind_bed(rng, n, 50, 200, 0.04, 0.4)[:2], 0.35)
+    bugs = Buf(LOOP_SECONDS)
+    for _ in range(4):
+        g = rng.uniform(0.1, 0.3)
+        p = rng.uniform(-0.9, 0.9)
+        for t in spaced_times(rng, n, rng.uniform(4.0, 8.0), jitter=0.35):
+            bugs.place(cr.grasshopper_buzz(rng, rng.uniform(1.5, 3.5)), t, gain=g, pan=p)
+    distant(rng, bugs, lo=3000, hi=10000, t60=1.0, wet=0.4, dry=0.6)
+    mix(buf, bugs, 1.0)
+    return finish(buf, RMS_BED)
+
+
+def desert(rng):
+    """Пустыня: почти тишина — низкий гул ветра и шорох песка в порывах."""
+    buf = Buf(LOOP_SECONDS)
+    n = buf.n
+    l, r, env = wind_bed(rng, n, 35, 180, 0.04, 0.9)
+    buf.add_bed(l, r, 0.8)
+    sand_env = np.maximum(env - 0.8, 0.0) ** 1.5 + 0.05
+    buf.add_bed(band_noise(rng, n, 2000, 8000, tilt=-2) * sand_env, band_noise(rng, n, 2000, 8000, tilt=-2) * np.roll(sand_env, int(0.3 * SR)), 0.35)
+    return finish(buf, RMS_BED - 2.0)
+
+
+def mountain(rng):
+    """Горы: ветер на высоте — гулкий, с завыванием в скалах и долгим эхом."""
+    buf = Buf(LOOP_SECONDS)
+    n = buf.n
+    gust = slow_mod(rng, n, 0.06)
+    env = np.exp(0.8 * gust)
+    for ch in range(2):
+        body = band_noise(rng, n, 50, 600, tilt=-2)
+        fc = 700 * np.exp(0.4 * gust + 0.1 * slow_mod(rng, n, 0.3))
+        howl = svf_bandpass(rng.standard_normal(n), fc, 18.0)
+        howl /= np.sqrt(np.mean(howl**2)) + 1e-12
+        buf.data[ch] += env * (0.8 * body + 0.15 * howl)
+    hollow = Buf(LOOP_SECONDS)
+    hollow.data[:] = buf.data
+    distant(rng, hollow, lo=80, hi=2500, t60=3.0, wet=0.9, dry=0.0)
+    mix(buf, hollow, 0.5)
+    return finish(buf, RMS_BED)
+
+
 SOUNDS = {
     # биомы
     "forest": forest,
@@ -367,6 +447,11 @@ SOUNDS = {
     # погода
     "rain": rain,
     "wind_strong": wind_strong,
+    # новые биомы (#222) — в конце, чтобы seed прежних звуков не сдвинулся
+    "jungle": jungle,
+    "savanna": savanna,
+    "desert": desert,
+    "mountain": mountain,
 }
 
 

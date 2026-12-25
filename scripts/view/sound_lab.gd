@@ -1,19 +1,26 @@
 extends Control
-## Звуковая лаборатория (этап K): две страницы.
+## Звуковая лаборатория (этап K): три страницы.
 ##   «Природа» — фоны биомов, время суток, погода и шины звука (#31).
 ##   «Поселения и интерфейс» — звуки стоянок и поселений по эпохе, занятиям, размеру, часу
 ##   и масштабу камеры, сведение с природой, звуки интерфейса (#159).
+##   «Наборы и 3D» — наборы звуков-событий с вариантами, события биома поверх фона, слои по высоте
+##   камеры и пресеты источников в пространстве (#222).
 ## Запуск:   godot --path . -- --sound-lab
 ## Скриншот: godot --path . -- --sound-lab --screenshot=res://shots/sound_lab.png
 ##           [--biome=swamp] [--hour=22] [--weather=rain]
 ##           [--view=settlements] [--era=farmers] [--pop=150] [--zoom=6] [--jobs=herders]
-## Клавиши: Tab — другая страница; 1–9 — биом, T — следующее время суток, W — погода.
+##           [--view=sets] [--height=40]
+## Клавиши: Tab — следующая страница; 1–9 — биом, B — следующий биом, T — время суток, W — погода.
 ## Звуки лежат в assets/audio/, генераторы — tools/audio/.
 
 const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience.gd")
 const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
+const SoundBank = preload("res://scripts/view/audio/sound_bank.gd")
+const BiomeSoundscape = preload("res://scripts/view/audio/biome_soundscape.gd")
+const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
+const SpatialSound = preload("res://scripts/view/audio/spatial_sound.gd")
 
 const BIOME_NAMES := {
 	"forest": "Лес",
@@ -25,6 +32,10 @@ const BIOME_NAMES := {
 	"river": "Река",
 	"lake": "Озеро",
 	"ocean": "Открытое море",
+	"jungle": "Джунгли",
+	"savanna": "Саванна",
+	"desert": "Пустыня",
+	"mountain": "Горы",
 }
 const PHASE_NAMES := {"morning": "Утро", "day": "День", "evening": "Вечер", "night": "Ночь"}
 const PHASE_HOURS := {"morning": 6.0, "day": 13.0, "evening": 20.0, "night": 1.0}
@@ -87,6 +98,10 @@ const BIOME_COLORS := {
 	"river": Color(0.3, 0.5, 0.55),
 	"lake": Color(0.36, 0.55, 0.6),
 	"ocean": Color(0.2, 0.36, 0.5),
+	"jungle": Color(0.16, 0.38, 0.2),
+	"savanna": Color(0.7, 0.6, 0.3),
+	"desert": Color(0.8, 0.68, 0.45),
+	"mountain": Color(0.5, 0.5, 0.52),
 }
 ## Фон страницы поселений по эпохе: от тёмной земли стоянки к светлой глине поселения.
 const ERA_COLORS := {
@@ -101,6 +116,31 @@ const PHASE_TINT := {
 	"evening": Color(0.85, 0.65, 0.55),
 	"night": Color(0.3, 0.33, 0.5),
 }
+## Наборы событий по-русски (страница «Наборы и 3D»).
+const SET_NAMES := {
+	"footstep": "шаги",
+	"axe": "топор",
+	"fire_pop": "треск костра",
+	"branch_crack": "треск ветки",
+	"voice": "голоса",
+	"herd": "стадо",
+	"bird_song": "певчие птицы",
+	"bird_tropic": "птицы тропиков",
+	"raven": "ворон",
+	"eagle": "орёл",
+	"gull": "чайки",
+	"owl": "сова",
+	"wolf": "волк",
+	"frog": "лягушки",
+	"insect": "цикады",
+	"fish_splash": "плеск рыбы",
+	"water_drip": "капель",
+	"pebbles": "осыпь камней",
+	"sand_gust": "песок в порыве",
+	"thunder": "гром",
+}
+const PAGES := ["nature", "settlements", "sets"]
+const HEIGHT_MAX := 3000.0  # высота камеры на ползунке витрины, м
 const LEVEL_BAR_WIDTH := 24  # символов в полоске уровня
 const POP_MIN := 5.0  # люди на ползунке витрины
 const POP_MAX := 500.0
@@ -116,6 +156,7 @@ var era := "clan"
 var population := 25.0
 var zoom := 6.0
 var jobs := "era"
+var height := 40.0  # высота камеры над землёй, м (страница «Наборы и 3D»)
 var _background: ColorRect
 var _pages := {}  # страница -> PanelContainer
 var _statuses := {}  # страница -> Label
@@ -137,7 +178,7 @@ func _ready() -> void:
 		elif arg.begins_with("--weather="):
 			start_weather = arg.get_slice("=", 1)
 		elif arg.begins_with("--view="):
-			page = "settlements" if arg.get_slice("=", 1) == "settlements" else "nature"
+			page = arg.get_slice("=", 1) if arg.get_slice("=", 1) in PAGES else "nature"
 		elif arg.begins_with("--era="):
 			era = arg.get_slice("=", 1) if ERA_NAMES.has(arg.get_slice("=", 1)) else era
 		elif arg.begins_with("--pop="):
@@ -146,6 +187,8 @@ func _ready() -> void:
 			zoom = clampf(arg.get_slice("=", 1).to_float(), ZOOM_MIN, ZOOM_MAX)
 		elif arg.begins_with("--jobs="):
 			jobs = arg.get_slice("=", 1) if JOB_PRESETS.has(arg.get_slice("=", 1)) else jobs
+		elif arg.begins_with("--height="):
+			height = clampf(arg.get_slice("=", 1).to_float(), 0.0, HEIGHT_MAX)
 
 	ambience = NatureAmbience.new()
 	add_child(ambience)
@@ -164,6 +207,7 @@ func _ready() -> void:
 	add_child(_background)
 	_build_nature_page()
 	_build_settlement_page()
+	_build_sets_page()
 	_show_page(page)
 
 	if shot_path != "":
@@ -172,18 +216,27 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	var status: Label = _statuses[page]
-	status.text = _nature_status() if page == "nature" else _settlement_status()
+	match page:
+		"nature":
+			status.text = _nature_status()
+		"settlements":
+			status.text = _settlement_status()
+		_:
+			status.text = _sets_status()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if event.keycode == KEY_TAB:
-		_on_page("settlements" if page == "nature" else "nature")
+		_on_page(PAGES[(PAGES.find(page) + 1) % PAGES.size()])
 		return
 	var idx: int = event.keycode - KEY_1
 	if idx >= 0 and idx < NatureAmbience.BIOMES.size():
 		_on_biome(NatureAmbience.BIOMES[idx])
+	elif event.keycode == KEY_B:
+		var biomes := NatureAmbience.BIOMES
+		_on_biome(biomes[(biomes.find(ambience.biome) + 1) % biomes.size()])
 	elif event.keycode == KEY_T:
 		var phases := NatureAmbience.PHASES
 		_on_phase(phases[(phases.find(ambience.phase) + 1) % phases.size()])
@@ -198,15 +251,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func _build_nature_page() -> void:
 	var box := _page("nature")
 	box.add_child(_label("Звуковая лаборатория — природа", 24))
-	var hint := "1–9 — биом, T — время суток, W — погода, Tab — поселения. Переходы плавные (%d с)."
+	var hint := "1–9, B — биом, T — время суток, W — погода, Tab — поселения. Переходы плавные (%d с)."
 	box.add_child(_label(hint % NatureAmbience.FADE_SECONDS, 14))
 
 	box.add_child(_label("Биом", 16))
-	var biome_row := HBoxContainer.new()
-	box.add_child(biome_row)
-	for i in NatureAmbience.BIOMES.size():
-		var b: String = NatureAmbience.BIOMES[i]
-		biome_row.add_child(_button("%d. %s" % [i + 1, BIOME_NAMES[b]], _on_biome.bind(b)))
+	box.add_child(_biome_row())
 
 	box.add_child(_label("Время суток", 16))
 	var phase_row := HBoxContainer.new()
@@ -273,6 +322,70 @@ func _build_settlement_page() -> void:
 	box.add_child(_status_label("settlements", 13))
 
 
+# ---------- Страница «Наборы и 3D» (#222) ----------
+
+
+func _build_sets_page() -> void:
+	var box := _page("sets")
+	box.add_child(_label("Звуковая лаборатория — наборы звуков и 3D", 24))
+	var hint := "Фон биома + случайные события; у каждого звука 4–8 вариантов. Кнопка набора — следующий вариант."
+	box.add_child(_label(hint, 14))
+	box.add_child(_biome_row())
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	row.add_child(_label("Высота камеры, м (0–%d):" % HEIGHT_MAX, 14))
+	row.add_child(_slider(0.0, HEIGHT_MAX, 5.0, height, _on_height))
+	row.add_child(_label("   час:", 14))
+	row.add_child(_hour_slider())
+	box.add_child(_label("Наборы событий (кнопка — следующий вариант)", 16))
+	var sets_row := HFlowContainer.new()
+	box.add_child(sets_row)
+	for set_name in SoundBank.SETS:
+		var text := "%s ×%d" % [SET_NAMES.get(set_name, set_name), SoundBank.count_of(set_name)]
+		sets_row.add_child(_button(text, _on_set.bind(set_name), false))
+	box.add_child(_status_label("sets", 13))
+
+
+func _biome_row() -> HFlowContainer:
+	var biome_row := HFlowContainer.new()
+	for i in NatureAmbience.BIOMES.size():
+		var b: String = NatureAmbience.BIOMES[i]
+		var key := str(i + 1) + ". " if i < 9 else ""
+		biome_row.add_child(_button(key + BIOME_NAMES[b], _on_biome.bind(b)))
+	return biome_row
+
+
+func _sets_status() -> String:
+	var events := ambience.events
+	var mix := HeightMix.mix(height)
+	var scape := events.soundscape
+	var now := [BIOME_NAMES[ambience.biome], PHASE_NAMES[ambience.phase], _clock(), WEATHER_NAMES[ambience.weather]]
+	var lines := ["Сейчас: %s · %s (%s) · %s" % now]
+	var echo := BiomeSoundscape.echo_kind(ambience.biome)
+	var echo_name: String = {"forest": "лесное эхо", "mountain": "горное эхо", "": "без эха"}[echo]
+	lines.append("События идут на шину %s (%s)" % [events.bus_for(ambience.biome), echo_name])
+	var mix_args := [height, mix["bed"] * 100, mix["details"] * 100, mix["air"] * 100]
+	lines.append("Высота %4d м: фон %3d%% · детали %3d%% · ветер высоты %3d%%" % mix_args)
+	lines.append("")
+	lines.append("События биома (в минуту сейчас):")
+	var parts: Array = []
+	for set_name in scape.active_sets():
+		var rate := scape.rate_of(set_name)
+		if rate > 0.0:
+			parts.append("%s %.1f" % [SET_NAMES.get(set_name, set_name), rate])
+	lines.append("  " + (" · ".join(parts) if not parts.is_empty() else "сейчас тихо"))
+	var last := ", ".join(events.last_events) if not events.last_events.is_empty() else "—"
+	lines.append("Прозвучало: %d · последние: %s" % [events.played, last])
+	lines.append("")
+	lines.append("Фон: %s %s" % [ambience.biome, _bar(ambience.level_of(ambience.biome))])
+	lines.append("")
+	lines.append("Источники в 3D (единица = 1 м): полная громкость до / тишина дальше · шина")
+	for kind in SpatialSound.PRESETS:
+		var p: Dictionary = SpatialSound.PRESETS[kind]
+		lines.append("  %-10s %4d м / %4d м · %s" % [kind, p["unit_size"], p["max_distance"], p["bus"]])
+	return "\n".join(lines)
+
+
 # ---------- Общие части ----------
 
 
@@ -282,7 +395,7 @@ func _page(page_name: String) -> VBoxContainer:
 	panel.custom_minimum_size = Vector2(1240, 0)
 	add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10 if page_name == "nature" else 8)
+	box.add_theme_constant_override("separation", 10 if page_name == "nature" else 7)
 	panel.add_child(box)
 	_pages[page_name] = panel
 	return box
@@ -385,6 +498,12 @@ func _update_mix() -> void:
 		g = SettlementAmbience.audible_gain(zoom, 0.0, population)
 	settlement.set_gain(g)
 	ambience.set_gain(SettlementAmbience.nature_duck(g))
+	# Страница наборов: слои по высоте камеры (HeightMix); на других — фон и события в полную силу.
+	var mix := HeightMix.mix(height if page == "sets" else 0.0)
+	ambience.set_air(mix["air"])
+	ambience.set_detail(mix["details"])
+	if page == "sets":
+		ambience.set_gain(mix["bed"])
 
 
 func _update_background() -> void:
@@ -450,6 +569,17 @@ func _on_population(value: float) -> void:
 func _on_zoom(value: float) -> void:
 	zoom = value
 	_update_mix()
+
+
+func _on_height(value: float) -> void:
+	height = value
+	_update_mix()
+
+
+## Сыграть следующий вариант набора: со случайной стороны, неподалёку.
+func _on_set(set_name: String) -> void:
+	var pan := randf_range(-0.8, 0.8)
+	ambience.events.play_event({"set": set_name, "pan": pan, "volume_db": BiomeSoundscape.distance_db(0.3)})
 
 
 func _on_ui(event: String) -> void:

@@ -23,7 +23,7 @@ import sys
 import numpy as np
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SR = 32000
+SR = 44100  # декодируем на частоте файлов (#222)
 MIN_SEC = 20.0
 MAX_SEC = 60.0
 PEAK_LIMIT_DB = -1.0
@@ -34,6 +34,12 @@ CLICK_PERCENTILE = 99.0
 UI_DIR = "ui"  # папка коротких звуков интерфейса
 UI_MIN_SEC = 0.03
 UI_MAX_SEC = 2.5
+EVENTS_DIR = "events"  # наборы звуков-событий (#222): assets/audio/events/<набор>/<набор>_N.ogg
+EVENT_MIN_SEC = 0.05
+EVENT_MAX_SEC = 8.0
+EVENT_MIN_VARIANTS = 4  # у каждого набора 4–8 вариантов
+EVENT_MAX_VARIANTS = 8
+SET_RMS_SPREAD_DB = 3.0  # варианты одного набора по громкости звучащей части различаются не больше
 UI_EDGE_SEC = 0.0001  # первые и последние 3 отсчёта: звук начинается и кончается с нуля
 UI_EDGE_DB = -40.0
 SQUEAL_FREQ = 9000.0
@@ -53,8 +59,19 @@ def db(x):
     return 20 * np.log10(max(x, 1e-12))
 
 
+def is_event(path):
+    return os.path.basename(os.path.dirname(os.path.dirname(path))) == EVENTS_DIR
+
+
+def active_rms(x):
+    """Громкость звучащей части (отсчёты не тише пика больше чем на 30 дБ), dBFS."""
+    mono = np.abs(x).max(axis=0)
+    act = mono[mono > mono.max() * 10 ** (-30 / 20)]
+    return db(np.sqrt(np.mean(act**2)))
+
+
 def check_one_shot(path):
-    """Короткий звук интерфейса: длина, пик, тихие края, писки."""
+    """Короткий звук (интерфейс, событие): длина, пик, тихие края, писки."""
     x = decode(path)
     problems = []
     n = x.shape[1]
@@ -62,8 +79,9 @@ def check_one_shot(path):
     if not np.all(np.isfinite(x)):
         problems.append("есть NaN/inf")
     peak = db(np.max(np.abs(x)))
-    if not UI_MIN_SEC <= sec <= UI_MAX_SEC:
-        problems.append("длина %.2f с вне %.2f–%.1f с" % (sec, UI_MIN_SEC, UI_MAX_SEC))
+    lo, hi = (EVENT_MIN_SEC, EVENT_MAX_SEC) if is_event(path) else (UI_MIN_SEC, UI_MAX_SEC)
+    if not lo <= sec <= hi:
+        problems.append("длина %.2f с вне %.2f–%.1f с" % (sec, lo, hi))
     if peak > PEAK_LIMIT_DB:
         problems.append("пик %.1f dBFS выше %.0f" % (peak, PEAK_LIMIT_DB))
     edge = int(UI_EDGE_SEC * SR)
@@ -104,7 +122,7 @@ def squeal_problem(x):
 
 
 def check(path):
-    if os.path.basename(os.path.dirname(path)) == UI_DIR:
+    if os.path.basename(os.path.dirname(path)) == UI_DIR or is_event(path):
         return check_one_shot(path)
     x = decode(path)
     problems = []
@@ -175,8 +193,32 @@ def main():
             for p in problems:
                 print("     - " + p)
             bad += bool(problems)
+    bad += check_event_sets(folder)
     print("Файлов с замечаниями: %d" % bad)
     sys.exit(1 if bad else 0)
+
+
+def check_event_sets(folder):
+    """Наборы событий: 4–8 вариантов, громкость вариантов ровная. Возвращает число наборов с замечаниями."""
+    root = folder if os.path.basename(folder) == EVENTS_DIR else os.path.join(folder, EVENTS_DIR)
+    if not os.path.isdir(root):
+        return 0
+    bad = 0
+    for set_name in sorted(os.listdir(root)):
+        d = os.path.join(root, set_name)
+        files = sorted(f for f in os.listdir(d) if f.endswith(".ogg"))
+        levels = [active_rms(decode(os.path.join(d, f))) for f in files]
+        spread = max(levels) - min(levels) if levels else 0.0
+        problems = []
+        if not EVENT_MIN_VARIANTS <= len(files) <= EVENT_MAX_VARIANTS:
+            problems.append("вариантов %d, нужно %d–%d" % (len(files), EVENT_MIN_VARIANTS, EVENT_MAX_VARIANTS))
+        if spread > SET_RMS_SPREAD_DB:
+            problems.append("громкость вариантов различается на %.1f дБ" % spread)
+        print("%sнабор %-13s %d вар.  громкость %.1f…%.1f dBFS" % ("!! " if problems else "OK ", set_name, len(files), min(levels), max(levels)))
+        for p in problems:
+            print("     - " + p)
+        bad += bool(problems)
+    return bad
 
 
 if __name__ == "__main__":

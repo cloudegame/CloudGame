@@ -12,11 +12,19 @@ const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
 const SettlementPick = preload("res://scripts/view/audio/settlement_pick.gd")
 const WorldView = preload("res://scripts/view/world_view.gd")
 const GameWorld = preload("res://scripts/sim/game_world.gd")
+const SoundBank = preload("res://scripts/view/audio/sound_bank.gd")
+const BiomeSoundscape = preload("res://scripts/view/audio/biome_soundscape.gd")
+const NatureEvents = preload("res://scripts/view/audio/nature_events.gd")
+const SpatialSound = preload("res://scripts/view/audio/spatial_sound.gd")
+const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
 
 const AUDIO_ROOT := "res://assets/audio"
 const MIN_LOOP_SEC := 20.0
 const MAX_LOOP_SEC := 60.0
 const UI_MAX_SEC := 2.5  # звуки интерфейса — короткие
+const EVENT_MAX_SEC := 8.0  # звуки-события (#222) — короткие, не циклы
+const MIN_VARIANTS := 4  # у каждого повторяющегося звука 4–8 вариантов (#222)
+const MAX_VARIANTS := 8
 ## Плавность (#200): за кадр (1/60 с) громкость любого звука (в долях полной, амплитуда) меняется не больше
 ## этого — при любых скачках масштаба камеры, смене биома, поселения, часа суток, паузе и запуске.
 const FRAME := 1.0 / 60.0
@@ -53,6 +61,15 @@ func run_all() -> void:
 	test_no_volume_jumps_nature()
 	test_no_volume_jumps_settlement()
 	test_slow_day_night()
+	test_event_sets()
+	test_bank_no_repeat()
+	test_soundscape_tables()
+	test_soundscape_rates()
+	test_soundscape_weather()
+	test_echo_buses()
+	test_spatial_sources()
+	test_height_mix()
+	test_new_biomes_and_detail()
 
 
 ## Все аудиофайлы проекта загружаются, фоны природы — бесшовные циклы нужной длины.
@@ -77,6 +94,14 @@ func test_all_audio_files_load() -> void:
 			)
 			if stream is AudioStreamOggVorbis:
 				runner._check(stream.loop, "фон зациклен при импорте: " + path)
+		elif path.begins_with(SoundBank.EVENTS_DIR):
+			runner._check(length <= EVENT_MAX_SEC, "событие %s короткое (%.2f с)" % [path, length])
+			if stream is AudioStreamOggVorbis:
+				runner._check(not stream.loop, "событие не зациклено: " + path)
+		elif path.begins_with(SpatialSound.SPATIAL_DIR):
+			runner._check(
+				length >= MIN_LOOP_SEC and length <= MAX_LOOP_SEC, "источник %s длиной %.1f с" % [path, length]
+			)
 
 
 ## Каждый звук, который включает микшер природы, есть на диске.
@@ -97,7 +122,8 @@ func test_buses() -> void:
 		var idx := AudioServer.get_bus_index(bus_name)
 		runner._check(idx != -1, "есть шина " + bus_name)
 		if idx != -1:
-			runner._check(AudioServer.get_bus_send(idx) == &"Master", "шина %s уходит в Master" % bus_name)
+			var send: String = AudioBuses.SEND.get(bus_name, "Master")
+			runner._check(AudioServer.get_bus_send(idx) == StringName(send), "шина %s уходит в %s" % [bus_name, send])
 	var layout = load("res://default_bus_layout.tres")
 	runner._check(layout is AudioBusLayout, "раскладка шин default_bus_layout.tres загружается")
 	AudioBuses.set_volume(AudioBuses.MUSIC, 0.5)
@@ -563,3 +589,201 @@ func test_slow_day_night() -> void:
 	var night := amb.level_of("night")
 	runner._check(night > 0.05 and night < 0.6, "через 10 с сверчки слышны лишь отчасти (%.2f)" % night)
 	amb.free()
+
+
+# ---------------------------------------------------------------- наборы, слои биомов, 3D (#222)
+
+
+## У каждого набора 4–8 вариантов, все файлы на месте, лишних нет.
+func test_event_sets() -> void:
+	for set_name in SoundBank.SETS:
+		var count := SoundBank.count_of(set_name)
+		runner._check(count >= MIN_VARIANTS and count <= MAX_VARIANTS, "у набора %s %d вариантов" % [set_name, count])
+		for i in count:
+			var path := SoundBank.path_of(set_name, i)
+			runner._check(ResourceLoader.exists(path), "есть вариант " + path)
+		runner._check(
+			not ResourceLoader.exists(SoundBank.path_of(set_name, count)), "у набора %s нет лишних файлов" % set_name
+		)
+	var dirs := DirAccess.get_directories_at(SoundBank.EVENTS_DIR)
+	for d in dirs:
+		runner._check(SoundBank.SETS.has(d), "папка событий %s описана в SoundBank.SETS" % d)
+
+
+## Вариант не повторяется подряд, все варианты звучат, разброс высоты и громкости — небольшой.
+func test_bank_no_repeat() -> void:
+	var bank := SoundBank.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for set_name in ["wolf", "fire_pop", "thunder"]:
+		var seen := {}
+		var last := -1
+		var repeats := 0
+		for k in 300:
+			var e := bank.next(set_name, rng)
+			if e["index"] == last:
+				repeats += 1
+			last = e["index"]
+			seen[last] = true
+			var info: Dictionary = SoundBank.SETS[set_name]
+			var ok_pitch: bool = absf(e["pitch_scale"] - 1.0) <= info["pitch"] + 1e-6
+			var ok_db: bool = absf(e["volume_db"] - info["db"]) <= info["vol"] + 1e-6
+			if not (ok_pitch and ok_db):
+				runner._check(false, "разброс %s в пределах: %s" % [set_name, e])
+				break
+		runner._check(repeats == 0, "набор %s: один и тот же вариант подряд не звучит" % set_name)
+		runner._check(seen.size() == SoundBank.count_of(set_name), "набор %s: звучат все варианты" % set_name)
+	runner._check(bank.next("нет такого", rng).is_empty(), "неизвестный набор — пустой ответ")
+
+
+## Свой набор событий у каждого биома; все наборы из таблиц есть в банке.
+func test_soundscape_tables() -> void:
+	for b in NatureAmbience.BIOMES:
+		runner._check(BiomeSoundscape.EVENTS.has(b), "у биома %s есть события" % b)
+	var all_events: Array = BiomeSoundscape.EVENTS.values() + [BiomeSoundscape.SETTLEMENT_EVENTS]
+	for table in all_events:
+		for set_name in table:
+			runner._check(SoundBank.SETS.has(set_name), "набор %s есть в банке" % set_name)
+	for b in ["taiga", "steppe", "jungle", "savanna", "desert", "mountain", "coast", "swamp"]:
+		runner._check(BiomeSoundscape.EVENTS[b].size() >= 2, "у биома %s несколько видов событий" % b)
+	runner._check(BiomeSoundscape.EVENTS["jungle"] != BiomeSoundscape.EVENTS["taiga"], "джунгли звучат не как тайга")
+
+
+## Частоты: в лесу днём птицы (~6 в минуту), ночью — совы и ни одной певчей; одно зерно — одинаковое расписание.
+func test_soundscape_rates() -> void:
+	var day := _run_scape("forest", "day", "clear", 600.0, 11)
+	var birds: int = day["counts"].get("bird_song", 0)
+	runner._check(birds >= 30 and birds <= 90, "лес днём: птиц за 10 мин %d (ждём ~60)" % birds)
+	runner._check(day["counts"].get("owl", 0) == 0, "днём сова молчит")
+	runner._check(day["min_gap"] >= BiomeSoundscape.MIN_GAP_SECONDS - 0.02, "события одного набора не чаще порога")
+	var night := _run_scape("forest", "night", "clear", 600.0, 11)
+	runner._check(night["counts"].get("owl", 0) > 0, "ночью ухает сова")
+	runner._check(night["counts"].get("bird_song", 0) == 0, "ночью певчие птицы молчат")
+	var again := _run_scape("forest", "day", "clear", 600.0, 11)
+	runner._check(again["log"] == day["log"], "одно зерно — одно расписание")
+	var jungle := _run_scape("jungle", "night", "clear", 600.0, 3)
+	runner._check(jungle["counts"].get("frog", 0) > 0, "в джунглях ночью квакают лягушки")
+	for e in jungle["events"]:
+		if e["distance"] < BiomeSoundscape.NEAR_MIN or e["distance"] > 1.0 or absf(e["pan"]) > 1.0:
+			runner._check(false, "даль и сторона события в пределах: %s" % e)
+			break
+
+
+## Дождь приглушает живность и приносит далёкий гром.
+func test_soundscape_weather() -> void:
+	var clear := _run_scape("forest", "day", "clear", 600.0, 5)
+	var rain := _run_scape("forest", "day", "rain", 600.0, 5)
+	var clear_birds: int = clear["counts"].get("bird_song", 0)
+	var rain_birds: int = rain["counts"].get("bird_song", 0)
+	runner._check(rain_birds < clear_birds, "в дождь птиц меньше (%d < %d)" % [rain_birds, clear_birds])
+	runner._check(rain["counts"].get("thunder", 0) > 0, "в дождь гремит гром")
+	runner._check(clear["counts"].get("thunder", 0) == 0, "в ясную погоду грома нет")
+	for e in rain["events"]:
+		if e["set"] == "thunder" and e["distance"] < 1.0:
+			runner._check(false, "гром всегда далеко")
+			break
+
+
+## Шины эха: есть, уходят в природу, с отражениями; лес и горы — свои.
+func test_echo_buses() -> void:
+	AudioBuses.ensure()
+	for bus_name in [AudioBuses.ECHO_FOREST, AudioBuses.ECHO_MOUNTAIN]:
+		var idx := AudioServer.get_bus_index(bus_name)
+		runner._check(idx != -1, "есть шина эха " + bus_name)
+		if idx == -1:
+			continue
+		runner._check(AudioServer.get_bus_send(idx) == &"Nature", "эхо %s уходит в природу" % bus_name)
+		var has_reverb := false
+		for k in AudioServer.get_bus_effect_count(idx):
+			has_reverb = has_reverb or AudioServer.get_bus_effect(idx, k) is AudioEffectReverb
+		runner._check(has_reverb, "на шине %s есть отражения" % bus_name)
+	runner._check(NatureEvents.bus_for("taiga") == AudioBuses.ECHO_FOREST, "в тайге — лесное эхо")
+	runner._check(NatureEvents.bus_for("mountain") == AudioBuses.ECHO_MOUNTAIN, "в горах — горное эхо")
+	runner._check(NatureEvents.bus_for("steppe") == AudioBuses.NATURE, "в степи эха нет")
+
+
+## Источники в 3D: циклы на месте, пресеты разумные, плеер и зона эха собираются.
+func test_spatial_sources() -> void:
+	for kind in SpatialSound.LOOPS:
+		var path: String = SpatialSound.SPATIAL_DIR + kind + ".ogg"
+		runner._check(ResourceLoader.exists(path), "есть источник " + path)
+		runner._check(SpatialSound.PRESETS.has(kind), "у источника %s есть пресет" % kind)
+		var player := SpatialSound.make_loop(kind)
+		runner._check(player.stream != null and player.stream.loop, "источник %s зациклен" % kind)
+		runner._check(AudioServer.get_bus_index(player.bus) != -1, "шина источника %s есть" % kind)
+		player.free()
+	for kind in SpatialSound.PRESETS:
+		var p: Dictionary = SpatialSound.PRESETS[kind]
+		runner._check(p["unit_size"] > 0.0 and p["unit_size"] < p["max_distance"], "пресет %s: ближе — громче" % kind)
+	var p_fire: Dictionary = SpatialSound.PRESETS["fire"]
+	var p_fall: Dictionary = SpatialSound.PRESETS["waterfall"]
+	runner._check(p_fall["max_distance"] > p_fire["max_distance"], "водопад слышно дальше костра")
+	var zone := SpatialSound.make_echo_zone("mountain", Vector3(100, 50, 100))
+	runner._check(zone != null and zone.reverb_bus_enabled, "в горах есть зона эха")
+	runner._check(zone != null and zone.reverb_bus_name == &"EchoMountain", "зона гор — на горное эхо")
+	if zone != null:
+		zone.free()
+	runner._check(SpatialSound.make_echo_zone("steppe", Vector3.ONE) == null, "в степи зоны эха нет")
+
+
+## Слои по высоте камеры: у земли — фон и детали, высоко — ветер; без скачков.
+func test_height_mix() -> void:
+	var ground := HeightMix.mix(0.0)
+	runner._check(ground["details"] == 1.0 and ground["bed"] == 1.0 and ground["air"] == 0.0, "у земли всё слышно")
+	var high := HeightMix.mix(5000.0)
+	runner._check(high["details"] == 0.0, "высоко деталей не слышно")
+	runner._check(high["bed"] >= HeightMix.BED_MIN - 1e-6 and high["bed"] < 1.0, "высоко фон тише, но есть")
+	runner._check(high["air"] > 0.5, "высоко дует ветер")
+	var prev := ground
+	var worst := 0.0
+	for h in range(0, 5001, 5):
+		var m := HeightMix.mix(float(h))
+		for key in m:
+			worst = maxf(worst, absf(m[key] - prev[key]))
+		runner._check(m["details"] <= prev["details"] and m["air"] >= prev["air"], "слои монотонны на %d м" % h)
+		prev = m
+	runner._check(worst < 0.05, "за 5 м высоты громкость слоя меняется плавно (%.3f)" % worst)
+	var amb := NatureAmbience.new()
+	amb.set_air(0.7)
+	for f in 60 * 20:
+		amb.mix_step(FRAME)
+	runner._check(amb.level_of("wind_strong") > 0.65, "ветер высоты поднимает слой сильного ветра")
+	amb.free()
+
+
+## Новые биомы на карте мира звучат своими фонами; события — только вблизи.
+func test_new_biomes_and_detail() -> void:
+	var expect := {
+		WorldMap.BIOME_JUNGLE: "jungle",
+		WorldMap.BIOME_SAVANNA: "savanna",
+		WorldMap.BIOME_HOT_DESERT: "desert",
+		WorldMap.BIOME_MOUNTAIN: "mountain",
+	}
+	for b in expect:
+		runner._check(WorldAmbience.LAND_SOUND.get(b) == expect[b], "биом %d звучит как %s" % [b, expect[b]])
+	runner._check(WorldAmbience.detail_gain(0.4) == 0.0, "на всей карте событий не слышно")
+	runner._check(WorldAmbience.detail_gain(8.0) == 1.0, "вблизи события слышны")
+
+
+## Прогнать расписание биома time секунд кадрами по 1/60 с: число событий по наборам, лог, минимальный интервал.
+func _run_scape(biome: String, phase: String, weather: String, time: float, seed_value: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var scape := BiomeSoundscape.new()
+	scape.set_place(biome, phase, weather, rng)
+	var counts := {}
+	var order: Array = []
+	var events: Array = []
+	var last_at := {}
+	var min_gap := INF
+	var t := 0.0
+	while t < time:
+		t += FRAME
+		for e in scape.tick(FRAME, rng):
+			counts[e["set"]] = counts.get(e["set"], 0) + 1
+			order.append("%s@%.2f" % [e["set"], t])
+			events.append(e)
+			if last_at.has(e["set"]):
+				min_gap = minf(min_gap, t - last_at[e["set"]])
+			last_at[e["set"]] = t
+	return {"counts": counts, "log": order, "events": events, "min_gap": min_gap}
