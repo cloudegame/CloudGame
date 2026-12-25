@@ -21,6 +21,7 @@ const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
 const AudioTests = preload("res://tests/test_audio.gd")
+const MusicTests = preload("res://tests/test_music.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const Climate = preload("res://scripts/sim/climate.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
@@ -116,6 +117,7 @@ func _initialize() -> void:
 		"test_settlement_sprites_and_anchors",
 		"test_names",
 		"test_audio",
+		"test_music",
 		"test_worldgen_continent_count",
 		"test_worldgen_land_fraction",
 		"test_worldgen_rivers_flow_down",
@@ -668,6 +670,12 @@ func test_names() -> void:
 ## Звук (этап K): тесты в tests/test_audio.gd.
 func test_audio() -> void:
 	AudioTests.new(self).run_all()
+	_done()
+
+
+## Музыка (#234): тесты в tests/test_music.gd.
+func test_music() -> void:
+	MusicTests.new(self).run_all()
 	_done()
 
 

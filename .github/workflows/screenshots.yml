@@ -198,6 +198,8 @@ jobs:
           shoot sound_lab_sets_high --sound-lab --view=sets --biome=mountain --hour=13 --height=1500
           # Живые записи вместо синтетики (#231): «было/стало».
           shoot sound_lab_live --sound-lab --view=live
+          # Музыка (#234): фон эпохи, акценты событий.
+          shoot sound_lab_music --sound-lab --view=music --era=farmers
           # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
           shoot art_lab_animals --art-lab --view=animals
           shoot art_lab_animals_night --art-lab --view=animals --night

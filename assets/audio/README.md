@@ -88,6 +88,9 @@ voices_crowd; фоны `nature/` coast, river, rain, wind_strong; источни
 `fire`, `river`, `waterfall`, `herd`, `settlement` — 30 с, моно (стерео-позицию и затухание даёт `AudioStreamPlayer3D`).
 Пресеты расстояний и шин — `scripts/view/audio/spatial_sound.gd`, слои по высоте камеры — `height_mix.gd`.
 
+## music/ — музыка (#234)
+Тихий фон по эпохам с паузами тишины и акценты событий; подробности — `music/README.md`, плеер — `scripts/view/audio/music_director.gd`.
+
 Сведение и смена фонов — `scripts/view/audio/nature_ambience.gd`, шины — `default_bus_layout.tres`
 и `scripts/view/audio/audio_buses.gd`. Послушать: `godot --path . -- --sound-lab` (Tab — страницы поселений и интерфейса, наборов и 3D, живых записей).
 
