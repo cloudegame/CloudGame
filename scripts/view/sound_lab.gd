@@ -404,6 +404,8 @@ func _build_live_page() -> void:
 func _live_status() -> String:
 	var lines := ["Играет: " + (_live_now if _live_player.playing else "—")]
 	lines.append("Заменено записями: %d звуков; авторы — assets/CREDITS.md." % LiveSounds.REPLACED.size())
+
+
 # ---------- Страница «Музыка» (#234) ----------
 
 
@@ -723,6 +725,8 @@ func _on_live(entry: Dictionary, live: bool) -> void:
 
 func _on_live_stop() -> void:
 	_live_player.stop()
+
+
 func _on_music_era(value: String) -> void:
 	era = value
 	music.set_era(value)
