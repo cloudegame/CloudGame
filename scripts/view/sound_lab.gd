@@ -6,12 +6,14 @@ extends Control
 ##   «Наборы и 3D» — наборы звуков-событий с вариантами, события биома поверх фона, слои по высоте
 ##   камеры и пресеты источников в пространстве (#222).
 ##   «Живые записи» — «было/стало»: прежняя синтетика и записи CC0 с freesound.org, что её заменили (#231).
+##   «Музыка» — тихий фон по эпохам с паузами и переходами, акценты событий, ночь (#234).
 ## Запуск:   godot --path . -- --sound-lab
 ## Скриншот: godot --path . -- --sound-lab --screenshot=res://shots/sound_lab.png
 ##           [--biome=swamp] [--hour=22] [--weather=rain]
 ##           [--view=settlements] [--era=farmers] [--pop=150] [--zoom=6] [--jobs=herders]
 ##           [--view=sets] [--height=40]
 ##           [--view=live]
+##           [--view=music] [--era=farmers]
 ## Клавиши: Tab — следующая страница; 1–9 — биом, B — следующий биом, T — время суток, W — погода.
 ## Звуки лежат в assets/audio/, генераторы — tools/audio/.
 
@@ -24,6 +26,8 @@ const BiomeSoundscape = preload("res://scripts/view/audio/biome_soundscape.gd")
 const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
 const SpatialSound = preload("res://scripts/view/audio/spatial_sound.gd")
 const LiveSounds = preload("res://scripts/view/audio/live_sounds.gd")
+const MusicDirector = preload("res://scripts/view/audio/music_director.gd")
+const MusicPlan = preload("res://scripts/view/audio/music_plan.gd")
 
 const BIOME_NAMES := {
 	"forest": "Лес",
@@ -142,7 +146,15 @@ const SET_NAMES := {
 	"sand_gust": "песок в порыве",
 	"thunder": "гром",
 }
-const PAGES := ["nature", "settlements", "sets", "live"]
+const PAGES := ["nature", "settlements", "sets", "live", "music"]
+## Акценты музыки — подписи кнопок (#234).
+const ACCENT_NAMES := {
+	"war": "Начало войны",
+	"state_founded": "Основание государства",
+	"ruler_death": "Смерть правителя",
+	"era_change": "Смена эпохи",
+	"disaster": "Катастрофа",
+}
 const HEIGHT_MAX := 3000.0  # высота камеры на ползунке витрины, м
 const LEVEL_BAR_WIDTH := 24  # символов в полоске уровня
 const POP_MIN := 5.0  # люди на ползунке витрины
@@ -160,6 +172,7 @@ var population := 25.0
 var zoom := 6.0
 var jobs := "era"
 var height := 40.0  # высота камеры над землёй, м (страница «Наборы и 3D»)
+var music: MusicDirector
 var _background: ColorRect
 var _pages := {}  # страница -> PanelContainer
 var _statuses := {}  # страница -> Label
@@ -217,6 +230,11 @@ func _ready() -> void:
 	_live_player = AudioStreamPlayer.new()
 	add_child(_live_player)
 	_build_live_page()
+	music = MusicDirector.new()
+	add_child(music)
+	music.set_era(era)
+	music.set_hour(hour)
+	_build_music_page()
 	_show_page(page)
 
 	if shot_path != "":
@@ -232,6 +250,8 @@ func _process(_delta: float) -> void:
 			status.text = _settlement_status()
 		"live":
 			status.text = _live_status()
+		"music":
+			status.text = _music_status()
 		_:
 			status.text = _sets_status()
 
@@ -387,6 +407,63 @@ func _live_status() -> String:
 	return "\n".join(lines)
 
 
+# ---------- Страница «Музыка» (#234) ----------
+
+
+func _build_music_page() -> void:
+	var box := _page("music")
+	box.add_child(_label("Звуковая лаборатория — музыка", 24))
+	var hint := "Тихий фон эпохи, между треками — тишина (слышна природа); смена эпохи — плавный переход."
+	box.add_child(_label(hint + " Акцент события приглушает фон.", 14))
+	box.add_child(_label("Эпоха", 16))
+	var era_row := HBoxContainer.new()
+	box.add_child(era_row)
+	for e in SettlementAmbience.ERAS:
+		era_row.add_child(_button(ERA_NAMES[e], _on_music_era.bind(e)))
+	era_row.add_child(_button("Следующий трек сейчас", _on_music_skip))
+	box.add_child(_label("Акценты событий", 16))
+	var accent_row := HFlowContainer.new()
+	box.add_child(accent_row)
+	for a in MusicPlan.ACCENTS:
+		accent_row.add_child(_button(ACCENT_NAMES[a], _on_music_accent.bind(a), false))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	grid.add_child(_label("Час (ночью тише)", 14))
+	grid.add_child(_hour_slider())
+	grid.add_child(_label("Шина «Музыка»", 14))
+	grid.add_child(_slider(0.0, 1.0, 0.01, AudioBuses.get_volume(AudioBuses.MUSIC), _on_bus.bind(AudioBuses.MUSIC)))
+	box.add_child(_status_label("music", 14))
+
+
+func _music_status() -> String:
+	var plan := music.plan
+	var lines := ["Эпоха: %s → папка %s" % [ERA_NAMES[era], plan.folder]]
+	if plan.track != "":
+		lines.append("Играет: %s (осталось %d с) %s" % [plan.track.get_file(), plan.track_left, _bar(plan.level)])
+	else:
+		lines.append("Тишина: следующий трек через %d с" % ceili(plan.gap_left))
+	if plan.old_track != "":
+		lines.append("Затихает: %s %s" % [plan.old_track.get_file(), _bar(plan.old_level)])
+	lines.append(
+		(
+			"Громкость фона: %s (акцент %s, ночь %s)"
+			% [_bar(plan.music_gain()), _bar(plan.duck), _bar(MusicPlan.night_gain(hour))]
+		)
+	)
+	lines.append("")
+	lines.append("Треки эпох:")
+	for f in MusicPlan.TRACKS:
+		lines.append("  %-10s %s" % [f, ", ".join(MusicPlan.TRACKS[f])])
+	lines.append(
+		(
+			"Пауза между треками: %d–%d с · переход эпох: %d с"
+			% [MusicPlan.GAP_MIN, MusicPlan.GAP_MAX, MusicPlan.CROSSFADE_SEC]
+		)
+	)
+	return "\n".join(lines)
+
+
 func _biome_row() -> HFlowContainer:
 	var biome_row := HFlowContainer.new()
 	for i in NatureAmbience.BIOMES.size():
@@ -533,6 +610,8 @@ func _show_page(value: String) -> void:
 ## Сведение: на странице поселений поселение звучит по масштабу и размеру, природа под ним притихает;
 ## на странице природы поселения не слышно.
 func _update_mix() -> void:
+	if music != null:
+		music.set_active(page == "music")
 	settlement.set_place(era, population, JOB_PRESETS[jobs])
 	var g := 0.0
 	if page == "settlements":
@@ -581,6 +660,8 @@ func _on_hour(value: float) -> void:
 	hour = value
 	ambience.set_hour(value)
 	settlement.set_hour(value)
+	if music != null:
+		music.set_hour(value)
 	for slider in _hour_sliders:
 		slider.set_value_no_signal(value)
 	_update_background()
@@ -645,6 +726,20 @@ func _on_live(entry: Dictionary, live: bool) -> void:
 
 func _on_live_stop() -> void:
 	_live_player.stop()
+
+
+func _on_music_era(value: String) -> void:
+	era = value
+	music.set_era(value)
+	_update_mix()
+
+
+func _on_music_skip() -> void:
+	music.skip_gap()
+
+
+func _on_music_accent(value: String) -> void:
+	music.play_accent(value)
 
 
 func _on_ui(event: String) -> void:

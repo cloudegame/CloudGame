@@ -10,6 +10,7 @@
 - стык цикла: скачок между последним и первым отсчётом не больше обычного соседнего шага,
   «щелчок» (энергия перепада в 3 мс вокруг стыка) не выше 99-го процентиля по файлу,
   громкость последних и первых 0,1 с (у плотных фонов) отличается не больше чем на 4 дБ;
+- музыка (папка music/, #234) — не циклы: треки 25–400 с, акценты 5–20 с; пик, тихие края, писки;
 - короткие звуки интерфейса (папка ui/) — не циклы: длина 0,03–2,5 с, пик, начало и конец
   без щелчка (первые и последние 3 отсчёта тише -40 dBFS), писки; стык не проверяется;
 - писки: узкий тональный пик выше 9 кГц не выделяется над соседними частотами больше чем на 25 дБ
@@ -59,6 +60,22 @@ def db(x):
     return 20 * np.log10(max(x, 1e-12))
 
 
+MUSIC_DIR = "music"  # музыка (#234): music/<эпоха>/<трек>.ogg — не циклы, music/accents/ — акценты событий
+MUSIC_TRACK_SEC = (25.0, 400.0)
+MUSIC_ACCENT_SEC = (5.0, 20.0)
+
+
+def is_music(path):
+    return MUSIC_DIR in os.path.normpath(path).split(os.sep)
+
+
+def one_shot_range(path):
+    """Допустимая длина короткого звука (не цикла), с."""
+    if is_music(path):
+        return MUSIC_ACCENT_SEC if os.path.basename(os.path.dirname(path)) == "accents" else MUSIC_TRACK_SEC
+    return (EVENT_MIN_SEC, EVENT_MAX_SEC) if is_event(path) else (UI_MIN_SEC, UI_MAX_SEC)
+
+
 def is_event(path):
     return os.path.basename(os.path.dirname(os.path.dirname(path))) == EVENTS_DIR
 
@@ -79,7 +96,7 @@ def check_one_shot(path):
     if not np.all(np.isfinite(x)):
         problems.append("есть NaN/inf")
     peak = db(np.max(np.abs(x)))
-    lo, hi = (EVENT_MIN_SEC, EVENT_MAX_SEC) if is_event(path) else (UI_MIN_SEC, UI_MAX_SEC)
+    lo, hi = one_shot_range(path)
     if not lo <= sec <= hi:
         problems.append("длина %.2f с вне %.2f–%.1f с" % (sec, lo, hi))
     if peak > PEAK_LIMIT_DB:
@@ -122,7 +139,7 @@ def squeal_problem(x):
 
 
 def check(path):
-    if os.path.basename(os.path.dirname(path)) == UI_DIR or is_event(path):
+    if os.path.basename(os.path.dirname(path)) == UI_DIR or is_event(path) or is_music(path):
         return check_one_shot(path)
     x = decode(path)
     problems = []

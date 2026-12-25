@@ -1,5 +1,5 @@
 extends RefCounted
-## Настройки игры (#189): громкость (общая, природа, поселения, интерфейс), размер окна, полный экран,
+## Настройки игры (#189): громкость (общая, природа, поселения, интерфейс, музыка #234), размер окна, полный экран,
 ## качество графики (#216: тени, дальность, сглаживание — для 3D на рендерере Forward+), 3D-карта (#217).
 ## Минимальная цель — ноутбук со встроенной графикой Intel Iris Xe (#233): пресет «Низкое» (масштаб рендера с FSR,
 ## без SSAO и свечения, 2 каскада теней) и автовыбор качества по видеокарте при первом запуске.
@@ -18,8 +18,11 @@ const VOLUMES := [
 	[AudioBuses.NATURE, "Природа"],
 	[AudioBuses.SETTLEMENTS, "Поселения"],
 	[AudioBuses.UI, "Интерфейс"],
+	[AudioBuses.MUSIC, "Музыка"],
 ]
 const DEFAULT_VOLUME := 1.0
+## Своя громкость по умолчанию у некоторых шин: музыка негромкая (#234 — решение владельца).
+const DEFAULT_VOLUMES := {AudioBuses.MUSIC: 0.45}
 ## Размеры окна на выбор (в пикселях). Первый — размер окна игры по умолчанию (project.godot).
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const DEFAULT_RESOLUTION := 0
@@ -100,7 +103,11 @@ var quality_auto := ""  # почему качество выбрано авто�
 
 func _init() -> void:
 	for v in VOLUMES:
-		volumes[v[0]] = DEFAULT_VOLUME
+		volumes[v[0]] = default_volume(v[0])
+
+
+static func default_volume(bus: String) -> float:
+	return DEFAULT_VOLUMES.get(bus, DEFAULT_VOLUME)
 
 
 ## Настройки этого запуска: при первом вызове читаются из файла.
@@ -117,7 +124,7 @@ func load_from(path := PATH) -> void:
 	if cfg.load(path) != OK:
 		return
 	for v in VOLUMES:
-		volumes[v[0]] = clampf(float(cfg.get_value(SECTION_AUDIO, v[0], DEFAULT_VOLUME)), 0.0, 1.0)
+		volumes[v[0]] = clampf(float(cfg.get_value(SECTION_AUDIO, v[0], default_volume(v[0]))), 0.0, 1.0)
 	resolution = clampi(
 		int(cfg.get_value(SECTION_DISPLAY, "resolution", DEFAULT_RESOLUTION)), 0, RESOLUTIONS.size() - 1
 	)

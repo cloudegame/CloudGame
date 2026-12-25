@@ -21,6 +21,7 @@ const Scheduler = preload("res://scripts/sim/scheduler.gd")
 const TimeControl = preload("res://scripts/sim/time_control.gd")
 const NamesTests = preload("res://tests/test_names.gd")
 const AudioTests = preload("res://tests/test_audio.gd")
+const MusicTests = preload("res://tests/test_music.gd")
 const Biomes = preload("res://scripts/sim/biomes.gd")
 const Climate = preload("res://scripts/sim/climate.gd")
 const EcotoneTests = preload("res://tests/test_ecotone.gd")
@@ -37,6 +38,7 @@ const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
 const World3DTests = preload("res://tests/test_world3d.gd")
 const World3DSettlementsTests = preload("res://tests/test_world3d_settlements.gd")
+const World3DMountainsTests = preload("res://tests/test_world3d_mountains.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 const WorldGenerator = preload("res://scripts/sim/world_generator.gd")
@@ -117,6 +119,7 @@ func _initialize() -> void:
 		"test_settlement_sprites_and_anchors",
 		"test_names",
 		"test_audio",
+		"test_music",
 		"test_worldgen_continent_count",
 		"test_worldgen_land_fraction",
 		"test_worldgen_rivers_flow_down",
@@ -152,6 +155,7 @@ func _initialize() -> void:
 		"test_terrain_chunks",
 		"test_world3d",
 		"test_world3d_settlements",
+		"test_world3d_mountains",
 		"test_animals",
 		"test_history_alarms",
 		"test_people",
@@ -670,6 +674,12 @@ func test_names() -> void:
 ## Звук (этап K): тесты в tests/test_audio.gd.
 func test_audio() -> void:
 	AudioTests.new(self).run_all()
+	_done()
+
+
+## Музыка (#234): тесты в tests/test_music.gd.
+func test_music() -> void:
+	MusicTests.new(self).run_all()
 	_done()
 
 
@@ -1263,6 +1273,12 @@ func test_world3d() -> void:
 ## Поселения, государства и подписи на 3D-карте (#218): tests/test_world3d_settlements.gd.
 func test_world3d_settlements() -> void:
 	World3DSettlementsTests.new(self).run_all()
+	_done()
+
+
+## Горы с эрозией, реки, смена суток и постройки пробы в 3D-карте (#230): tests/test_world3d_mountains.gd.
+func test_world3d_mountains() -> void:
+	World3DMountainsTests.new(self).run_all()
 	_done()
 
 
