@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 #include "res://shaders/photo.gdshaderinc"
+#include "res://shaders/life.gdshaderinc"
 
 uniform sampler2D mask_tex : filter_linear, repeat_disable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
@@ -53,4 +54,5 @@ void fragment() {
 	SPECULAR = mix(0.3, 0.7, pool);
 	NORMAL_MAP = mix(nm, vec3(0.5, 0.5, 1.0), pool);
 	NORMAL_MAP_DEPTH = mix(1.0, 1.4, dirt_k);
+	ALBEDO *= life_cloud((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);  // тень облака (#223)
 }

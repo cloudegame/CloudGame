@@ -45,3 +45,20 @@ OpenGL — 82, пересжаты из оригиналов). Папка скр�
 
 Не получилось скачать: ambientCG (файлы отдаются с `acg-download.struffelproductions.com` — домен закрыт),
 Quaternius (наборы лежат на Google Drive; к тому же стиль — низкополигональный мультяшный, не подходит).
+
+## Звери и люди с анимациями (`../models/`, #223)
+
+Все модели — **CC0** с [OpenGameArt](https://opengameart.org). Импорт — FBX встроенным импортёром Godot (ufbx);
+свет и камеры из сцен Blender убираются при создании фигуры (`scripts/life.gd`), цвета задаются кодом
+(вершинные цвета этих FBX в Godot не приходят).
+
+| Файл | Что | Анимации | Автор, источник |
+|---|---|---|---|
+| `man_fur.fbx`, `woman_fur.fbx` | люди в мехах (эпоха шкур) | Idle, Walk, Walk_Carry, PickUp, Punch, SitDown, Victory… | Quaternius, Ultimate Animated Character Pack (Viking_Male/Female), https://opengameart.org/content/animated-characters-pack |
+| `man_worker.fbx`, `woman_worker.fbx` | люди в домотканой одежде | те же | Quaternius, тот же набор (Worker_Male/Female) |
+| `wolf.fbx` | волк | Idle, Walking | Quaternius, Animal Pack Vol.2, https://opengameart.org/content/animated-animales-low-poly |
+| `fox.fbx`, `bird.fbx` | лиса, птица | бег, взмахи крыльев | Quaternius, Animals Pack, https://opengameart.org/content/5-low-poly-animals |
+| `eagle.fbx` | орёл | Flying, Idle | Quaternius, Animal Pack Vol.2 |
+| `sheep.fbx` | овца | Idle, Jump | Quaternius, Farm Animals, https://opengameart.org/content/lowpoly-animated-farm-animal-pack |
+| `deer/` | олениха (текстуры `doe-*.png`) | Idle (пастьба), Run | Čestmír Dammer (cdmir), https://opengameart.org/content/deer-female |
+| `rabbit/` | заяц (текстуры) | Jump, Running, Sitting… | Čestmír Dammer (cdmir), https://opengameart.org/content/rabbit-0 |
