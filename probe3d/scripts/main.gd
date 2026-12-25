@@ -5,10 +5,17 @@ extends Node3D
 ##   --screenshot=путь.png                                снять кадр и выйти
 ##   --measure                                            замер кадров и памяти в лог
 ##   --cam=x,y,z --look=x,y,z                             своя камера
+## Кусок настоящего мира в трёх масштабах с переходами (#181):
+##   --3d-probe [--world=res://data/region_seed5.json] [--scale=map|zoom|region|dive|settlement | --t=0…2]
+##   без --screenshot — свободный просмотр: колёсико мыши (или 1, 2, 3) — масштаб.
 
 const Region := preload("res://scripts/region.gd")
 const Settlement := preload("res://scripts/settlement.gd")
 const Lighting := preload("res://scripts/lighting.gd")
+const ProbeWorld := preload("res://scripts/probe_world.gd")
+const PROBE_WORLD := "res://data/region_seed5.json"
+## Масштабы --3d-probe → значение t (см. probe_world.gd).
+const PROBE_SCALES := {"map": 0.0, "zoom": 0.5, "region": 1.0, "dive": 1.66, "settlement": 2.0}
 
 const WARMUP_FRAMES := 4  # кадры до снимка: тени и SSAO успевают обновиться (текстуры готовы сразу)
 const MEASURE_FRAMES := 5
@@ -32,6 +39,9 @@ func _ready() -> void:
 	var view: String = args.get("view", "region")
 	var seed_value := int(args.get("seed", "1"))
 	var t0 := Time.get_ticks_msec()
+	if args.has("3d-probe"):
+		_start_probe(seed_value)
+		return
 	if view.begins_with("settlement"):
 		scene_root = Settlement.new()
 		add_child(scene_root)
@@ -40,7 +50,7 @@ func _ready() -> void:
 	else:
 		scene_root = Region.new()
 		add_child(scene_root)
-		scene_root.build(seed_value)
+		scene_root.build(seed_value, args.get("world", ""))
 		Lighting.setup(self, Lighting.DAY, 420.0)
 	print("probe3d: view=%s seed=%d build=%d ms %s" % [view, seed_value, Time.get_ticks_msec() - t0, str(scene_root.stats)])
 	camera = Camera3D.new()
@@ -53,6 +63,20 @@ func _ready() -> void:
 	camera.look_at(_vec_arg("look", cam[1]), Vector3.UP)
 	camera.make_current()
 	if args.has("screenshot"):
+		_shoot.call_deferred(args["screenshot"])
+
+
+func _start_probe(seed_value: int) -> void:
+	var probe := ProbeWorld.new()
+	scene_root = probe
+	add_child(probe)
+	var t := float(args.get("t", PROBE_SCALES.get(args.get("scale", "region"), 1.0)))
+	var shooting := args.has("screenshot")
+	probe.interactive = not shooting
+	probe.build(seed_value, args.get("world", PROBE_WORLD), t, not shooting)
+	camera = probe.camera
+	print("probe3d: 3d-probe t=%.2f %s" % [t, str(probe.stats)])
+	if shooting:
 		_shoot.call_deferred(args["screenshot"])
 
 

@@ -29,8 +29,25 @@ const PLAIN_HILLS := 3.2
 const RIVER_DEPTH := 1.3
 const RIVER_SOURCE := Vector2(152.0, 62.0)
 const SETTLEMENT_POS := Vector2(118.0, 168.0)
+const SETTLEMENT_CLEARING := 13.0  # вокруг поселения леса нет (вырублен)
+## Кусок настоящего мира (#181): высоты клеток мира (≈ −0.3…1, 0 — уровень моря) → высоты рельефа.
+const WORLD_LAND_SCALE := 10.0  # высота равнин на единицу высоты мира
+const WORLD_MOUNT_FROM := 0.22  # с какой высоты мира начинаются горы
+const WORLD_MOUNT_FULL := 0.6
+const WORLD_MOUNT_BASE := 12.0  # подъём горной страны
+const WORLD_RIDGE := 40.0  # хребты и пики поверх подъёма
+const WORLD_COAST := 3.0  # «сушность» на единицу высоты мира (как резко берег уходит в глубину)
+const WORLD_COAST_WARP := 3.5  # изгибы берега, клеток рельефа
+const WORLD_FOREST_SHIFT := 0.6
+const WORLD_RIVER_WIDTH := Vector2(0.45, 0.95)  # ширина реки: база и прибавка на единицу ширины в мире
+const WORLD_RIVER_MEANDER := 3.2  # размах излучин, клеток рельефа
+const RIVER_SUBDIV := 3  # сглаживание ломаной русла (срезание углов)
 
 var seed_value := 1
+var settlement_pos := SETTLEMENT_POS
+## Кусок настоящего мира (#181): данные из tests/export_region_3d.gd основного проекта; пусто — придуманный рельеф.
+var world := {}
+var rivers: Array = []  # все реки: {"points": Array[Vector3], "widths": PackedFloat32Array}; первая — главная
 var heights := PackedFloat32Array()  # (SIZE+1)^2
 var river_points: Array[Vector3] = []  # точки русла: x, высота поверхности воды, z
 var river_widths: PackedFloat32Array = PackedFloat32Array()
@@ -68,8 +85,13 @@ func _setup_noise(n: FastNoiseLite, s: int, freq: float, octaves: int) -> void:
 
 
 func generate() -> void:
-	_build_heights()
-	_carve_river()
+	if world.is_empty():
+		_build_heights()
+		_trace_river()
+	else:
+		_build_heights_world()
+		_trace_rivers_world()
+	_carve_rivers()
 	_build_masks()
 
 
@@ -114,6 +136,153 @@ func land_value(x: float, z: float) -> float:
 	var edge := minf(minf(fx, 1.0 - fx), minf(fz, 1.0 - fz))
 	e -= pow(smoothstep(0.3, 0.0, edge + _n_warp.get_noise_2d(x * 0.4, z * 0.4) * 0.07), 1.6) * 1.7
 	return e
+
+
+## Загрузить кусок мира из JSON (tests/export_region_3d.gd); вызвать до generate().
+func load_world(path: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		push_error("probe3d: нет файла мира %s" % path)
+		return false
+	var data = JSON.parse_string(f.get_as_text())
+	if not data is Dictionary:
+		push_error("probe3d: файл мира %s не читается" % path)
+		return false
+	world = data
+	var cell := float(SIZE) / int(world.size)
+	settlement_pos = Vector2(world.settlement.x + 0.5, world.settlement.y + 0.5) * cell
+	return true
+
+
+## Значение поля клеток мира (heights, forest, owner…) в точке рельефа: кубическая интерполяция по центрам клеток.
+func world_value(key: String, x: float, z: float) -> float:
+	var n: int = int(world.size)
+	var arr: Array = world[key]
+	var cell := float(SIZE) / n
+	var gx := x / cell - 0.5
+	var gz := z / cell - 0.5
+	var ix := int(floor(gx))
+	var iz := int(floor(gz))
+	var fx := gx - ix
+	var fz := gz - iz
+	var rows := PackedFloat32Array()
+	rows.resize(4)
+	for j in 4:
+		var cz := clampi(iz - 1 + j, 0, n - 1)
+		var p := PackedFloat32Array()
+		p.resize(4)
+		for i in 4:
+			p[i] = float(arr[cz * n + clampi(ix - 1 + i, 0, n - 1)])
+		rows[j] = _cubic(p[0], p[1], p[2], p[3], fx)
+	return _cubic(rows[0], rows[1], rows[2], rows[3], fz)
+
+
+var _grids := {}
+
+
+## То же поле, но из готовой сетки (SIZE+1)² с билинейной выборкой — для частых запросов (маски).
+func world_grid_at(key: String, x: float, z: float) -> float:
+	if not _grids.has(key):
+		var g := PackedFloat32Array()
+		g.resize((SIZE + 1) * (SIZE + 1))
+		for gz in SIZE + 1:
+			for gx in SIZE + 1:
+				g[idx(gx, gz)] = world_value(key, gx, gz)
+		_grids[key] = g
+	var arr: PackedFloat32Array = _grids[key]
+	x = clampf(x, 0.0, SIZE - 0.001)
+	z = clampf(z, 0.0, SIZE - 0.001)
+	var ix := int(x)
+	var iz := int(z)
+	var fx := x - ix
+	var fz := z - iz
+	var a := lerpf(arr[idx(ix, iz)], arr[idx(ix + 1, iz)], fx)
+	var b := lerpf(arr[idx(ix, iz + 1)], arr[idx(ix + 1, iz + 1)], fx)
+	return lerpf(a, b, fz)
+
+
+static func _cubic(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
+	return p1 + 0.5 * t * (p2 - p0 + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0)))
+
+
+## Рельеф по клеткам мира: берег — линия нулевой высоты (с изгибами шума), горы — там, где мир высокий,
+## поверх — холмы и хребты шума; край куска уходит в море, как у придуманного рельефа.
+func _build_heights_world() -> void:
+	heights.resize((SIZE + 1) * (SIZE + 1))
+	for z in SIZE + 1:
+		for x in SIZE + 1:
+			var wx := x + _n_warp.get_noise_2d(x * 0.7, z * 0.7) * WORLD_COAST_WARP
+			var wz := z + _n_warp.get_noise_2d(x * 0.7 + 300.0, z * 0.7) * WORLD_COAST_WARP
+			var wh := world_value("heights", wx, wz)
+			var e := wh * WORLD_COAST + _n_continent.get_noise_2d(x, z) * 0.05
+			var fx := float(x) / SIZE
+			var fz := float(z) / SIZE
+			var edge := minf(minf(fx, 1.0 - fx), minf(fz, 1.0 - fz))
+			e -= pow(smoothstep(0.12, 0.0, edge + _n_warp.get_noise_2d(x * 0.25, z * 0.25) * 0.07), 1.6) * 1.7
+			var mount := smoothstep(WORLD_MOUNT_FROM, WORLD_MOUNT_FULL, wh + _n_warp.get_noise_2d(x, z) * 0.06)
+			var ridge := pow(_n_ridge.get_noise_2d(x, z) * 0.5 + 0.5, 1.25)
+			var hills := (_n_hills.get_noise_2d(x, z) * 0.5 + 0.5) * PLAIN_HILLS
+			var land_h := 0.8 + hills * smoothstep(0.0, 0.25, e) + maxf(wh, 0.0) * WORLD_LAND_SCALE
+			land_h += mount * (WORLD_MOUNT_BASE + ridge * WORLD_RIDGE) * smoothstep(0.0, 0.35, e)
+			land_h += smoothstep(0.0, 0.1, e) * 1.6
+			var sea_h := -SEA_DEPTH * pow(smoothstep(0.0, -0.3, e), 1.5) - 0.5
+			heights[idx(x, z)] = lerpf(sea_h, land_h, smoothstep(-0.02, 0.05, e))
+	for pass_i in SMOOTH_PASSES:
+		_smooth()
+	var t0 := Time.get_ticks_msec()
+	_erode()
+	erosion_ms = Time.get_ticks_msec() - t0
+
+
+## Реки мира: ломаные по клеткам → сглаженные излучистые русла; уровень воды не растёт вниз по течению.
+## Главная — с самым большим расходом (самая широкая в устье).
+func _trace_rivers_world() -> void:
+	rivers.clear()
+	var cell := float(SIZE) / int(world.size)
+	for line in world.rivers:
+		var pts: Array[Vector2] = []
+		var wid := PackedFloat32Array()
+		for c in line:
+			pts.append(Vector2(c[0] + 0.5, c[1] + 0.5) * cell)
+			wid.append(float(c[2]))
+		for k in RIVER_SUBDIV:
+			var np: Array[Vector2] = [pts[0]]
+			var nw := PackedFloat32Array([wid[0]])
+			for i in pts.size() - 1:
+				np.append(pts[i].lerp(pts[i + 1], 0.25))
+				np.append(pts[i].lerp(pts[i + 1], 0.75))
+				nw.append(lerpf(wid[i], wid[i + 1], 0.25))
+				nw.append(lerpf(wid[i], wid[i + 1], 0.75))
+			np.append(pts[pts.size() - 1])
+			nw.append(wid[wid.size() - 1])
+			pts = np
+			wid = nw
+		var points: Array[Vector3] = []
+		var widths := PackedFloat32Array()
+		var level := INF
+		var started := false
+		for i in pts.size():
+			var p := pts[i]
+			var dir := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
+			var side := Vector2(-dir.y, dir.x)
+			p += side * _n_warp.get_noise_2d(p.x * 0.9, p.y * 0.9) * WORLD_RIVER_MEANDER
+			var h := height_at(p.x, p.y)
+			if not started:
+				if h < 0.3:
+					continue  # река входит в кусок из-за края (там море) — начинаем на суше
+				started = true
+				level = h
+			level = minf(level - 0.03, h)
+			points.append(Vector3(p.x, maxf(level, 0.02), p.y))
+			widths.append(WORLD_RIVER_WIDTH.x + wid[i] * WORLD_RIVER_WIDTH.y)
+			if h < 0.1:
+				break
+		if points.size() >= 3:
+			rivers.append({"points": points, "widths": widths, "flow": widths[widths.size() - 1]})
+	rivers.sort_custom(func(a, b): return a.flow > b.flow)
+	if not rivers.is_empty():
+		river_points = rivers[0].points
+		river_widths = rivers[0].widths
 
 
 func _build_heights() -> void:
@@ -293,7 +462,7 @@ func _thermal(passes: int, depo: PackedFloat32Array) -> void:
 
 
 ## Русло: извилистая линия от гор к морю, высота воды не растёт вниз по течению.
-func _carve_river() -> void:
+func _trace_river() -> void:
 	river_points.clear()
 	river_widths.clear()
 	var p := RIVER_SOURCE
@@ -321,18 +490,28 @@ func _carve_river() -> void:
 		if b.y > a.y:
 			b.y = a.y
 			river_points[k] = b
+	rivers = [{"points": river_points, "widths": river_widths}]
+
+
+## Русла всех рек в рельефе: дно, берега; river_dist — расстояние до ближайшей оси (в ширинах реки).
+func _carve_rivers() -> void:
 	river_dist.resize(heights.size())
 	river_dist.fill(1.0e6)
 	var bed := PackedFloat32Array()
 	bed.resize(heights.size())
 	bed.fill(0.0)
 	var reach := 9
-	for k in river_points.size() - 1:
-		var a := river_points[k]
-		var b := river_points[k + 1]
+	var segs: Array = []
+	for r in rivers:
+		var pts: Array[Vector3] = r.points
+		for k in pts.size() - 1:
+			segs.append([pts[k], pts[k + 1], r.widths[k]])
+	for sg in segs:
+		var a: Vector3 = sg[0]
+		var b: Vector3 = sg[1]
 		var a2 := Vector2(a.x, a.z)
 		var b2 := Vector2(b.x, b.z)
-		var w := river_widths[k]
+		var w: float = sg[2]
 		for z in range(int(a.z) - reach, int(a.z) + reach + 1):
 			if z < 0 or z > SIZE:
 				continue
@@ -376,14 +555,18 @@ func _build_masks() -> void:
 			var slope := 1.0 - n.y
 			var rd := _river_dist_at(x, z)
 			var forest := _n_forest.get_noise_2d(x, z) * 0.5 + 0.5
+			if not world.is_empty():
+				# лесистость клеток мира сдвигает порог: густой лес — почти сплошной, степь — редкие рощи
+				forest += (world_grid_at("forest", x, z) - 0.5) * WORLD_FOREST_SHIFT
 			forest = smoothstep(0.47, 0.6, forest)
 			forest *= smoothstep(0.6, 1.6, h) * smoothstep(38.0, 30.0, h) * smoothstep(0.55, 0.35, slope)
 			forest *= smoothstep(1.2, 2.5, rd)
+			forest *= smoothstep(SETTLEMENT_CLEARING * 0.7, SETTLEMENT_CLEARING, Vector2(x, z).distance_to(settlement_pos))
 			var wet := smoothstep(4.0, 1.2, rd) * smoothstep(-0.2, 0.4, h)
 			var field := 0.0
 			var fcol := Color(0, 0, 0)
 			var sp := Vector2(x, z)
-			if sp.distance_to(SETTLEMENT_POS) < 48.0:
+			if sp.distance_to(settlement_pos) < 48.0:
 				for f in fields:
 					var local: Vector2 = (sp - f.center).rotated(-f.angle)
 					if absf(local.x) < f.half.x and absf(local.y) < f.half.y:
@@ -412,9 +595,9 @@ var _paths: Array = []
 func _path_mask(p: Vector2) -> float:
 	if _paths.is_empty():
 		_paths = [
-			[SETTLEMENT_POS, SETTLEMENT_POS + Vector2(-50, 40)],
-			[SETTLEMENT_POS, SETTLEMENT_POS + Vector2(30, -55)],
-			[SETTLEMENT_POS, SETTLEMENT_POS + Vector2(60, 25)],
+			[settlement_pos, settlement_pos + Vector2(-50, 40)],
+			[settlement_pos, settlement_pos + Vector2(30, -55)],
+			[settlement_pos, settlement_pos + Vector2(60, 25)],
 		]
 	var best := 99.0
 	for seg in _paths:
@@ -444,8 +627,8 @@ func _make_fields() -> Array:
 	while out.size() < count and tries < 600:
 		tries += 1
 		var ang := rng.randf_range(-0.5, 0.5) + 0.35
-		var c := SETTLEMENT_POS + Vector2(rng.randf_range(-40, 40), rng.randf_range(-36, 36))
-		if c.distance_to(SETTLEMENT_POS) < 9.0 or c.distance_to(SETTLEMENT_POS) > 44.0:
+		var c := settlement_pos + Vector2(rng.randf_range(-40, 40), rng.randf_range(-36, 36))
+		if c.distance_to(settlement_pos) < 9.0 or c.distance_to(settlement_pos) > 44.0:
 			continue
 		if height_at(c.x, c.y) < 0.6 or _river_dist_at(c.x, c.y) < 2.5:
 			continue

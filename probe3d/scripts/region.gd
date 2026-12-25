@@ -18,15 +18,32 @@ const TREE_LOD_DIST := 190.0  # ближе — подробные деревья
 const HOUSES := 30
 const CLOUDS := 7
 
+const PLATE_LIFT := 11.0  # подпись поселения над землёй
+const CLOUD_MIN_GROUND := 14.0  # в куске мира облака — над горами (не ниже этой высоты рельефа)
+
 var gen: TerrainGen
+## Всё, что стоит на рельефе (сам рельеф, реки, лес, домики): при переходе к бумажной карте его
+## сплющивает масштаб по высоте (set_relief), море и подписи — отдельно.
+var relief_root := Node3D.new()
+var relief := 1.0
+var terrain_mat: ShaderMaterial
+var sea_bed: MeshInstance3D
+var cloud_mats: Array[ShaderMaterial] = []
+var label_nodes: Array[Node3D] = []  # плашка, подпись и флажок поселения (поднимаются вместе с рельефом)
+var label_ground := 0.0
 var noise_tex: Texture2D
 var noise_normal: Texture2D
 var stats := {}
 
 
-func build(seed_value: int) -> void:
+## world_path — кусок настоящего мира (JSON из tests/export_region_3d.gd); пусто — придуманный рельеф.
+func build(seed_value: int, world_path := "") -> void:
 	var t0 := Time.get_ticks_msec()
+	relief_root.name = "Relief"
+	add_child(relief_root)
 	gen = TerrainGen.new(seed_value)
+	if world_path != "":
+		gen.load_world(world_path)
 	gen.generate()
 	stats["gen_ms"] = Time.get_ticks_msec() - t0
 	stats["erosion_ms"] = gen.erosion_ms
@@ -61,7 +78,8 @@ func _build_terrain() -> void:
 	Photo.apply(mat)
 	stats["photo_ms"] = Photo.load_ms
 	mi.material_override = mat
-	add_child(mi)
+	terrain_mat = mat
+	relief_root.add_child(mi)
 
 
 func _water_noise() -> Array:
@@ -85,6 +103,7 @@ func _build_sea() -> void:
 	add_child(mi)
 	# дно за краем куска мира — на глубине края, чтобы цвет моря не менялся у границы сетки
 	var bed := MeshInstance3D.new()
+	sea_bed = bed
 	var bm := PlaneMesh.new()
 	bm.size = Vector2(1400, 1400)
 	bed.mesh = bm
@@ -96,17 +115,18 @@ func _build_sea() -> void:
 
 
 func _build_river() -> void:
-	var mi := MeshInstance3D.new()
-	mi.name = "River"
-	mi.mesh = Meshes.river_mesh(gen.river_points, gen.river_widths)
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/river.gdshader")
 	var wn := _water_noise()
 	mat.set_shader_parameter("wave_normal", wn[0])
 	mat.set_shader_parameter("foam_noise", wn[1])
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	for r in gen.rivers:
+		var mi := MeshInstance3D.new()
+		mi.name = "River"
+		mi.mesh = Meshes.river_mesh(r.points, r.widths)
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		relief_root.add_child(mi)
 
 
 func _foliage_material(model_h: float) -> ShaderMaterial:
@@ -163,8 +183,8 @@ func _build_forest() -> void:
 				broad.append(tr)
 				broad_tint.append(tint)
 		z += TREE_SPACING
-	var chunks := Trees.plant(self, "conifer", conifers, conifer_tint, FOREST_CHUNK, TREE_LOD_DIST, 0.03, 1)
-	chunks += Trees.plant(self, "broadleaf", broad, broad_tint, FOREST_CHUNK, TREE_LOD_DIST, 0.03, 2)
+	var chunks := Trees.plant(relief_root, "conifer", conifers, conifer_tint, FOREST_CHUNK, TREE_LOD_DIST, 0.03, 1)
+	chunks += Trees.plant(relief_root, "broadleaf", broad, broad_tint, FOREST_CHUNK, TREE_LOD_DIST, 0.03, 2)
 	stats["trees"] = conifers.size() + broad.size()
 	stats["tree_chunks"] = chunks
 
@@ -182,14 +202,14 @@ func _add_multimesh(node_name: String, mesh: Mesh, trs: Array[Transform3D], tint
 	mmi.name = node_name
 	mmi.multimesh = mm
 	mmi.material_override = _foliage_material(model_h)
-	add_child(mmi)
+	relief_root.add_child(mmi)
 
 
 ## Поселение-макет: домики вокруг площади у реки и подпись на плашке цвета государства.
 func _build_settlement() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = gen.seed_value * 31 + 5
-	var c: Vector2 = gen.SETTLEMENT_POS
+	var c: Vector2 = gen.settlement_pos
 	var houses: Array[Transform3D] = []
 	var tints := PackedColorArray()
 	var tries := 0
@@ -215,15 +235,23 @@ func _build_settlement() -> void:
 	var mesh := Meshes.mini_house_mesh(Color(0.66, 0.55, 0.34), Color(0.78, 0.72, 0.60))
 	_add_multimesh("Houses", mesh, houses, tints, 1.0)
 	# подпись на плашке
-	var top := gen.height_at(c.x, c.y) + 11.0
+	label_ground = gen.height_at(c.x, c.y)
+	var top := label_ground + PLATE_LIFT
+	var plate_color := Color(0.55, 0.16, 0.12, 0.88)
+	var title := "Изборье"
+	if not gen.world.is_empty():
+		title = gen.world.settlement.name
+		if not gen.world.state.is_empty():
+			plate_color = Color(gen.world.state.color).darkened(0.25)
+			plate_color.a = 0.88
 	var plate := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2(15.0, 3.6)
+	qm.size = Vector2(maxf(15.0, title.length() * 1.35 + 5.0), 3.6)
 	plate.mesh = qm
 	var pmat := StandardMaterial3D.new()
 	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	pmat.albedo_color = Color(0.55, 0.16, 0.12, 0.88)
+	pmat.albedo_color = plate_color
 	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	pmat.disable_fog = true
 	pmat.no_depth_test = true
@@ -233,7 +261,7 @@ func _build_settlement() -> void:
 	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(plate)
 	var label := Label3D.new()
-	label.text = "Изборье"
+	label.text = title
 	label.font = load("res://fonts/Lora-Italic-Variable.ttf")
 	label.font_size = 96
 	label.pixel_size = 0.03
@@ -254,8 +282,9 @@ func _build_settlement() -> void:
 	fmat.albedo_color = Color(0.92, 0.78, 0.30, 1.0)
 	fmat.render_priority = 2
 	flag.material_override = fmat
-	flag.position = Vector3(c.x - 6.0, top, c.y)
+	flag.position = Vector3(c.x - qm.size.x * 0.5 + 1.5, top, c.y)
 	add_child(flag)
+	label_nodes = [plate, label, flag]
 
 
 func _build_clouds() -> void:
@@ -272,9 +301,34 @@ func _build_clouds() -> void:
 		mat.set_shader_parameter("noise_tex", noise_tex)
 		mat.set_shader_parameter("seed", rng.randf() * 10.0)
 		mat.set_shader_parameter("opacity", rng.randf_range(0.6, 0.85))
+		mat.set_meta("opacity", mat.get_shader_parameter("opacity"))
+		cloud_mats.append(mat)
 		mi.material_override = mat
 		var w := rng.randf_range(34.0, 60.0)
 		mi.scale = Vector3(w, w * 0.42, 1.0)
-		mi.position = Vector3(rng.randf_range(20.0, 236.0), rng.randf_range(52.0, 62.0), rng.randf_range(55.0, 120.0))
+		var p := Vector3(rng.randf_range(20.0, 236.0), rng.randf_range(52.0, 62.0), rng.randf_range(55.0, 120.0))
+		if not gen.world.is_empty():
+			# над горами куска мира (там, где рельеф выше CLOUD_MIN_GROUND)
+			for k in 40:
+				var q := Vector2(rng.randf_range(16.0, 240.0), rng.randf_range(16.0, 240.0))
+				if gen.height_at(q.x, q.y) > CLOUD_MIN_GROUND:
+					p = Vector3(q.x, gen.height_at(q.x, q.y) + rng.randf_range(26.0, 36.0), q.y)
+					break
+		mi.position = p
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+
+
+## Высота рельефа 0…1 (0 — плоская бумажная карта): сплющивает всё, что стоит на земле; облака тают.
+func set_relief(r: float) -> void:
+	relief = clampf(r, 0.02, 1.0)
+	relief_root.scale = Vector3(1.0, relief, 1.0)
+	terrain_mat.set_shader_parameter("relief", relief)
+	sea_bed.position.y = (-gen.SEA_DEPTH - 0.6) * relief
+	for n in label_nodes:
+		n.position.y = label_ground * relief + PLATE_LIFT * lerpf(0.4, 1.0, relief)
+	var fade := smoothstep(0.3, 0.9, r)
+	for m in cloud_mats:
+		m.set_shader_parameter("opacity", float(m.get_meta("opacity")) * fade)
+	for n in label_nodes:
+		n.visible = r > 0.25
