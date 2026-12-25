@@ -10,7 +10,8 @@ const Forest3D = preload("res://scripts/view/world3d/forest3d.gd")
 const TREE_MAX_LOD := 1  # деревья — у кусков до этой детализации; дальше лес рисует шейдер рельефа (крона)
 
 
-## Задание: {"relief", "key": Vector2i, "lod": int}; результат — в нём же: "terrain", "rivers", "lakes",
+## Задание: {"relief", "key": Vector2i, "lod": int, "settle": картинка поселений (без неё — без расчисток)};
+## результат — в нём же: "terrain", "rivers", "lakes",
 ## "trees" (или пусто), "ms" — время построения.
 static func run(job: Dictionary) -> void:
 	var t0 := Time.get_ticks_usec()
@@ -21,7 +22,8 @@ static func run(job: Dictionary) -> void:
 	job["terrain"] = ChunkMesh.terrain_arrays(grid)
 	job["rivers"] = ChunkMesh.river_arrays(relief, key.x, key.y, lod)
 	job["lakes"] = ChunkMesh.lake_arrays(relief, key.x, key.y)
-	job["trees"] = Forest3D.place(relief, grid, key.x, key.y) if lod <= TREE_MAX_LOD else {}
+	var settle: PackedByteArray = job.get("settle", PackedByteArray())
+	job["trees"] = Forest3D.place(relief, grid, key.x, key.y, settle) if lod <= TREE_MAX_LOD else {}
 	var lo := INF
 	var hi := -INF
 	for h in grid.heights:

@@ -9,7 +9,13 @@ extends Node3D
 ##
 ## Куски (CHUNK_CELLS × CHUNK_CELLS клеток) строятся в потоках (chunk_job.gd) около камеры: ближние — подробно
 ## (шаг 1 единица, русла, деревья), дальние — грубее (LOD_DIST), ушедшие из кадра — выгружаются.
+## Поселения (#218, settlements3d.gd): домики-макеты, поля, дымки; плашки с названиями (plates3d.gd);
+## политический режим (клавиша M, как в 2D) — заливка государств и светящиеся границы в шейдере рельефа;
+## клик левой кнопкой — луч от камеры до рельефа: плашка → поселение у точки → государство клетки
+## (в политическом режиме) — сигнал picked, карточку открывает world_view.gd (те же, что в 2D).
 ## Только отображение: мир (scripts/sim) только читается.
+
+signal picked(community, state)  # клик по карте: община, иначе государство (политический режим), иначе оба null
 
 const Relief = preload("res://scripts/view/world3d/relief.gd")
 const ChunkJob = preload("res://scripts/view/world3d/chunk_job.gd")
@@ -18,6 +24,10 @@ const Photo = preload("res://scripts/view/world3d/photo.gd")
 const Tex3D = preload("res://scripts/view/world3d/tex3d.gd")
 const Lighting3D = preload("res://scripts/view/world3d/lighting3d.gd")
 const PaperMap = preload("res://scripts/view/world3d/paper_map.gd")
+const Settlements3D = preload("res://scripts/view/world3d/settlements3d.gd")
+const Plates3D = preload("res://scripts/view/world3d/plates3d.gd")
+const StateLayer = preload("res://scripts/view/state_layer.gd")
+const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
 const SHADER_TERRAIN := preload("res://assets/shaders/world3d/terrain.gdshader")
 const SHADER_SEA := preload("res://assets/shaders/world3d/sea.gdshader")
 const SHADER_RIVER := preload("res://assets/shaders/world3d/river.gdshader")
@@ -53,6 +63,12 @@ const ZOOM_STEP := 1.15  # во сколько раз меняется масш�
 const PAN_SPEED := 600.0  # пикселей экрана в секунду при движении стрелками
 const ROTATE_MOUSE := 0.006  # радиан поворота на пиксель движения мыши (средняя кнопка)
 const ROTATE_KEYS := 1.4  # радиан в секунду (Q, R)
+const CLICK_SLOP := 5.0  # левая кнопка: сдвиг мыши меньше этого (пиксели) — клик, больше — не клик
+const PICK_PX := 14.0  # допуск клика по поселению, пиксели экрана
+const PICK_MIN := 1.5  # и не меньше стольких единиц рельефа
+const HIT_STEPS := 400  # шагов луча до рельефа (клик)
+const PLATES_CAPITALS_ONLY := 0.5  # бумага непрозрачнее этого — плашки только у столиц (названия — на бумаге)
+const PLATE_MARGIN := 40.0  # плашки, чья точка за краем экрана дальше этого (пиксели), не считаются
 
 var world
 var relief := Relief.new()
@@ -62,6 +78,14 @@ var camera := Camera3D.new()
 var lighting := Lighting3D.new()
 var relief_root := Node3D.new()  # всё на рельефе: при переходе к бумаге сплющивается по высоте
 var paper: PaperMap
+var settlements: Settlements3D
+var plates: Plates3D
+var plates_layer: CanvasLayer
+var political := false  # политический режим (заливка государств, светящиеся границы)
+var selected = null  # выбранная община (плашка выделена)
+var avoid_rects: Array = []  # места панелей интерфейса и карточки на экране: плашки их обходят
+var state_layer  # StateLayer (заливка государств) или null
+var noise_tex: Texture2D
 var sea: MeshInstance3D
 var seabed: MeshInstance3D
 var terrain_mat: ShaderMaterial
@@ -86,11 +110,13 @@ var _fit_margin := 1.0
 var _drag := 0  # кнопка мыши, которой тянем (0 — не тянем)
 var _wanted := {}  # Vector2i → нужная детализация (последний кадр)
 var _wanted_view := []  # камера, для которой посчитан _wanted (камера стоит — кадр не пересчитываем)
+var _press := Vector2(-1, -1)  # где нажата левая кнопка (клик — если отпущена рядом)
+var _plates_key := []  # для чего разложены плашки
 
 
 ## world — GameWorld, data — MapData карты мира, state_layer — слой государств (для бумажной карты),
 ## camera2d — CameraController карты мира, world_cell_px — пикселей 2D-карты на клетку, view_distance — из настроек.
-func setup(w, data, state_layer, camera2d, world_cell_px: float, view_distance := 1.0) -> void:
+func setup(w, data, p_state_layer, camera2d, world_cell_px: float, view_distance := 1.0) -> void:
 	var t0 := Time.get_ticks_msec()
 	world = w
 	cam2d = camera2d
@@ -100,10 +126,21 @@ func setup(w, data, state_layer, camera2d, world_cell_px: float, view_distance :
 	relief.setup(w.map, w.params.sea_level, w.params.seed_value, data.rivers, data.river_widths)
 	relief_root.name = "Relief"
 	add_child(relief_root)
+	state_layer = p_state_layer
 	_build_materials(data.map_shader_params()["lake_map"])
+	settlements = Settlements3D.new()
+	settlements.setup(w, relief, noise_tex, view_distance)
+	relief_root.add_child(settlements)
+	settlements.refresh(true)
+	terrain_mat.set_shader_parameter("settle_tex", settlements.settle_tex)
+	plates_layer = CanvasLayer.new()
+	plates_layer.layer = 0  # под панелями интерфейса (слой 1) и карточкой (слой 2)
+	plates = Plates3D.new()
+	plates_layer.add_child(plates)
+	add_child(plates_layer)
 	_build_sea()
 	paper = PaperMap.new()
-	paper.setup(w, data, relief, state_layer)
+	paper.setup(w, data, relief, p_state_layer)
 	add_child(paper)
 	lighting.setup(self)
 	camera.fov = FOV
@@ -139,6 +176,7 @@ func finish_jobs() -> void:
 
 func _build_materials(lake_map: Texture2D) -> void:
 	var noise := Tex3D.noise(relief.seed_value, 512, 0.012, 5)
+	noise_tex = noise
 	terrain_mat = ShaderMaterial.new()
 	terrain_mat.shader = SHADER_TERRAIN
 	terrain_mat.set_shader_parameter("cell_tex", ImageTexture.create_from_image(relief.cell_image()))
@@ -153,6 +191,10 @@ func _build_materials(lake_map: Texture2D) -> void:
 	terrain_mat.set_shader_parameter("noise_tex", noise)
 	terrain_mat.set_shader_parameter("canopy_range", Vector2(TREE_FAR - CANOPY_FADE, TREE_FAR) * view_mul)
 	Photo.apply(terrain_mat)
+	if state_layer != null:
+		var lm: ShaderMaterial = state_layer.rect.material
+		terrain_mat.set_shader_parameter("region_map", lm.get_shader_parameter("region_map"))
+		terrain_mat.set_shader_parameter("palette", lm.get_shader_parameter("palette"))
 	var wave := Tex3D.noise_normal(relief.seed_value + 101, 256, 0.03, 3, 3.0)
 	river_mat = ShaderMaterial.new()
 	river_mat.shader = SHADER_RIVER
@@ -259,7 +301,9 @@ func update(delta: float) -> void:
 	if cam2d.fly_target != null:
 		cam2d.fly_step(delta)
 	_apply_camera(delta)
+	refresh_settlements()
 	_update_chunks()
+	update_plates()
 
 
 func _keys(delta: float) -> void:
@@ -298,6 +342,16 @@ func handle_input(event: InputEvent) -> bool:
 				_drag = event.button_index if event.pressed else 0
 				cam2d.fly_target = null
 				return true
+			MOUSE_BUTTON_LEFT:
+				# клик — нажать и отпустить на месте; сдвинули мышь — не клик (перетаскивание не выбирает)
+				if event.pressed:
+					_press = event.position
+				elif _press.x >= 0.0:
+					if _press.distance_to(event.position) <= CLICK_SLOP:
+						var hit := pick_at(event.position)
+						picked.emit(hit[0], hit[1])
+					_press = Vector2(-1, -1)
+				return true
 	elif event is InputEventMouseMotion and _drag != 0:
 		if _drag == MOUSE_BUTTON_MIDDLE:
 			yaw -= event.relative.x * ROTATE_MOUSE
@@ -308,6 +362,130 @@ func handle_input(event: InputEvent) -> bool:
 				_shift_look(before - after)
 		return true
 	return false
+
+
+## Что под точкой экрана: [община или null, государство или null]. Плашка → поселение у точки рельефа (луч от
+## камеры, допуск PICK_PX пикселей) → в политическом режиме государство клетки (как клик на 2D-карте).
+func pick_at(screen_pos: Vector2) -> Array:
+	var c = plates.hit(screen_pos) if plates != null and plates.visible else null
+	if c != null:
+		return [c, null]
+	var p = terrain_hit(screen_pos)
+	if p == null:
+		return [null, null]
+	var px := camera.transform.origin.distance_to(p) * 2.0 * tan(deg_to_rad(FOV * 0.5)) / screen_size().y
+	c = settlements.community_near(Vector2(p.x, p.z), maxf(PICK_PX * px, PICK_MIN))
+	if c != null:
+		return [c, null]
+	if political:
+		var cell := relief.cell_at(p.x, p.z)
+		if cell.x >= 0:
+			return [null, world.states.state_at(cell.x, cell.y)]
+	return [null, null]
+
+
+## Точка рельефа под точкой экрана (луч от камеры до первой встречи с землёй или морем) или null.
+## Под сплошной бумагой — точка на листе.
+func terrain_hit(screen_pos: Vector2):
+	var o := camera.transform.origin
+	var n := ray_dir(screen_pos)
+	if paper_alpha >= 0.999:
+		if n.y > -0.001:
+			return null
+		return o + n * ((PaperMap.LIFT - o.y) / n.y)
+	var t := camera.near
+	var far := camera.far
+	var prev := t
+	var min_step := distance * 0.002
+	for i in HIT_STEPS:
+		var p := o + n * t
+		var h := maxf(relief.base_height(p.x, p.z), 0.0) * relief_k
+		if p.y <= h:
+			# уточнить делением пополам между прошлым шагом и этим
+			var a := prev
+			var b := t
+			for k in 12:
+				var m := (a + b) * 0.5
+				var q := o + n * m
+				if q.y <= maxf(relief.base_height(q.x, q.z), 0.0) * relief_k:
+					b = m
+				else:
+					a = m
+			return o + n * b
+		prev = t
+		t += maxf((p.y - h) * 0.6, min_step)
+		if t > far:
+			break
+	return null
+
+
+## Политический режим: заливка государств и светящиеся границы на рельефе, значки вместо плашек.
+func set_political(v: bool) -> void:
+	political = v
+	terrain_mat.set_shader_parameter("political", 1.0 if v else 0.0)
+	_plates_key = []
+
+
+## Поселения — по свежим данным мира (раз в месяц мира); куски, где сменилась расчистка, — перестроить (деревья).
+func refresh_settlements(force := false) -> void:
+	for key in settlements.refresh(force):
+		var c = chunks.get(key)
+		if c != null:
+			c.lod = -1  # будет перестроен с той же детализацией (_update_chunks)
+	if force:
+		_plates_key = []
+
+
+## Плашки поселений: точка над поселением → экран; раскладка в обход панелей (avoid_rects).
+func update_plates() -> void:
+	if not is_inside_tree():
+		return
+	var key := [camera.transform, relief_k, paper_alpha, settlements._months, avoid_rects, political, selected]
+	if key == _plates_key:
+		return
+	_plates_key = key
+	var screen := Rect2(Vector2.ZERO, screen_size()).grow(PLATE_MARGIN)
+	var only_capitals := paper_alpha > PLATES_CAPITALS_ONLY
+	var entries: Array = []
+	for id in settlements.records:
+		var rec: Dictionary = settlements.records[id]
+		var c = rec.community
+		var cap = rec.capital
+		var settled: bool = c.settlement != null
+		if cap == null and (only_capitals or (not settled and not political)):
+			continue
+		var top: Vector3 = settlements.plate_point(rec, relief_k)
+		var ground := Vector3(rec.center.x, maxf(rec.center.y, 0.0) * relief_k, rec.center.z)
+		if camera.is_position_behind(top) or camera.is_position_behind(ground):
+			continue
+		var g := camera.unproject_position(ground)
+		if not screen.has_point(g):
+			continue
+		var cap_kind := 0
+		if cap != null:
+			cap_kind = 2 if cap.kind == "early_state" else 1
+		var title := ""
+		if settled:
+			title = c.settlement.name
+		elif cap != null:
+			title = c.name
+		var n: int = c.headcount()
+		(
+			entries
+			. append(
+				{
+					"community": c,
+					"name": title,
+					"color": StateLayer.color_of(rec.state) if rec.state != null else Settlements3D.NO_STATE_COLOR,
+					"capital": cap_kind,
+					"tier": MapMarks.settlement_tier(n),
+					"rank": n + (1000000 if c == selected else 0) + (100000 if cap != null else 0),
+					"ground": g,
+					"top": camera.unproject_position(top),
+				}
+			)
+		)
+	plates.layout(entries, avoid_rects, political)
 
 
 ## Масштаб в factor раз к точке экрана screen_pos (точка земли под курсором остаётся под курсором).
@@ -473,7 +651,7 @@ func _chunk_dist(key: Vector2i) -> float:
 
 
 func _start_job(key: Vector2i, lod: int) -> void:
-	var job := {"relief": relief, "key": key, "lod": lod}
+	var job := {"relief": relief, "key": key, "lod": lod, "settle": settlements.settle_bytes}
 	var task := WorkerThreadPool.add_task(ChunkJob.run.bind(job), false, "world3d chunk")
 	jobs[key] = {"task": task, "job": job}
 
@@ -609,7 +787,10 @@ func summary() -> String:
 	for key in chunks:
 		by_lod[chunks[key].lod] += 1
 	return (
-		"кусков %d (по детализации %s), деревьев %d, построено %d за %.0f мс (самый долгий %.0f мс), подготовка %d мс"
+		(
+			"кусков %d (по детализации %s), деревьев %d, построено %d за %.0f мс (самый долгий %.0f мс), "
+			+ "подготовка %d мс; поселений %d (треугольников построек %d, дымков %d), плашек %d"
+		)
 		% [
 			chunks.size(),
 			str(Array(by_lod)),
@@ -618,5 +799,9 @@ func summary() -> String:
 			stats.build_ms,
 			stats.build_max_ms,
 			int(stats.get("setup_ms", 0)),
+			settlements.records.size(),
+			settlements.totals()[0],
+			settlements.totals()[1],
+			plates.shown.size(),
 		]
 	)

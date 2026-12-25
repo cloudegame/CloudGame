@@ -35,6 +35,7 @@ const ArtLab = preload("res://scripts/view/art_lab.gd")
 const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
 const World3DTests = preload("res://tests/test_world3d.gd")
+const World3DSettlementsTests = preload("res://tests/test_world3d_settlements.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
 const WorldgenChecks = preload("res://tests/worldgen_checks.gd")
 const WorldGenerator = preload("res://scripts/sim/world_generator.gd")
@@ -148,6 +149,7 @@ func _initialize() -> void:
 		"test_world_map_view",
 		"test_terrain_chunks",
 		"test_world3d",
+		"test_world3d_settlements",
 		"test_animals",
 		"test_history_alarms",
 		"test_people",
@@ -1247,6 +1249,12 @@ func test_terrain_chunks() -> void:
 ## 3D-карта мира (#217): tests/test_world3d.gd.
 func test_world3d() -> void:
 	World3DTests.new(self).run_all()
+	_done()
+
+
+## Поселения, государства и подписи на 3D-карте (#218): tests/test_world3d_settlements.gd.
+func test_world3d_settlements() -> void:
+	World3DSettlementsTests.new(self).run_all()
 	_done()
 
 

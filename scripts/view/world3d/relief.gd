@@ -413,6 +413,28 @@ func _carve(hs: PackedFloat32Array, m: int, x0: float, z0: float, step: float, k
 	return dist
 
 
+## Доля озера под точкой 0…1 (B-сплайн по клеткам, как берег озёр).
+func lake_at(x: float, z: float) -> float:
+	return _sample(lake, x, z)
+
+
+## Расстояние от точки до оси ближней реки в её ширинах (как _carve, без сетки куска); 1e6 — рек рядом нет.
+func river_dist_at(x: float, z: float) -> float:
+	var segs: PackedInt32Array = river_segments.get(Vector2i(floori(x / CHUNK), floori(z / CHUNK)), PackedInt32Array())
+	var best := 1.0e6
+	var q := Vector2(x, z)
+	for s in range(0, segs.size(), 2):
+		var r: Dictionary = rivers[segs[s]]
+		var k := segs[s + 1]
+		var pts: PackedVector3Array = r.points
+		var a := Vector2(pts[k].x, pts[k].z)
+		var ab := Vector2(pts[k + 1].x, pts[k + 1].z) - a
+		var tt := clampf((q - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+		var w: float = maxf(r.widths[k], r.widths[k + 1])
+		best = minf(best, q.distance_to(a + ab * tt) / w)
+	return best
+
+
 ## Ключи кусков, в которых есть озёра (для воды озёр).
 func chunk_has_lake(cx: int, cz: int) -> bool:
 	for z in range(cz * CHUNK_CELLS, mini((cz + 1) * CHUNK_CELLS, height)):

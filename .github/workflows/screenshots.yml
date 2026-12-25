@@ -150,6 +150,8 @@ jobs:
           shoot world3d_map --seed=4 --days=72000 --view3d --scale=map
           shoot world3d_far --seed=1 --days=40 --view3d --scale=far --measure
           shoot world3d_region --seed=1 --days=40 --view3d --scale=region --focus=river --measure
+          shoot world3d_settlements --seed=1 --days=72000 --view3d --scale=region --focus=settlement --measure
+          shoot world3d_political --seed=1 --days=72000 --view3d --scale=far --political --focus=border
           shoot menu_settings --menu --view=settings
           shoot menu_keys --menu --view=keys
           shoot world_settings --seed=1 --days=40 --overlay=settings

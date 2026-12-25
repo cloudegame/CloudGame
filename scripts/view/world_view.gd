@@ -77,8 +77,9 @@ const FAST_FORWARD_ZOOM := 2.5  # «Показать на карте»: приб
 const SHOT_SAVES_DIR := "user://shot_saves"  # --saves: сохранения кадра отдельно от сохранений игрока
 const RIVER_SEED_SALT := 7919  # генератор сдвига точек рек: seed мира × это (рисунок рек не меняется)
 ## 3D-карта (#217): масштабы кадра --view3d --scale=… — расстояние камеры до земли в единицах рельефа
-## (клетка = 8 единиц); map — вся карта (бумага), far — рельеф издалека, region — регион под углом, как в пробе 3D.
-const SHOT_3D_DISTANCE := {"far": 1000.0, "region": 190.0}
+## (клетка = 8 единиц); map — вся карта (бумага), far — рельеф издалека, region — регион под углом, как в пробе 3D,
+## close — поселение вблизи (домики-макеты, #218).
+const SHOT_3D_DISTANCE := {"far": 1000.0, "region": 190.0, "close": 60.0}
 const SHOT_3D_WARMUP_FRAMES := 3  # кадров до снимка 3D: тени и SSAO успевают обновиться
 const MEASURE_FRAMES_3D := 5  # кадров замера 3D (программная отрисовка в CI — секунды на кадр)
 
@@ -331,7 +332,7 @@ func _ready() -> void:
 		set_view_3d(true, false)
 
 	if shot_path != "":
-		if focus in ["people", "nomads", "disaster", "settlement", "state", "capital", "chiefdom"]:
+		if focus in ["people", "nomads", "disaster", "settlement", "state", "capital", "chiefdom", "border"]:
 			# Люди кочуют, катаклизмы бросаются по годам: место для кадра — после прокрутки дней.
 			world.step_days(shot_days)
 			shot_days = 0
@@ -472,6 +473,7 @@ func _prepare_3d_shot(zoom_value: float, center: Vector2i) -> int:
 			camera.position = _map_size_px() * 0.5
 		camera.call("_clamp_position")
 	var t0 := Time.get_ticks_msec()
+	_sync_3d()
 	view3d.update(0.0)
 	view3d.build_now()
 	print("3D-карта: %s" % view3d.summary())
@@ -538,6 +540,7 @@ func _process(delta: float) -> void:
 		if view3d == null:
 			_update_terrain(TERRAIN_BUDGET_MS)
 		else:
+			_sync_3d()
 			view3d.update(delta)
 			people_layer.refresh_card()
 		_update_ambience(delta)
@@ -698,6 +701,8 @@ func _update_states_view() -> void:
 ## Природная или политическая карта (кнопки «Природа / Политика», клавиша M, --political).
 func set_political(v: bool) -> void:
 	state_layer.set_political(v)
+	if view3d != null:
+		view3d.set_political(v)
 	if people_layer != null:
 		people_layer.political = v
 		people_layer.queue_redraw()
@@ -772,7 +777,10 @@ func set_view_3d(on: bool, remember := true) -> void:
 		view3d = World3DView.new()
 		view3d.setup(world, map_data, state_layer, camera, CELL_PX, Settings.current().view_distance())
 		view3d.set_fit(_map_size_px(), FIT_MARGIN)
+		view3d.set_political(state_layer.political)
+		view3d.picked.connect(_on_pick_3d)
 		add_child(view3d)
+		_sync_3d()
 		camp_layer.update_view(Rect2(), camera.zoom.x, 0.0)  # стоянки вблизи и свет костров — убрать
 		view3d.update(0.0)
 	else:
@@ -788,6 +796,26 @@ func set_view_3d(on: bool, remember := true) -> void:
 	_label_hud = []
 	if not on:
 		_redraw()
+
+
+## 3D-карте — что занято на экране (панели, карточка: плашки поселений их обходят) и выбранная община.
+func _sync_3d() -> void:
+	var avoid: Array = hud.reserved_rects() if hud != null else []
+	var card := people_layer.card_rect()
+	if card.has_area():
+		avoid.append(card)
+	view3d.avoid_rects = avoid
+	view3d.selected = people_layer.selected
+
+
+## Клик по 3D-карте (луч от камеры): община — её карточка, иначе государство (политический режим), иначе закрыть.
+func _on_pick_3d(c, s) -> void:
+	if c != null:
+		people_layer.select(c)
+	elif s != null:
+		people_layer.select_state(s)
+	else:
+		people_layer.select(null)
 
 
 ## Сохранить мир в слот и показать сообщение. Возвращает "" или текст ошибки.
@@ -1573,6 +1601,8 @@ func _focus_cell(kind: String) -> Vector2i:
 func _shot_focus(kind: String) -> Vector2i:
 	if kind == "state":
 		return _state_focus_cell()
+	if kind == "border":
+		return _state_border_cell()
 	if kind == "capital" or kind == "chiefdom":
 		var cap = _focus_capital(kind == "capital")
 		if cap != null:
@@ -1616,6 +1646,38 @@ func _state_focus_cell() -> Vector2i:
 		if l["state"] == best:
 			return Vector2i(l["cell"])
 	return world.people.community_by_id(best.capital_id).cell
+
+
+## Клетка на границе двух государств (--focus=border, кадр world3d_political): из пар соседних государств —
+## с наибольшим населением вместе, середина их общей границы. Нет соседей — середина самого населённого.
+func _state_border_cell() -> Vector2i:
+	var m = world.map
+	var st = world.states
+	var pairs := {}  # Vector2i(id меньше, id больше) → [сумма x, сумма y, клеток]
+	for y in range(m.height - 1):
+		for x in range(m.width - 1):
+			var a: int = st.regions[y * m.width + x]
+			if a < 0:
+				continue
+			for b in [st.regions[y * m.width + x + 1], st.regions[(y + 1) * m.width + x]]:
+				if b < 0 or b == a:
+					continue
+				var key := Vector2i(mini(a, b), maxi(a, b))
+				var acc: Array = pairs.get(key, [0.0, 0.0, 0])
+				pairs[key] = [acc[0] + x, acc[1] + y, acc[2] + 1]
+	var best := Vector2i(-1, -1)
+	var best_n := -1.0
+	for key in pairs:
+		var sa = st.state_by_id(key.x)
+		var sb = st.state_by_id(key.y)
+		if sa == null or sb == null or not sa.alive or not sb.alive:
+			continue
+		var n: float = st.population(sa) + st.population(sb)
+		if n > best_n:
+			best_n = n
+			var acc: Array = pairs[key]
+			best = Vector2i(roundi(acc[0] / acc[2]), roundi(acc[1] / acc[2]))
+	return best if best.x >= 0 else _state_focus_cell()
 
 
 ## Самое большое солёное озеро (#55); если их нет — первая клетка солончака; нет и его — (-1, -1).
