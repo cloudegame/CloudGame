@@ -91,8 +91,9 @@ var seabed: MeshInstance3D
 var terrain_mat: ShaderMaterial
 var river_mat: ShaderMaterial
 var lake_mat: ShaderMaterial
-var chunks := {}  # Vector2i → {"lod", "node", "seen" (кадр, когда был нужен), "trees"}
+var chunks := {}  # Vector2i → {"lod", "node", "seen" (кадр, когда был нужен), "trees", "settle" (версия расчистки)}
 var jobs := {}  # Vector2i → {"task": id, "job": Dictionary}
+var settle_version := 0  # растёт при каждой смене расчистки (поля, дворы) — от неё зависят деревья кусков
 var yaw := 0.0
 var distance := 1000.0
 var relief_k := 1.0
@@ -105,6 +106,7 @@ var stats := {"built": 0, "build_ms": 0.0, "build_max_ms": 0.0, "trees": 0}
 var coarse_first := true  # пустой кусок сначала строится грубо (в игре: быстрее закрыть дыру)
 var apply_budget_ms := APPLY_BUDGET_MS
 var _frame := 0
+var _settle_dirty := {}  # кусок → settle_version, при которой в нём сменилась расчистка
 var _fit_map_px := Vector2.ZERO  # размер 2D-карты для paper_full (set_fit)
 var _fit_margin := 1.0
 var _drag := 0  # кнопка мыши, которой тянем (0 — не тянем)
@@ -428,10 +430,13 @@ func set_political(v: bool) -> void:
 
 ## Поселения — по свежим данным мира (раз в месяц мира); куски, где сменилась расчистка, — перестроить (деревья).
 func refresh_settlements(force := false) -> void:
-	for key in settlements.refresh(force):
-		var c = chunks.get(key)
-		if c != null:
-			c.lod = -1  # будет перестроен с той же детализацией (_update_chunks)
+	# Куски с новой расчисткой помечаются номером версии: кусок (уже готовый, ещё строящийся по старой
+	# картинке поселений или ещё не загруженный), собранный с меньшей версией, будет перестроен (_update_chunks).
+	var dirty := settlements.refresh(force)
+	if not dirty.is_empty():
+		settle_version += 1
+		for key in dirty:
+			_settle_dirty[key] = settle_version
 	if force:
 		_plates_key = []
 
@@ -581,7 +586,7 @@ func _update_chunks() -> void:
 		var c = chunks.get(key)
 		if c != null:
 			c.seen = _frame
-			if c.lod == want:
+			if c.lod == want and not is_stale(key):
 				continue
 		if jobs.has(key):
 			continue
@@ -652,7 +657,9 @@ func _chunk_dist(key: Vector2i) -> float:
 
 
 func _start_job(key: Vector2i, lod: int) -> void:
-	var job := {"relief": relief, "key": key, "lod": lod, "settle": settlements.settle_bytes}
+	var job := {
+		"relief": relief, "key": key, "lod": lod, "settle": settlements.settle_bytes, "settle_version": settle_version
+	}
 	var task := WorkerThreadPool.add_task(ChunkJob.run.bind(job), false, "world3d chunk")
 	jobs[key] = {"task": task, "job": job}
 
@@ -708,7 +715,13 @@ func _apply_job(job: Dictionary) -> void:
 		_drop(old.node)
 	stats.trees += count
 	relief_root.add_child(node)
-	chunks[key] = {"lod": job.lod, "node": node, "seen": _frame, "trees": count}
+	chunks[key] = {"lod": job.lod, "node": node, "seen": _frame, "trees": count, "settle": job.settle_version}
+
+
+## Кусок собран по старой расчистке (после его сборки в нём сменились поля или дворы) — деревья перестроить.
+func is_stale(key: Vector2i) -> bool:
+	var c = chunks.get(key)
+	return c != null and int(c.settle) < int(_settle_dirty.get(key, 0))
 
 
 ## Убрать узел куска: в дереве — в конце кадра, вне дерева (тесты) — сразу.
@@ -776,7 +789,7 @@ func pending() -> bool:
 		return true
 	for key in _wanted:
 		var c = chunks.get(key)
-		if c == null or c.lod != _wanted[key]:
+		if c == null or c.lod != _wanted[key] or is_stale(key):
 			return true
 	return false
 

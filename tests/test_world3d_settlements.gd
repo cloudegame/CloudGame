@@ -57,6 +57,7 @@ func run_all() -> void:
 	test_plates_layout()
 	test_name_curve()
 	test_view_pick_and_political()
+	test_view_rebuild_on_clearing()
 	Forest3D.clear_cache()
 	Photo.clear_cache()
 
@@ -400,3 +401,48 @@ func test_view_pick_and_political() -> void:
 	layer.free()
 	# убрать государство из мира (другие тесты мира не трогает: мир свой)
 	_world.states.states.erase(s)
+
+
+## Деревья перестраиваются по новой расчистке и тогда, когда она сменилась, пока кусок ещё строился по старой
+## картинке поселений (задание в потоке), и у уже готового куска. Кусок деревни: без полей → поля → без полей.
+func test_view_rebuild_on_clearing() -> void:
+	var m = _world.map
+	var layer := StateLayer.new()
+	layer.setup(_world, CELL_PX, ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RF)))
+	var cam := CameraController.new()
+	cam.world_rect = Rect2(Vector2.ZERO, Vector2(m.width, m.height) * CELL_PX)
+	cam.zoom_min = 0.05
+	cam.zoom_max = 30.0
+	_village.farms = false
+	var v := World3DView.new()
+	v.setup(_world, _data, layer, cam, CELL_PX)
+	var z := v.zoom_for_distance(120.0)
+	cam.zoom = Vector2(z, z)
+	cam.position = (Vector2(_village.cell) + Vector2(0.5, 0.5)) * CELL_PX
+	var key := Vector2i(_village.cell.x / Relief.CHUNK_CELLS, _village.cell.y / Relief.CHUNK_CELLS)
+	v.coarse_first = false
+	v.max_jobs = 1 << 20
+	v.update(0.0)  # задания кусков — по картинке без полей
+	runner._check(v.jobs.has(key), "кусок деревни строится")
+	_village.farms = true
+	v.refresh_settlements(true)  # появились поля, пока кусок ещё в потоке
+	var version := v.settle_version
+	runner._check(version > 0, "поля появились — версия расчистки выросла")
+	v.build_now()
+	var c = v.chunks.get(key)
+	runner._check(
+		c != null and int(c.settle) == version and not v.is_stale(key),
+		"кусок, собранный по старой расчистке, перестроен по новой"
+	)
+	_village.farms = false
+	v.refresh_settlements(true)  # поля пропали у готового куска
+	runner._check(v.is_stale(key) and v.pending(), "готовый кусок со сменившейся расчисткой — к перестройке")
+	v.build_now()
+	c = v.chunks.get(key)
+	runner._check(c != null and int(c.settle) == v.settle_version, "готовый кусок перестроен")
+	_village.farms = true
+	v.finish_jobs()
+	v.free()
+	cam.free()
+	layer.overlay.free()
+	layer.free()
