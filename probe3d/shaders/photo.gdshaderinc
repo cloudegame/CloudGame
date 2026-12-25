@@ -19,6 +19,10 @@ const int PH_THATCH = 13;
 const int PH_CLAY = 14;
 const int PH_LOGS = 15;
 const int PH_PLANKS = 16;
+const int PH_SLATE = 17;
+const int PH_ADOBE = 18;
+const int PH_CLOTH = 19;
+const int PH_LEATHER = 20;
 
 vec3 ph_col(int layer, vec2 uv) {
 	return texture(photo_albedo, vec3(uv, float(layer))).rgb;
