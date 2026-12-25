@@ -124,10 +124,15 @@ func update_view(view: Rect2, z: float, blend: float) -> void:
 	_zoom = z
 	_alpha = 1.0 - blend
 	_blend = blend
-	if (selected != null or selected_state != null) and not card.refresh():
-		select(null)  # община угасла или государство исчезло: карточку закрываем
+	refresh_card()
 	queue_redraw()
 	_sync_marks()
+
+
+## Открытая карточка — по свежим данным мира (и на 3D-карте, где значков нет).
+func refresh_card() -> void:
+	if (selected != null or selected_state != null) and not card.refresh():
+		select(null)  # община угасла или государство исчезло: карточку закрываем
 
 
 ## Узел значков политической карты: виден в политическом режиме, пока значки не погасли; прозрачность — _alpha.

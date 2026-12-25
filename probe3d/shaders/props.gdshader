@@ -11,6 +11,7 @@ uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 
 #include "res://shaders/photo.gdshaderinc"
+#include "res://shaders/life.gdshaderinc"
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -132,4 +133,5 @@ void fragment() {
 	SPECULAR = 0.3;
 	NORMAL_MAP = nm;
 	NORMAL_MAP_DEPTH = nmd;
+	ALBEDO *= life_cloud((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);  // тень облака (#223)
 }
