@@ -140,6 +140,10 @@ jobs:
           shoot menu_keys --menu --view=keys
           shoot world_settings --seed=1 --days=40 --overlay=settings
           shoot world_keys --seed=1 --days=40 --overlay=keys
+          # Лента событий и списки мира (#190): лента — справа на всех кадрах карты; окно «Списки» по вкладкам.
+          shoot world_lists_states --seed=4 --days=72000 --overlay=lists --lists=states
+          shoot world_lists_settlements --seed=4 --days=72000 --overlay=lists --lists=settlements
+          shoot world_lists_peoples --seed=5 --days=144000 --overlay=lists --lists=peoples
           shoot world_charts --seed=4 --days=72000 --overlay=charts
           shoot world_charts_eras --seed=4 --days=72000 --overlay=charts_eras
           # Прототип деревни (скрыт из игры, запускается с --prototype).

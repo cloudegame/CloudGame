@@ -27,6 +27,7 @@ const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
 const MenuTests = preload("res://tests/test_menu.gd")
 const SettingsTests = preload("res://tests/test_settings.gd")
+const FeedTests = preload("res://tests/test_feed.gd")
 const SaveTests = preload("res://tests/test_save.gd")
 const EarlyTests = preload("res://tests/test_early.gd")
 const ArtLab = preload("res://scripts/view/art_lab.gd")
@@ -130,6 +131,7 @@ func _initialize() -> void:
 		"test_ui",
 		"test_menu",
 		"test_settings",
+		"test_feed",
 		"test_save",
 		"test_art_lab_walkers_stay_on_path",
 		"test_geo_names_unique",
@@ -1174,6 +1176,12 @@ func test_menu() -> void:
 ## Настройки и отчёт об ошибке (#189).
 func test_settings() -> void:
 	SettingsTests.new(self).run_all()
+	_done()
+
+
+## Лента событий и списки мира (#190).
+func test_feed() -> void:
+	FeedTests.new(self).run_all()
 	_done()
 
 

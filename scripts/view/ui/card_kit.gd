@@ -86,7 +86,7 @@ static func event_icon_path(e: Dictionary) -> String:
 	match e.get("kind", ""):
 		Chronicle.TECH:
 			return tech_icon_path(e.get("tech", ""))
-		Chronicle.STATE_ERA:
+		Chronicle.STATE_ERA, Chronicle.ERA_FIRST:
 			return era_icon_path(e.get("era", ""))
 	return EVENT_ICONS.get(e.get("kind", ""), EVENT_DEFAULT)
 
