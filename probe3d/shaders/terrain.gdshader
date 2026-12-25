@@ -11,6 +11,7 @@ uniform sampler2D erosion_tex : filter_linear, repeat_disable;  // R промо�
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;      // бесшовный шум (пятна)
 uniform float terrain_size = 256.0;
 uniform float snow_line = 32.0;
+uniform float relief = 1.0;  // 1 — настоящий рельеф, к 0 — сплющен в бумажную карту (#181)
 uniform float tile = 0.16;  // плиток фотоматериала на единицу рельефа
 uniform float rock_tile = 0.07;
 // средние цвета (линейные) — фото приводятся к ним, детали остаются от фото
@@ -22,7 +23,7 @@ varying vec3 world_nrm;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	world_nrm = normalize(NORMAL);  // нормаль модели: уклон и материалы не меняются при сплющивании
 }
 
 float n(vec2 p) { return texture(noise_tex, p).r; }
@@ -43,7 +44,7 @@ void fragment() {
 	vec4 m = texture(mask_tex, uvm);
 	vec2 ero = texture(erosion_tex, uvm).rg;
 	vec3 fcol = texture(field_tex, uvm).rgb;
-	float h = world_pos.y;
+	float h = world_pos.y / relief;
 	float slope = 1.0 - world_nrm.y;
 	float n_big = n(world_pos.xz * 0.006);
 	float n_mid = n(world_pos.xz * 0.045);
@@ -67,7 +68,7 @@ void fragment() {
 	nm = mix(nm, ph_nrm(PH_ALPINE, uv * 0.8), ak);
 	// скалы на уклонах и вверху; в промоинах (ero.r) — темнее
 	vec3 rnm;
-	vec3 rock = rock_tri(world_pos, world_nrm, rnm);
+	vec3 rock = rock_tri(vec3(world_pos.x, h, world_pos.z), world_nrm, rnm);
 	rock = ph_tone(PH_ROCK, mix(rock, vec3(ph_luma(rock)), 0.35), rock_color);  // ближе к серому камню гор
 	float rock_k = smoothstep(0.28, 0.5, slope + (n_mid - 0.5) * 0.22 + ero.r * 0.15);
 	rock_k = max(rock_k, smoothstep(30.0, 42.0, h) * 0.6);

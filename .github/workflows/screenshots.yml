@@ -140,6 +140,10 @@ jobs:
           shoot menu_keys --menu --view=keys
           shoot world_settings --seed=1 --days=40 --overlay=settings
           shoot world_keys --seed=1 --days=40 --overlay=keys
+          # Лента событий и списки мира (#190): лента — справа на всех кадрах карты; окно «Списки» по вкладкам.
+          shoot world_lists_states --seed=4 --days=72000 --overlay=lists --lists=states
+          shoot world_lists_settlements --seed=4 --days=72000 --overlay=lists --lists=settlements
+          shoot world_lists_peoples --seed=5 --days=144000 --overlay=lists --lists=peoples
           shoot world_charts --seed=4 --days=72000 --overlay=charts
           shoot world_charts_eras --seed=4 --days=72000 --overlay=charts_eras
           # Перемотка до эпохи (#191): выбор цели и сводка по вкладкам
@@ -365,7 +369,7 @@ jobs:
   # кадры probe3d_*.png кладёт в ту же папку ветки screenshots, что и основная съёмка.
   probe3d:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -430,6 +434,13 @@ jobs:
           # Поселение вблизи (как Manor Lords): хижины, земля, трава, дым, вечерний свет.
           shoot3d probe3d_settlement settlement
           shoot3d probe3d_settlement_low settlement_low
+          # Кусок настоящего мира (#181, --3d-probe, данные probe3d/data/region_seed5.json): три масштаба
+          # и переходы — бумажная карта → рельеф поднимается из карты → регион → облака → поселение.
+          shoot3d probe3d_world_map region --3d-probe --scale=map
+          shoot3d probe3d_world_zoom region --3d-probe --scale=zoom
+          shoot3d probe3d_world_region region --3d-probe --scale=region
+          shoot3d probe3d_world_dive region --3d-probe --scale=dive
+          shoot3d probe3d_world_settlement region --3d-probe --scale=settlement
           if [ -n "$failed" ]; then
             echo "::error::Не сняты кадры пробы 3D:$failed"
             exit 1

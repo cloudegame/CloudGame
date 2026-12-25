@@ -339,6 +339,9 @@ func _tab_techs(by_kind: Dictionary) -> Dictionary:
 			continue
 		seen[id] = true
 		first.append(e)
+	# Эпохи, в которые род вступил первым в мире (#190), — рядом с первыми открытиями, по годам
+	first.append_array(by_kind.get(Chronicle.ERA_FIRST, []))
+	first.sort_custom(func(a, b): return int(a.get("year", 0)) < int(b.get("year", 0)))
 	if facts.is_empty():
 		facts.append(["Открытий", "нет"])
 	return {"id": "techs", "title": "Технологии", "facts": facts, "events": _last(first)}

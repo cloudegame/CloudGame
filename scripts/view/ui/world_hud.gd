@@ -16,6 +16,7 @@ signal fast_forward_pressed
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const MapLegend = preload("res://scripts/view/ui/map_legend.gd")
+const EventFeedPanel = preload("res://scripts/view/ui/event_feed_panel.gd")
 const ICON_DIR := "res://assets/ui/icons/control/%s.svg"
 
 const MARGIN := 12.0  # отступ панелей от края экрана
@@ -42,7 +43,9 @@ const MENU_TIP := "Выйти в главное меню"
 const FAST_FORWARD_TIP := "Перемотать до эпохи или первого государства, затем — сводка (F)"
 const NOTICE_SECONDS := 3.0  # сколько секунд видно сообщение («Сохранено…»), потом гаснет
 const NOTICE_FADE := 0.6  # секунд на угасание сообщения
-const CONTROLS_TIME := "Пробел — пауза, 1/2/3 — скорость, F — перемотка, M — природа/политика, L — легенда."
+const CONTROLS_TIME := (
+	"Пробел — пауза, 1/2/3 — скорость, F — перемотка, M — природа/политика, " + "L — легенда, E — события, O — списки."
+)
 const CONTROLS_TEXT := (
 	CONTROLS_TIME + "  Колесо — масштаб, правая кнопка или стрелки — двигать.  F5 — сохранить, F9 — загрузить"
 )
@@ -72,6 +75,7 @@ var menu_button: Button
 var notice: PanelContainer  # сообщение под панелью времени: «Сохранено», «Загружено», ошибки
 var notice_label: Label
 var legend: MapLegend  # легенда карты справа под переключателем (I1), скрыта по умолчанию
+var feed: EventFeedPanel  # лента важных событий справа (#190): под переключателем или под легендой
 ## Сдвиг панелей слева снизу вправо (пикселей): открыта карточка общины — сведения и подсказка встают
 ## правее неё, а не прячутся под ней краешком.
 var left_inset := 0.0
@@ -92,6 +96,8 @@ func _init(p_time = null) -> void:
 	legend = MapLegend.new()
 	legend.visible = false
 	add_child(legend)
+	feed = EventFeedPanel.new()
+	add_child(feed)
 	refresh_time()
 
 
@@ -126,6 +132,12 @@ func layout() -> void:
 	var left := MARGIN + left_inset
 	controls_panel.position = Vector2(left, screen.y - controls_panel.size.y - MARGIN)
 	info_panel.position = Vector2(left, controls_panel.position.y - info_panel.size.y - PANEL_GAP)
+	# Лента — под легендой (если открыта) или под переключателем; ужимается до подсказки клавиш внизу.
+	var above: Control = legend if legend.visible else mode_panel
+	var feed_top := above.position.y + above.size.y + PANEL_GAP
+	feed.set_max_height(controls_panel.position.y - PANEL_GAP - feed_top)
+	feed.reset_size()
+	feed.position = Vector2(screen.x - feed.size.x - MARGIN, feed_top)
 
 
 ## Дата мира в панели времени.
@@ -168,7 +180,16 @@ func press_time_button(i: int) -> void:
 func reserved_rects() -> Array:
 	var out: Array = []
 	for p in [
-		time_panel, mode_panel, info_panel, controls_panel, legend, game_panel, tools_panel, notice, fast_forward_panel
+		time_panel,
+		mode_panel,
+		info_panel,
+		controls_panel,
+		legend,
+		game_panel,
+		tools_panel,
+		notice,
+		feed,
+		fast_forward_panel
 	]:
 		if p.visible:
 			out.append(Rect2(p.position, p.size))

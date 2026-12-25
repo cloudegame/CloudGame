@@ -36,6 +36,8 @@ const STATE_BROKE := "state_broke"  # ушедшие рода основали �
 const STATE_MERGED := "state_merged"  # государство other_state мирно вошло в state
 const STATE_ERA := "state_era"  # государство вступило в новую эпоху
 const DECREE := "decree"  # указ правителя (заготовка: в 0.1 на людей не влияет)
+## Новая эпоха мира (#190): род первым в мире вступил в эпоху (era, era_title) — для ленты событий и перемотки.
+const ERA_FIRST := "era_first"
 ## Почему род вышел из государства — для строки летописи.
 const LEFT_REASONS := {
 	"hunger": "из-за голода",
@@ -249,6 +251,8 @@ static func what(e: Dictionary) -> String:
 			)
 		STATE_ERA:
 			t = "государство %s вступило в эпоху «%s»" % [sn, e.get("era_title", "")]
+		ERA_FIRST:
+			t = "%s первым в мире вступил в эпоху «%s»" % [n, e.get("era_title", "")]
 		DECREE:
 			var who3 := "правительница" if e.get("female", false) else "правитель"
 			t = "%s: %s %s издал указ" % [sn, who3, e.get("ruler", "")]

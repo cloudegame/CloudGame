@@ -209,6 +209,8 @@ var communities: Array = []  # Community (угасшие остаются в с�
 var settlements: Array = []  # поселения (Settlement), покинутые остаются с alive = false
 ## Народы: {id, family, language_id, continent, names (NameGenerator), name}.
 var peoples: Array = []
+## Эпохи, в которые вступил хоть один род (id эпохи → год), — для события «первым в мире» (#190).
+var eras_reached := {}
 var year := 1  # текущий год модели (обновляется каждый шаг)
 var _next_id := 1
 var _next_settlement_id := 1
@@ -563,6 +565,8 @@ func _found(i: int) -> void:
 		c.techs.append(id)
 		c.tech_years[id] = year
 	apply_techs(c)
+	if not eras_reached.has(c.era):
+		eras_reached[c.era] = year  # эпоха начала мира — не новость
 	c.capacity = capacity_of(c)
 	environment(c.cell)  # что рядом — посчитать при создании мира, а не в первый новый год
 	c.professions = Society.profession_shares({}, c.techs)
@@ -973,10 +977,13 @@ func _develop(c) -> void:
 			continue
 		var p: float = t["chance"] * Tech.push(t, needs)
 		if p > 0.0 and rng.randf() < p:
+			var era_before: String = c.era
 			c.techs.append(t["id"])
 			c.tech_years[t["id"]] = year
 			apply_techs(c)
 			chronicle.add(year, Chronicle.TECH, c, {"tech": t["title"], "tech_acc": Tech.title_acc(t["id"])})
+			if c.era != era_before:
+				_note_era(c, era_before)
 			opened = true
 			break  # не больше одной технологии за год
 	if c.settlement == null and Tech.has_flag(c.techs, "settle"):
@@ -985,6 +992,37 @@ func _develop(c) -> void:
 	# при переходе (там она и пересчитывается).
 	if opened or c.farms:
 		c.capacity = capacity_of(c)
+
+
+## Род c вступил в новую эпоху (была before): если она позже всех эпох, что уже были в мире, — событие летописи
+## «первым в мире вступил в эпоху».
+func _note_era(c, before: String) -> void:
+	if eras_reached.is_empty():
+		# Мир из сохранения до #190: уже достигнутые эпохи — по всем родам, кроме этого (у него была before).
+		eras_reached[before] = year
+		for o in communities:
+			if o != c:
+				eras_reached[o.era] = eras_reached.get(o.era, year)
+	if eras_reached.has(c.era):
+		return
+	# Новость — только эпоха позже всех, что уже были в мире: род, перескочивший «племя» прямо в земледельцы,
+	# не делает «племя» новостью для соседей потом.
+	var rank := _era_index(c.era)
+	var newest := true
+	for id in eras_reached:
+		newest = newest and _era_index(id) < rank
+	eras_reached[c.era] = year
+	if newest:
+		chronicle.add(year, Chronicle.ERA_FIRST, c, {"era": c.era, "era_title": era_title(c)})
+
+
+## Номер эпохи по порядку (Tech.eras): чем позже, тем больше.
+static func _era_index(id: String) -> int:
+	var eras: Array = Tech.eras()
+	for k in eras.size():
+		if eras[k]["id"] == id:
+			return k
+	return 0
 
 
 ## Община оседает: основать поселение на месте стоянки (имя — на языке народа).

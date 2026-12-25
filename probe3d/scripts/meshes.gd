@@ -121,9 +121,9 @@ static func mini_house_mesh(roof_col: Color, wall_col: Color) -> ArrayMesh:
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color, nrm: Vector3) -> void:
 	st.set_color(col)
 	st.set_normal(nrm)
-	st.add_vertex(a)
-	st.add_vertex(c)
-	st.add_vertex(b)
+	# обе стороны (порядок обхода разный у скатов и фронтонов, а модель видна и вблизи — #181)
+	for v in [a, c, b, a, b, c]:
+		st.add_vertex(v)
 
 
 ## Наклонный прямоугольник a-b (низ), c-d (верх), нормаль — по плоскости.
@@ -133,7 +133,7 @@ static func _tri_quad(st: SurfaceTool, a: Vector3, b: Vector3, a2: Vector3, b2: 
 		nrm = -nrm
 	st.set_color(col)
 	st.set_normal(nrm)
-	for v in [a, a2, b, b, a2, b2]:
+	for v in [a, a2, b, b, a2, b2, a, b, a2, b, b2, a2]:
 		st.add_vertex(v)
 
 

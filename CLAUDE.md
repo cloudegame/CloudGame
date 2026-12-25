@@ -43,6 +43,7 @@ godot --headless -s res://tests/name_samples.gd   # примеры назван�
 godot --headless -s res://tests/animal_balance.gd # численность животных по годам (-- --years=100 --seeds=1,2,3)
 godot --headless -s res://tests/history_run.gd   # ночной прогон истории: 5 миров × 200 лет, отчёт и тревоги (-- --years=20 --out=/tmp/h)
 godot --headless -s res://tests/long_run_probe.gd # долгий замер скорости и памяти: шаги по десятилетиям, «рывки» по системам (-- --seed=4 --years=200)
+godot --headless -s res://tests/export_region_3d.gd # кусок мира для пробы 3D (#181): окно клеток у поселения → probe3d/data (-- --seed=5 --days=72000)
 godot --path .                                 # запустить игру
 godot --headless --path launcher -s res://tests/run_tests.gd   # тесты лаунчера (#194; перед первым — godot --headless --path launcher --import)
 godot --path launcher -- --screenshot=/abs/launcher.png [--channel=test | --offline]  # кадр лаунчера без сети
@@ -102,6 +103,7 @@ godot --path . -- --state-showcase --screenshot=res://shots/state.png [--view=ca
 godot --path . -- --art-lab --screenshot=res://shots/art_lab.png [--view=water]            # лаборатория природы художника
 godot --path . -- --ui-lab --screenshot=res://shots/ui_overview.png [--view=state]          # лаборатория интерфейса
 godot --path . -- --screenshot=res://shots/settings.png --seed=1 --overlay=settings|keys      # настройки / окно клавиш поверх карты (в меню: --menu --view=settings|keys)
+godot --path . -- --screenshot=res://shots/lists.png --seed=4 --days=72000 --overlay=lists [--lists=states|settlements|peoples]  # окно «Списки» (#190; клавиша O); лента событий справа — на всех кадрах карты (E — свернуть)
 godot --path . -- --screenshot=res://shots/ff.png --seed=1 --fast-forward=state [--tab=states|peoples|faiths|techs|economy|nature|population]  # перемотка до цели (tribe, farmers, copper, state, early_state) и сводка; --overlay=fast_forward — выбор цели
 ```
 Настройки игрока — `user://settings.cfg`, отчёты об ошибке — `user://reports` (#189); `user://` игры на Windows — `%APPDATA%\ObserverGame`.

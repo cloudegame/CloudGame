@@ -43,6 +43,9 @@ const SaveSlots = preload("res://scripts/view/save_slots.gd")
 const SaveList = preload("res://scripts/view/ui/save_list.gd")
 const FastForward = preload("res://scripts/sim/fast_forward.gd")
 const FastForwardPanel = preload("res://scripts/view/ui/fast_forward_panel.gd")
+const EventFeed = preload("res://scripts/view/event_feed.gd")
+const WorldLists = preload("res://scripts/view/world_lists.gd")
+const WorldListsWindow = preload("res://scripts/view/ui/world_lists_window.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -106,6 +109,8 @@ const COLOR_NIGHT := Color(0.3, 0.34, 0.56)
 const MAP_NIGHT_STRENGTH := 0.45
 ## Звук на паузе (#200): мир притихает на столько дБ (плавно), а не обрывается.
 const PAUSE_DUCK_DB := -6.0
+## Лента событий и списки (#190): камера летит к месту и приближает хотя бы до такого масштаба.
+const FLY_ZOOM := 1.5
 
 var world
 var time := TimeControl.new()
@@ -145,6 +150,9 @@ var save_list: SaveList  # список сохранений поверх кар
 var saves_dir := SaveSlots.DIR  # папка сохранений (тесты подменяют)
 var fast_forward: FastForward  # идущая или законченная перемотка до эпохи (#191), null — не было
 var fast_forward_panel: FastForwardPanel  # окно перемотки: выбор цели, ход, сводка; создаётся при первом открытии
+var feed := EventFeed.new()  # лента важных событий (#190): что показано на панели hud.feed
+var lists_window: WorldListsWindow  # окно «Списки» (#190), создаётся при первом открытии
+var pause_on_events := false  # «Пауза на событиях» (#190): время встаёт на важном событии
 var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
 var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
@@ -167,7 +175,8 @@ func _ready() -> void:
 	var political := false
 	var card := ""  # --card=state: открыть карточку государства (самого населённого или в --focus=state)
 	var legend := false  # --legend: показать легенду карты
-	var overlay := ""  # --overlay=settings|keys|charts[_states|_famine|_eras]: окно поверх карты (#189, #192)
+	var overlay := ""  # --overlay=settings|keys|lists|charts[_states|_famine|_eras]: окно поверх карты (#189, #190, #192)
+	var lists_tab := WorldLists.STATES  # --lists=states|settlements|peoples: вкладка окна списков (#190)
 	var saves_shot := false  # --saves: сохранить мир (быстрое и новое) и открыть список сохранений (#188)
 	var ff_target := ""  # --fast-forward=<цель>: перемотать до цели и открыть сводку (#191)
 	var ff_tab := ""  # --tab=<вкладка сводки>
@@ -192,6 +201,8 @@ func _ready() -> void:
 			legend = true
 		elif arg.begins_with("--overlay="):
 			overlay = arg.get_slice("=", 1)
+		elif arg.begins_with("--lists="):
+			lists_tab = maxi(0, ["states", "settlements", "peoples"].find(arg.get_slice("=", 1)))
 		elif arg == "--saves":
 			saves_shot = true
 		elif arg.begins_with("--fast-forward="):
@@ -273,6 +284,13 @@ func _ready() -> void:
 	hud.menu_pressed.connect(func(): menu_requested.emit())
 	hud.settings_button.pressed.connect(toggle_settings)
 	hud.fast_forward_pressed.connect(open_fast_forward)
+	feed.reset(world)
+	hud.feed.set_events(feed.items)
+	hud.feed.event_pressed.connect(show_event)
+	hud.feed.lists_pressed.connect(toggle_lists)
+	pause_on_events = Settings.current().pause_on_events and shot_path == ""
+	hud.feed.pause_check.set_pressed_no_signal(pause_on_events)
+	hud.feed.pause_toggled.connect(set_pause_on_events)
 	hud.charts_button.pressed.connect(toggle_charts)
 	overlay_layer = CanvasLayer.new()
 	overlay_layer.layer = 2  # над панелями и карточками
@@ -302,6 +320,9 @@ func _ready() -> void:
 			toggle_settings()
 		elif overlay == "keys":
 			toggle_keys()
+		elif overlay == "lists":
+			toggle_lists()
+			lists_window.set_tab(lists_tab)
 		elif overlay.begins_with("charts"):
 			# Мир для графиков прожит выше (--days) — шаг кадра не нужен, иначе окно поймает лишний год.
 			world.step_days(shot_days)
@@ -344,6 +365,9 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 	animal_layer.animate = false  # звери в кадре не двигаются: кадр не зависит от скорости машины
 	camp_layer.animate = false  # и люди у стоянок стоят, огонь не мерцает
 	world.step_days(days)
+	_refresh_feed()  # лента — по прожитым для кадра дням
+	if lists_window != null and lists_window.visible:
+		lists_window.refresh()  # списки — тоже
 	if zoom_value > 0.0:
 		var z := clampf(zoom_value, camera.zoom_min, camera.zoom_max)
 		camera.zoom = Vector2(z, z)
@@ -410,6 +434,7 @@ func _process(delta: float) -> void:
 		return
 	var year_before: int = world.calendar.year()
 	world.step_days(time.advance(delta))
+	_refresh_feed()
 	if not _shot_mode and SaveSlots.autosave_due(year_before, world.calendar.year()):
 		save_to(SaveSlots.AUTO)
 	var mouse_cell := _cell_at(camera.screen_to_world(get_viewport().get_mouse_position()))
@@ -615,6 +640,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				set_political(not state_layer.political)
 			KEY_L:
 				hud.show_legend(not hud.legend.visible)
+			KEY_E:
+				hud.feed.set_collapsed(not hud.feed.is_folded())
+				hud.layout()
+			KEY_O:
+				toggle_lists()
 			KEY_F5:
 				save_to(SaveSlots.QUICK)
 			KEY_F9:
@@ -714,7 +744,7 @@ func close_overlays() -> void:
 	if fast_forward != null and fast_forward.running():
 		cancel_fast_forward()
 		return
-	for w in [settings_panel, keys_window, save_list, charts_window, fast_forward_panel]:
+	for w in [settings_panel, keys_window, save_list, charts_window, lists_window, fast_forward_panel]:
 		if w != null:
 			w.visible = false
 
@@ -777,6 +807,7 @@ func _finish_fast_forward() -> void:
 	time.paused = true
 	hud.refresh_time()
 	hud.set_date(world.calendar.date_string())
+	_refresh_feed()  # события перемотки — в ленту справа
 	fast_forward_panel.show_summary(fast_forward)
 	fast_forward_panel.visible = true
 	fast_forward_panel.reset_size()
@@ -803,6 +834,88 @@ func show_cell(cell: Vector2i) -> void:
 func _center_panel(p: Control) -> void:
 	p.reset_size()
 	p.position = ((get_viewport_rect().size - p.size) * 0.5).round()
+
+
+## Лента событий (#190): новые важные события летописи — на панель; при «паузе на событиях» время встаёт
+## на первом таком событии, а под панелью времени — что случилось.
+func _refresh_feed() -> void:
+	var fresh := feed.poll(world)
+	if fresh.is_empty():
+		return
+	hud.feed.set_events(feed.items)
+	hud.layout()
+	if not pause_on_events or time.paused:
+		return
+	var e := EventFeed.pause_event(fresh)
+	if not e.is_empty():
+		time.paused = true
+		hud.refresh_time()
+		hud.show_notice("Пауза: " + Chronicle.text(e))
+
+
+## Флажок «Пауза на событиях» (#190): запомнить в настройках.
+func set_pause_on_events(on: bool) -> void:
+	pause_on_events = on
+	var s = Settings.current()
+	s.pause_on_events = on
+	s.save_to()
+
+
+## Событие ленты нажато (#190): камера летит к месту, открывается карточка — государства (событие о государстве,
+## если оно живо) или рода (если жив; у засухи и холодной зимы — только место).
+func show_event(e: Dictionary) -> void:
+	fly_to_cell(EventFeed.cell_of(e))
+	var st = world.states.state_by_id(int(e.get("state", 0))) if e.has("state") else null
+	if st != null and st.alive:
+		people_layer.select_state(st)
+		return
+	if e.get("kind", "") in [Chronicle.DROUGHT, Chronicle.COLD_WINTER]:
+		return
+	var c = world.people.community_by_id(int(e.get("community", 0)))
+	if c != null and c.alive:
+		people_layer.select(c)
+
+
+## Камера летит к клетке мира и приближает до FLY_ZOOM (если сейчас дальше).
+func fly_to_cell(cell: Vector2i) -> void:
+	if cell.x < 0:
+		return
+	camera.fly_to((Vector2(cell) + Vector2(0.5, 0.5)) * CELL_PX, maxf(camera.zoom.x, FLY_ZOOM))
+
+
+## Окно «Списки» (#190, кнопка в ленте, клавиша O): открыть (с новыми данными мира) или закрыть.
+func toggle_lists() -> void:
+	if lists_window == null:
+		lists_window = WorldListsWindow.new()
+		lists_window.closed.connect(func(): lists_window.visible = false)
+		lists_window.row_pressed.connect(show_list_row)
+		lists_window.visible = false
+		overlay_center.add_child(lists_window)
+	lists_window.visible = not lists_window.visible
+	if lists_window.visible:
+		lists_window.show_world(world)
+
+
+## Строка списка нажата (#190): окно закрывается, камера летит к месту, открывается карточка.
+func show_list_row(r: Dictionary) -> void:
+	lists_window.visible = false
+	fly_to_cell(r["cell"])
+	match lists_window.tab:
+		WorldLists.STATES:
+			people_layer.select_state(r["ref"])
+		WorldLists.SETTLEMENTS:
+			people_layer.select(r["ref"])
+		_:
+			people_layer.select(world.people.community_by_id(_people_biggest(int(r["ref"]))))
+
+
+## Самый большой живой род народа id (его id; 0 — нет).
+func _people_biggest(id: int) -> int:
+	var best = null
+	for c in world.people.alive_communities():
+		if c.people_id == id and (best == null or c.size() > best.size()):
+			best = c
+	return best.id if best != null else 0
 
 
 ## Сведения о мире для отчёта об ошибке.
@@ -921,6 +1034,7 @@ func _update_hud(cell: Vector2i) -> void:
 	# а пергамент сведений закрывал бы поселение (#139). Подсказка клавиш — одна строка внизу.
 	var close := terrain_blend(camera.zoom.x) >= CARD_CLOSE_BLEND
 	hud.info_panel.visible = not (card.has_area() and close)
+	hud.feed.set_auto_collapsed(card.has_area() and close)  # и лента событий — до шапки (#190)
 	hud.layout()
 	_frame_selection(card, close)
 
