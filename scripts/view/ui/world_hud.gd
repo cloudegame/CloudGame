@@ -11,6 +11,8 @@ signal map_mode_changed(political: bool)
 signal save_pressed
 signal load_pressed
 signal menu_pressed
+## Кнопка «Перемотать до…» (#191) в панели времени.
+signal fast_forward_pressed
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const MapLegend = preload("res://scripts/view/ui/map_legend.gd")
@@ -38,9 +40,12 @@ const LEGEND_TIP := "Легенда карты: что значат цвета �
 const SAVE_TIP := "Новое сохранение (F5 — быстрое сохранение)"
 const LOAD_TIP := "Список сохранений (F9 — загрузить быстрое)"
 const MENU_TIP := "Выйти в главное меню"
+const FAST_FORWARD_TIP := "Перемотать до эпохи или первого государства, затем — сводка (F)"
 const NOTICE_SECONDS := 3.0  # сколько секунд видно сообщение («Сохранено…»), потом гаснет
 const NOTICE_FADE := 0.6  # секунд на угасание сообщения
-const CONTROLS_TIME := "Пробел — пауза, 1/2/3 — скорость, M — природа/политика, L — легенда, E — события, O — списки."
+const CONTROLS_TIME := (
+	"Пробел — пауза, 1/2/3 — скорость, F — перемотка, M — природа/политика, " + "L — легенда, E — события, O — списки."
+)
 const CONTROLS_TEXT := (
 	CONTROLS_TIME + "  Колесо — масштаб, правая кнопка или стрелки — двигать.  F5 — сохранить, F9 — загрузить"
 )
@@ -49,6 +54,8 @@ var time  # TimeControl
 var date_label: Label
 var speed_label: Label
 var time_buttons: Array[Button] = []
+var fast_forward_panel: PanelContainer  # «Перемотать до…» (#191) — доска под панелью времени
+var fast_forward_button: Button
 var settings_button: Button  # «Настройки» (#189): карта подключает её сама (world_view.gd)
 var charts_button: Button  # «Графики истории» (#192): карта подключает её сама (world_view.gd)
 var nature_button: Button
@@ -109,13 +116,17 @@ func layout() -> void:
 	legend.reset_size()
 	game_panel.reset_size()
 	notice.reset_size()
+	fast_forward_panel.reset_size()
 	game_panel.position = Vector2(MARGIN, MARGIN)
 	tools_panel.reset_size()
 	tools_panel.position = Vector2(MARGIN, game_panel.position.y + game_panel.size.y + PANEL_GAP)
 	time_panel.position = Vector2(roundf((screen.x - time_panel.size.x) * 0.5), MARGIN)
 	mode_panel.position = Vector2(screen.x - mode_panel.size.x - MARGIN, MARGIN)
+	fast_forward_panel.position = Vector2(
+		roundf((screen.x - fast_forward_panel.size.x) * 0.5), time_panel.position.y + time_panel.size.y + PANEL_GAP
+	)
 	notice.position = Vector2(
-		roundf((screen.x - notice.size.x) * 0.5), time_panel.position.y + time_panel.size.y + PANEL_GAP
+		roundf((screen.x - notice.size.x) * 0.5), fast_forward_panel.position.y + fast_forward_panel.size.y + PANEL_GAP
 	)
 	legend.position = Vector2(screen.x - legend.size.x - MARGIN, mode_panel.position.y + mode_panel.size.y + PANEL_GAP)
 	var left := MARGIN + left_inset
@@ -168,7 +179,18 @@ func press_time_button(i: int) -> void:
 ## Прямоугольники панелей на экране: подписи карты их обходят.
 func reserved_rects() -> Array:
 	var out: Array = []
-	for p in [time_panel, mode_panel, info_panel, controls_panel, legend, game_panel, tools_panel, notice, feed]:
+	for p in [
+		time_panel,
+		mode_panel,
+		info_panel,
+		controls_panel,
+		legend,
+		game_panel,
+		tools_panel,
+		notice,
+		feed,
+		fast_forward_panel
+	]:
 		if p.visible:
 			out.append(Rect2(p.position, p.size))
 	return out
@@ -198,6 +220,14 @@ func _build_time_panel() -> void:
 		row.add_child(b)
 		time_buttons.append(b)
 	add_child(time_panel)
+	# Перемотка — своей доской под панелью времени: в верхнем ряду на 1280 px места нет.
+	fast_forward_panel = PanelContainer.new()
+	fast_forward_panel.theme_type_variation = "WoodPanel"
+	fast_forward_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	fast_forward_button = _icon_button("fast_forward", "Перемотать до…", FAST_FORWARD_TIP)
+	fast_forward_button.pressed.connect(func(): fast_forward_pressed.emit())
+	fast_forward_panel.add_child(fast_forward_button)
+	add_child(fast_forward_panel)
 
 
 func _build_mode_panel() -> void:

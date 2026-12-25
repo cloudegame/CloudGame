@@ -41,6 +41,8 @@ const KeysWindow = preload("res://scripts/view/ui/keys_window.gd")
 const HistoryCharts = preload("res://scripts/view/ui/history_charts.gd")
 const SaveSlots = preload("res://scripts/view/save_slots.gd")
 const SaveList = preload("res://scripts/view/ui/save_list.gd")
+const FastForward = preload("res://scripts/sim/fast_forward.gd")
+const FastForwardPanel = preload("res://scripts/view/ui/fast_forward_panel.gd")
 const EventFeed = preload("res://scripts/view/event_feed.gd")
 const WorldLists = preload("res://scripts/view/world_lists.gd")
 const WorldListsWindow = preload("res://scripts/view/ui/world_lists_window.gd")
@@ -66,6 +68,11 @@ const STATES_LINE_TOP := 3  # в строке «Государства» — с�
 const CHUNK_GRID_ZOOM := 0.9  # с этого приближения видна сетка участков
 const COLOR_CHUNK_GRID := Color(1, 1, 1, 0.18)
 const COLOR_BACKGROUND := Color("0b1d33")
+## Перемотка (#191): столько миллисекунд кадра мир считается без отрисовки (окно отвечает ~20 раз в секунду),
+## дни — порциями по FAST_FORWARD_CHUNK (между порциями проверяется время).
+const FAST_FORWARD_BUDGET_MS := 45
+const FAST_FORWARD_CHUNK := 10
+const FAST_FORWARD_ZOOM := 2.5  # «Показать на карте»: приблизить хотя бы до этого масштаба
 const SHOT_SAVES_DIR := "user://shot_saves"  # --saves: сохранения кадра отдельно от сохранений игрока
 const RIVER_SEED_SALT := 7919  # генератор сдвига точек рек: seed мира × это (рисунок рек не меняется)
 
@@ -141,6 +148,8 @@ var start_world = null
 var hud_layer: CanvasLayer
 var save_list: SaveList  # список сохранений поверх карты (кнопка «Загрузить»), создаётся при первом открытии
 var saves_dir := SaveSlots.DIR  # папка сохранений (тесты подменяют)
+var fast_forward: FastForward  # идущая или законченная перемотка до эпохи (#191), null — не было
+var fast_forward_panel: FastForwardPanel  # окно перемотки: выбор цели, ход, сводка; создаётся при первом открытии
 var feed := EventFeed.new()  # лента важных событий (#190): что показано на панели hud.feed
 var lists_window: WorldListsWindow  # окно «Списки» (#190), создаётся при первом открытии
 var pause_on_events := false  # «Пауза на событиях» (#190): время встаёт на важном событии
@@ -169,6 +178,8 @@ func _ready() -> void:
 	var overlay := ""  # --overlay=settings|keys|lists|charts[_states|_famine|_eras]: окно поверх карты (#189, #190, #192)
 	var lists_tab := WorldLists.STATES  # --lists=states|settlements|peoples: вкладка окна списков (#190)
 	var saves_shot := false  # --saves: сохранить мир (быстрое и новое) и открыть список сохранений (#188)
+	var ff_target := ""  # --fast-forward=<цель>: перемотать до цели и открыть сводку (#191)
+	var ff_tab := ""  # --tab=<вкладка сводки>
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -194,6 +205,10 @@ func _ready() -> void:
 			lists_tab = maxi(0, ["states", "settlements", "peoples"].find(arg.get_slice("=", 1)))
 		elif arg == "--saves":
 			saves_shot = true
+		elif arg.begins_with("--fast-forward="):
+			ff_target = arg.get_slice("=", 1)
+		elif arg.begins_with("--tab="):
+			ff_tab = arg.get_slice("=", 1)
 		elif arg == "--night":
 			day_cycle.hour = DayCycle.MIDNIGHT
 		elif arg.begins_with("--hour="):
@@ -268,6 +283,7 @@ func _ready() -> void:
 	hud.load_pressed.connect(open_save_list)
 	hud.menu_pressed.connect(func(): menu_requested.emit())
 	hud.settings_button.pressed.connect(toggle_settings)
+	hud.fast_forward_pressed.connect(open_fast_forward)
 	feed.reset(world)
 	hud.feed.set_events(feed.items)
 	hud.feed.event_pressed.connect(show_event)
@@ -312,6 +328,11 @@ func _ready() -> void:
 			world.step_days(shot_days)
 			shot_days = 0
 			_open_charts_shot(overlay.trim_prefix("charts").trim_prefix("_"))
+		elif overlay == "fast_forward":
+			open_fast_forward()
+		if ff_target != "":
+			_prepare_fast_forward_shot(ff_target, shot_days, ff_tab)
+			shot_days = 0
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
 
 
@@ -394,7 +415,23 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 	get_tree().quit()
 
 
+## Кадр сводки перемотки: прожить дни, перемотать до цели целиком и открыть вкладку tab.
+func _prepare_fast_forward_shot(target: String, days: int, tab: String) -> void:
+	world.step_days(days)
+	open_fast_forward()
+	start_fast_forward(target)
+	while not fast_forward.run(Calendar.DAYS_PER_YEAR):
+		pass
+	_finish_fast_forward()
+	if tab != "":
+		fast_forward_panel.select_tab(tab)
+		fast_forward_panel.reset_size()
+
+
 func _process(delta: float) -> void:
+	if fast_forward != null and fast_forward.running():
+		_step_fast_forward()
+		return
 	var year_before: int = world.calendar.year()
 	world.step_days(time.advance(delta))
 	_refresh_feed()
@@ -595,6 +632,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				time.set_speed_index(1)
 			KEY_3:
 				time.set_speed_index(2)
+			KEY_F:
+				open_fast_forward()
 			KEY_N:
 				day_cycle.toggle()
 			KEY_M:
@@ -700,11 +739,101 @@ func _open_charts_shot(tab_name: String) -> void:
 	charts_window.hover_fraction(0.75)
 
 
-## Esc: закрыть окна поверх карты.
+## Esc: закрыть окна поверх карты (идущую перемотку — остановить).
 func close_overlays() -> void:
-	for w in [settings_panel, keys_window, save_list, charts_window, lists_window]:
+	if fast_forward != null and fast_forward.running():
+		cancel_fast_forward()
+		return
+	for w in [settings_panel, keys_window, save_list, charts_window, lists_window, fast_forward_panel]:
 		if w != null:
 			w.visible = false
+
+
+## Окно «Перемотать до…» (кнопка в панели времени, клавиша F): выбор цели. Время встаёт на паузу.
+func open_fast_forward() -> void:
+	if fast_forward != null and fast_forward.running():
+		return
+	if fast_forward_panel == null:
+		fast_forward_panel = FastForwardPanel.new()
+		fast_forward_panel.target_chosen.connect(start_fast_forward)
+		fast_forward_panel.cancel_pressed.connect(cancel_fast_forward)
+		fast_forward_panel.closed.connect(func(): fast_forward_panel.visible = false)
+		fast_forward_panel.show_on_map.connect(show_cell)
+		hud_layer.add_child(fast_forward_panel)
+	time.paused = true
+	hud.refresh_time()
+	fast_forward_panel.show_targets(world)
+	fast_forward_panel.visible = true
+	_center_panel(fast_forward_panel)
+
+
+## Начать перемотку до цели target: мир считается в _process порциями без отрисовки.
+func start_fast_forward(target: String) -> void:
+	time.paused = true
+	hud.refresh_time()
+	fast_forward = FastForward.new()
+	fast_forward.start(world, target)
+	if not fast_forward.running():
+		_finish_fast_forward()
+		return
+	fast_forward_panel.show_progress(fast_forward)
+	_center_panel(fast_forward_panel)
+
+
+## Кнопка «Отмена» (или Esc) во время перемотки: мир остаётся, где был, — сводка за прожитое.
+func cancel_fast_forward() -> void:
+	if fast_forward == null or not fast_forward.running():
+		return
+	fast_forward.cancel()
+	_finish_fast_forward()
+
+
+## Кадр во время перемотки: только счёт мира (FAST_FORWARD_BUDGET_MS), дата и ход перемотки — без карты,
+## звука и подписей.
+func _step_fast_forward() -> void:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < FAST_FORWARD_BUDGET_MS:
+		if fast_forward.run(FAST_FORWARD_CHUNK):
+			break
+	hud.set_date(world.calendar.date_string())
+	if fast_forward.running():
+		fast_forward_panel.show_progress(fast_forward)
+	else:
+		_finish_fast_forward()
+
+
+## Перемотка закончилась (цель, отмена, предел лет): пауза, сводка у левого края — карта видна справа.
+func _finish_fast_forward() -> void:
+	time.paused = true
+	hud.refresh_time()
+	hud.set_date(world.calendar.date_string())
+	_refresh_feed()  # события перемотки — в ленту справа
+	fast_forward_panel.show_summary(fast_forward)
+	fast_forward_panel.visible = true
+	fast_forward_panel.reset_size()
+	var screen := get_viewport_rect().size
+	var y := hud.tools_panel.position.y + hud.tools_panel.size.y + WorldHud.PANEL_GAP  # под кнопкой «Графики»
+	fast_forward_panel.position = Vector2(
+		WorldHud.MARGIN, roundf(maxf(0.0, minf(y, screen.y - fast_forward_panel.size.y)))
+	)
+	print("Перемотка: %s; %s" % [fast_forward.result_text(), fast_forward.period_text()])
+
+
+## «Показать на карте»: приблизить камеру к клетке cell так, чтобы она была правее окна сводки.
+func show_cell(cell: Vector2i) -> void:
+	var z := maxf(camera.zoom.x, FAST_FORWARD_ZOOM)
+	camera.zoom = Vector2(z, z)
+	var target := (Vector2(cell) + Vector2(0.5, 0.5)) * CELL_PX
+	var card := Rect2()
+	if fast_forward_panel != null and fast_forward_panel.visible:
+		card = Rect2(fast_forward_panel.position, fast_forward_panel.size)
+	camera.position = framed_camera_pos(target, card, get_viewport_rect().size, z)
+	camera.call("_clamp_position")
+
+
+func _center_panel(p: Control) -> void:
+	p.reset_size()
+	p.position = ((get_viewport_rect().size - p.size) * 0.5).round()
 
 
 ## Лента событий (#190): новые важные события летописи — на панель; при «паузе на событиях» время встаёт
