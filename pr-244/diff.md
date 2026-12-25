@@ -1,25 +1,24 @@
 # Скриншоты PR #244 против main
 
-Сравнение с кадрами `main/` (коммит `bd865b0`). Только для сведения, сборку не валит.
+Сравнение с кадрами `main/` (коммит `a5b1432`). Только для сведения, сборку не валит.
 Кадр изменён, если заметно изменилось больше 0,3 % площади (пиксель отличается больше чем на 64 из 255 и не просто сдвинут на 2 пикс.) или средний цвет сдвинулся больше чем на 1,0.
 На картинке-разнице: пурпурный — заметные изменения, жёлтый — мелкие отличия (часто шум анимации воды и ветра).
 Если `main/` снят до последних слияний в main, часть отличий может быть не от этого PR.
 
-**Изменились: 6**, без изменений: 163, новых: 2, пропало: 0.
+**Изменились: 4**, без изменений: 165, новых: 3, пропало: 0.
 
 ## Изменившиеся кадры
 
 | Кадр | Площадь | Сдвиг цвета | Разница |
 |---|---|---|---|
-| `possess` | 0,43 % | 0,0 | `diff_possess.png` |
 | `world3d_map` | 0,31 % | 0,4 | `diff_world3d_map.png` |
-| `world_animals_close` | 0,05 % | 1,3 | `diff_world_animals_close.png` |
-| `world_camp_close` | 0,00 % | 1,8 | `diff_world_camp_close.png` |
-| `world_camp_closer` | 0,00 % | 2,0 | `diff_world_camp_closer.png` |
-| `art_lab_animals_close` | 0,00 % | 1,1 | `diff_art_lab_animals_close.png` |
+| `world_animals_close` | 0,04 % | 1,0 | `diff_world_animals_close.png` |
+| `world_camp_closer` | 0,00 % | 1,1 | `diff_world_camp_closer.png` |
+| `world_camp_close` | 0,00 % | 1,1 | `diff_world_camp_close.png` |
 
 ## Новые кадры (в main их нет)
 
+- `sound_lab_live`
 - `world3d_political`
 - `world3d_settlements`
 
