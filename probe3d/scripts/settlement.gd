@@ -23,15 +23,23 @@ const CLEARING_DIR := 2.65  # направление поляны (рад, от 
 const CLEARING_HALF := 1.0
 
 ## Постройки: вид, позиция (x, z), поворот (градусы), размер.
+## Виды по эпохам (#220): ранние — землянка (pit) и шалаш (shelter); земледельцы — мазанка (round),
+## плетёная хижина на глиняном цоколе (wattle), амбар на столбах (granary); позже — сруб (long).
 const BUILDINGS := [
 	["round", Vector2(-9.0, -5.0), 20.0, 1.0],
-	["round", Vector2(-2.0, -11.5), 70.0, 1.15],
+	["wattle", Vector2(-2.0, -11.5), 70.0, 1.1],
 	["round", Vector2(8.5, -8.0), 140.0, 0.95],
 	["long", Vector2(10.0, 4.5), 105.0, 1.0],
-	["round", Vector2(-10.5, 6.5), 300.0, 0.9],
+	["wattle", Vector2(-10.5, 6.5), 300.0, 0.9],
 	["pit", Vector2(1.5, 12.0), 0.0, 1.0],
 	["long", Vector2(-19.0, -14.0), 35.0, 0.9],
+	["shelter", Vector2(6.5, 13.5), 200.0, 1.0],
+	["granary", Vector2(-14.8, -6.0), 15.0, 1.0],
 ]
+## Крыши (#220): провис между стропилами, неровность снопов, толщина свеса
+const ROOF_SAG := 0.12
+const ROOF_LUMPS := 0.06
+const ROOF_THICK := 0.28
 ## Огороды за плетнём: центр, размер, поворот.
 const GARDENS := [
 	[Vector2(-17.0, 2.0), Vector2(7.0, 5.0), 15.0],
@@ -39,11 +47,14 @@ const GARDENS := [
 ]
 
 var stats := {}
+## Ночь (#220): в дверных проёмах — тёплый свет очага, у костра — ярче огонь. Задать до build().
+var night := false
 var noise_tex: Texture2D
 var noise_normal: Texture2D
 var rng := RandomNumberGenerator.new()
 var mask: Image
 var _height_noise := FastNoiseLite.new()
+var _lump_noise := FastNoiseLite.new()
 var _mats := {}
 
 
@@ -53,6 +64,9 @@ func build(seed_value: int) -> void:
 	_height_noise.seed = seed_value + 3
 	_height_noise.frequency = 0.03
 	_height_noise.fractal_octaves = 3
+	_lump_noise.seed = seed_value + 17
+	_lump_noise.frequency = 1.3
+	_lump_noise.fractal_octaves = 2
 	noise_tex = Tex.noise(seed_value, 512, 0.012, 5)
 	noise_normal = Tex.noise_normal(seed_value + 5, 512, 0.03, 4, 5.0)
 	_build_mask()
@@ -93,6 +107,11 @@ func _mat(kind: int, tint := Color(1, 1, 1)) -> ShaderMaterial:
 	Photo.apply(m)
 	_mats[key] = m
 	return m
+
+
+## Дверной проём: днём — тёмный, ночью — светится очагом изнутри (kind 10).
+func _doorway_mat(day_tint: Color) -> ShaderMaterial:
+	return _mat(10, Color(1.0, 0.5, 0.2)) if night else _mat(3, day_tint)
 
 
 # --- маска земли ----------------------------------------------------------
@@ -342,33 +361,181 @@ func _build_building(kind: String, pos: Vector2, yaw: float, size: float) -> voi
 			_long_house(node)
 		"pit":
 			_pit_house(node)
+		"wattle":
+			_round_house(node, true)
+		"shelter":
+			_shelter(node)
+		"granary":
+			_granary(node)
 
 
-## Круглая мазанка с конической соломенной крышей.
-func _round_house(node: Node3D) -> void:
-	var r := 2.6
-	var wall_h := 1.75
-	var door := 0.55  # половина угла проёма двери (рад)
+## Тело вращения по профилю (r, y) снизу вверх (снаружи — по ходу профиля справа): плавные нормали,
+## UV.x — по окружности (метры), UV.y — доля длины профиля (uv_y0…uv_y1). wobble — общий для всех колец
+## разброс радиуса по углу, lumps — бугры шума (снопы соломы, лепка глины), sag — провис между стропилами.
+func _lathe(st: SurfaceTool, profile: PackedVector2Array, sides: int, seed_value: int, wobble := 0.0, lumps := 0.0, sag := 0.0, rafters := 0, a0 := 0.0, a1 := TAU, uv_y0 := 0.0, uv_y1 := 1.0) -> void:
+	var r_rng := RandomNumberGenerator.new()
+	r_rng.seed = seed_value
+	var full := is_equal_approx(a1 - a0, TAU)
+	var jit := PackedFloat32Array()
+	for k in sides + 1:
+		jit.append(1.0 + r_rng.randf_range(-wobble, wobble))
+	if full:
+		jit[sides] = jit[0]
+	var lens := PackedFloat32Array([0.0])
+	for i in range(1, profile.size()):
+		lens.append(lens[i - 1] + profile[i].distance_to(profile[i - 1]))
+	var total := maxf(lens[lens.size() - 1], 0.001)
+	var r_max := 0.0
+	for q in profile:
+		r_max = maxf(r_max, q.x)
+	# нормаль профиля в каждой точке (среднее соседних отрезков): (dy, -dr)
+	var pn: Array[Vector2] = []
+	for i in profile.size():
+		var d := profile[mini(i + 1, profile.size() - 1)] - profile[maxi(i - 1, 0)]
+		pn.append(Vector2(d.y, -d.x).normalized())
+	var grid: Array = []
+	for i in profile.size():
+		var row: Array = []
+		var t := lens[i] / total
+		for k in sides + 1:
+			var ang := lerpf(a0, a1, float(k) / sides)
+			var dir := Vector3(cos(ang), 0, sin(ang))
+			var r := profile[i].x * jit[k]
+			if rafters > 0:
+				# между стропилами кровля проседает (сильнее в середине ската)
+				r -= sag * (1.0 - absf(cos(ang * rafters * 0.5))) * sin(PI * clampf(t, 0.0, 1.0))
+			var pos := dir * r + Vector3(0, profile[i].y, 0)
+			if lumps > 0.0 and profile[i].x > 0.05:
+				r += _lump_noise.get_noise_3d(pos.x, pos.y * 2.0, pos.z) * lumps
+				pos = dir * r + Vector3(0, profile[i].y, 0)
+			var nrm := (dir * pn[i].x + Vector3(0, pn[i].y, 0)).normalized()
+			row.append([pos, nrm, Vector2(ang * r_max, lerpf(uv_y0, uv_y1, t))])
+		grid.append(row)
+	for i in profile.size() - 1:
+		for k in sides:
+			var v00: Array = grid[i][k]
+			var v01: Array = grid[i][k + 1]
+			var v10: Array = grid[i + 1][k]
+			var v11: Array = grid[i + 1][k + 1]
+			for v in [v00, v01, v10, v01, v11, v10]:
+				st.set_normal(v[1])
+				st.set_uv(v[2])
+				st.add_vertex(v[0])
+
+
+## Коническая соломенная крыша с толщиной: исподний свес у стены → нижний срез снопов → скат
+## (чуть выпуклый, с провисом между стропилами) → «шапка» из перевязанного пучка.
+func _thatch_cone(st: SurfaceTool, r_wall: float, y_wall: float, overhang: float, height: float, seed_value: int) -> void:
+	var re := r_wall + overhang
+	var ye := y_wall - overhang * 0.6
+	var prof := PackedVector2Array([
+		Vector2(r_wall - 0.08, y_wall + 0.12),  # исподний свес у стены
+		Vector2(re - 0.05, ye - ROOF_THICK * 0.5),
+		Vector2(re + 0.06, ye - ROOF_THICK * 0.2),  # нижний срез
+		Vector2(re, ye + ROOF_THICK * 0.4),
+	])
+	var top := Vector2(0.42, y_wall + height)
+	var start := prof[prof.size() - 1]
+	for k in range(1, 8):
+		var t := k / 8.0
+		var q := start.lerp(top, t)
+		q.x += sin(PI * t) * 0.12  # выпуклый скат: снопы толще внизу
+		prof.append(q)
+	prof.append(top)
+	prof.append(Vector2(0.5, y_wall + height + 0.15))  # перевязь пучка
+	prof.append(Vector2(0.3, y_wall + height + 0.5))
+	prof.append(Vector2(0.0, y_wall + height + 0.62))
+	_lathe(st, prof, 40, seed_value, 0.025, ROOF_LUMPS, ROOF_SAG, 10, 0.0, TAU, -0.12, 1.0)
+
+
+## Круглая хижина: мазанка (гладкая глина) или плетёная (плетень на глиняном цоколе, крыша круче и выше).
+func _round_house(node: Node3D, wattle := false) -> void:
+	var r := 2.6 if not wattle else 2.3
+	var wall_h := 1.75 if not wattle else 1.7
+	var door := 0.55 if not wattle else 0.5  # половина угла проёма двери (рад)
+	var seed_i := int(node.position.x * 13.0 + node.position.z * 7.0)
+	# стена с проёмом двери (дверь смотрит в +x локально): чуть шире у земли, бугры ручной лепки
+	var wall := PackedVector2Array([Vector2(r + 0.08, -0.1), Vector2(r + 0.04, 0.25), Vector2(r, wall_h * 0.6), Vector2(r * 0.985, wall_h + 0.1)])
 	var st := _new_st()
-	# стена с проёмом двери (дверь смотрит в +x локально)
-	_ring(st, Vector3.ZERO, r, r * 0.98, wall_h, 26, 0.02, 3, door, TAU - door)
-	_add_mesh(st, _mat(0), node)
+	if wattle:
+		var plinth := PackedVector2Array([Vector2(r + 0.12, -0.1), Vector2(r + 0.08, 0.35), Vector2(r + 0.02, 0.5)])
+		_lathe(st, plinth, 28, seed_i, 0.02, 0.03, 0.0, 0, door, TAU - door, 0.0, 0.25)
+		_add_mesh(st, _mat(0), node)
+		st = _new_st()
+		wall = PackedVector2Array([Vector2(r + 0.02, 0.45), Vector2(r, wall_h + 0.1)])
+		_lathe(st, wall, 28, seed_i, 0.015, 0.0, 0.0, 0, door, TAU - door, 0.0, 1.0)
+		_add_mesh(st, _mat(6), node)
+	else:
+		_lathe(st, wall, 28, seed_i, 0.02, 0.035, 0.0, 0, door, TAU - door)
+		_add_mesh(st, _mat(0), node)
 	# тёмный проём и косяки
 	var st2 := _new_st()
 	var dx := r * cos(door) - 0.05
 	var dz := r * sin(door)
 	_quad(st2, Vector3(dx, 0, -dz), Vector3(dx, 0, dz), Vector3(dx, wall_h, dz), Vector3(dx, wall_h, -dz))
-	_add_mesh(st2, _mat(3, Color(0.25, 0.2, 0.16)), node, false)
+	_add_mesh(st2, _doorway_mat(Color(0.25, 0.2, 0.16)), node, false)
 	var st3 := _new_st()
 	_box(st3, Vector3(dx - 0.1, 0, -dz - 0.12), Vector3(dx + 0.12, wall_h + 0.1, -dz + 0.05))
 	_box(st3, Vector3(dx - 0.1, 0, dz - 0.05), Vector3(dx + 0.12, wall_h + 0.1, dz + 0.12))
 	_box(st3, Vector3(dx - 0.1, wall_h - 0.05, -dz - 0.15), Vector3(dx + 0.14, wall_h + 0.12, dz + 0.15))
 	_add_mesh(st3, _mat(2, Color(0.8, 0.75, 0.7)), node)
-	# крыша: два яруса конуса с неровным краем, наверху — пучок
+	# крыша
 	var st4 := _new_st()
-	_ring(st4, Vector3(0, wall_h - 0.35, 0), r + 0.75, 0.55, 2.6, 30, 0.05, 7)
-	_ring(st4, Vector3(0, wall_h + 2.2, 0), 0.62, 0.0, 0.7, 14, 0.08, 9)
+	if wattle:
+		_thatch_cone(st4, r, wall_h, 0.6, 3.2, seed_i + 5)
+	else:
+		_thatch_cone(st4, r, wall_h, 0.8, 2.75, seed_i + 5)
 	_add_mesh(st4, _mat(1), node)
+
+
+## Скат соломенной кровли сетка nu × nv между карнизом (e0–e1) и коньком (r0–r1): провис посередине,
+## бугры снопов; толщина — торец по карнизу и по фронтонам. UV.y: 0 у карниза, 1 у конька.
+func _thatch_slope(st: SurfaceTool, e0: Vector3, e1: Vector3, r0: Vector3, r1: Vector3, outward: Vector3, flip: bool) -> void:
+	var nu := 16
+	var nv := 7
+	var pts: Array = []
+	var base_n := (e1 - e0).cross(r0 - e0).normalized()
+	if base_n.dot(outward) < 0.0:
+		base_n = -base_n
+	var length := e0.distance_to(e1)
+	for j in nv + 1:
+		var row: Array = []
+		var v := float(j) / nv
+		for i in nu + 1:
+			var u := float(i) / nu
+			var p := e0.lerp(e1, u).lerp(r0.lerp(r1, u), v)
+			var off := -ROOF_SAG * 1.4 * sin(PI * v) * (0.5 + 0.5 * sin(PI * u))
+			off += _lump_noise.get_noise_3d(p.x, p.y * 2.0, p.z) * ROOF_LUMPS
+			if j == 0:
+				off = 0.0
+			p += base_n * off
+			row.append([p, Vector2(u * length, v)])
+		pts.append(row)
+	for j in nv:
+		for i in nu:
+			var q := [pts[j][i], pts[j][i + 1], pts[j + 1][i + 1], pts[j + 1][i]]
+			var qa: Vector3 = q[0][0]
+			var qb: Vector3 = q[1][0]
+			var qd: Vector3 = q[3][0]
+			var nrm := (qb - qa).cross(qd - qa).normalized()
+			if nrm.dot(outward) < 0.0:
+				nrm = -nrm
+			var order := [0, 2, 1, 0, 3, 2] if not flip else [0, 1, 2, 0, 2, 3]
+			for k in order:
+				st.set_normal(nrm)
+				st.set_uv(q[k][1])
+				st.add_vertex(q[k][0])
+	# торец снопов по карнизу (UV.y < 0 — тёмный срез в шейдере)
+	var down := Vector3(0, -ROOF_THICK, 0)
+	var e0b := e0 + down - outward * 0.05
+	var e1b := e1 + down - outward * 0.05
+	var fn := (outward + Vector3(0, -0.3, 0)).normalized()
+	var face := [[e0b, Vector2(0, -0.12)], [e1b, Vector2(length, -0.12)], [e1, Vector2(length, 0)], [e0, Vector2(0, 0)]]
+	var ord2 := [0, 2, 1, 0, 3, 2] if not flip else [0, 1, 2, 0, 2, 3]
+	for k in ord2:
+		st.set_normal(fn)
+		st.set_uv(face[k][1])
+		st.add_vertex(face[k][0])
 
 
 ## Сруб с двускатной соломенной крышей.
@@ -394,29 +561,104 @@ func _long_house(node: Node3D) -> void:
 			stg.set_uv(v[1])
 			stg.add_vertex(v[0])
 	_add_mesh(stg, _mat(3, Color(0.9, 0.85, 0.8)), node)
-	# скаты крыши (UV.y: 0 у края, 1 у конька)
+	# скаты крыши: провис и бугры, толщина по карнизу (#220)
 	var st_r := _new_st()
 	for sgn in [-1.0, 1.0]:
 		var e0 := Vector3(-hl - o, wh - 0.35, (hw + o) * sgn)
 		var e1 := Vector3(hl + o, wh - 0.35, (hw + o) * sgn)
 		var r0 := Vector3(-hl - o, ridge, 0)
 		var r1 := Vector3(hl + o, ridge, 0)
-		var nrm := (Vector3(0, hw + o, 0) + Vector3(0, 0, (ridge - wh + 0.35) * sgn)).normalized()
-		var verts := [[e0, Vector2(0, 0)], [e1, Vector2(hl * 2.0, 0)], [r1, Vector2(hl * 2.0, 1)], [r0, Vector2(0, 1)]]
-		var order := [0, 2, 1, 0, 3, 2] if sgn > 0 else [0, 1, 2, 0, 2, 3]
-		for i in order:
-			st_r.set_normal(nrm)
-			st_r.set_uv(verts[i][1])
-			st_r.add_vertex(verts[i][0])
+		_thatch_slope(st_r, e0, e1, r0, r1, Vector3(0, 0, sgn), sgn < 0)
 	_add_mesh(st_r, _mat(1), node)
-	# конёк
+	# торцы кровли над фронтонами: видна толщина снопов
+	var stv := _new_st()
+	for sx in [-1.0, 1.0]:
+		var x: float = (hl + o) * sx
+		for sz in [-1.0, 1.0]:
+			var e := Vector3(x, wh - 0.35, (hw + o) * sz)
+			var rr := Vector3(x, ridge, 0)
+			var dn := Vector3(0, -ROOF_THICK, 0)
+			var nrm := Vector3(sx, 0, 0)
+			var tri := [[e, Vector2(0, 0)], [rr, Vector2(1, 0)], [rr + dn, Vector2(1, -0.12)], [e + dn, Vector2(0, -0.12)]]
+			var flip: bool = (sx * sz) > 0.0
+			var order := [0, 1, 2, 0, 2, 3] if flip else [0, 2, 1, 0, 3, 2]
+			for k in order:
+				stv.set_normal(nrm)
+				stv.set_uv(tri[k][1])
+				stv.add_vertex(tri[k][0])
+	_add_mesh(stv, _mat(1), node)
+	# конёк: жгут соломы, прижатый жердями
 	var stk := _new_st()
-	_box(stk, Vector3(-hl - o, ridge - 0.12, -0.16), Vector3(hl + o, ridge + 0.1, 0.16))
+	_box(stk, Vector3(-hl - o, ridge - 0.12, -0.2), Vector3(hl + o, ridge + 0.14, 0.2))
 	_add_mesh(stk, _mat(1, Color(0.8, 0.75, 0.7)), node)
+	var stp := _new_st()
+	for k in 5:
+		var x := lerpf(-hl - o + 0.4, hl + o - 0.4, k / 4.0)
+		var lst := _new_st()
+		_ring(lst, Vector3(0, -0.6, 0), 0.05, 0.05, 1.2, 6)
+		stp.append_from(lst.commit(), 0, Transform3D(Basis(Vector3(1, 0, 0), PI * 0.5), Vector3(x, ridge + 0.1, 0)))
+	_add_mesh(stp, _mat(2, Color(0.75, 0.68, 0.6)), node)
 	# дверь
 	var std := _new_st()
 	_box(std, Vector3(hl - 0.02, 0, -0.5), Vector3(hl + 0.06, 1.5, 0.5))
 	_add_mesh(std, _mat(3, Color(0.6, 0.5, 0.45)), node)
+
+
+## Шалаш (ранняя эпоха): конус жердей, крытый корой и лапником; концы жердей торчат над верхом.
+func _shelter(node: Node3D) -> void:
+	var seed_i := int(node.position.x * 11.0 + node.position.z * 5.0)
+	var r := 1.9
+	var h := 3.0
+	var door := 0.42
+	var prof := PackedVector2Array([Vector2(r + 0.05, -0.1), Vector2(r * 0.66, h * 0.33), Vector2(r * 0.33, h * 0.66), Vector2(0.12, h * 0.96)])
+	var st := _new_st()
+	_lathe(st, prof, 18, seed_i, 0.08, 0.08, 0.06, 9, door, TAU - door)
+	_add_mesh(st, _mat(9), node)
+	var sp := _new_st()
+	var p_rng := RandomNumberGenerator.new()
+	p_rng.seed = seed_i
+	for k in 11:
+		var a := TAU * k / 11.0 + p_rng.randf_range(-0.1, 0.1)
+		var foot := Vector3(cos(a) * (r + 0.1), -0.1, sin(a) * (r + 0.1))
+		var tip := Vector3(cos(a + 2.5) * 0.25, h + p_rng.randf_range(0.25, 0.55), sin(a + 2.5) * 0.25)
+		var axis := (tip - foot)
+		var lst := _new_st()
+		_ring(lst, Vector3.ZERO, 0.04, 0.025, axis.length(), 5)
+		var y := axis.normalized()
+		var x := y.cross(Vector3(0, 0, 1)).normalized() if absf(y.z) < 0.9 else y.cross(Vector3(1, 0, 0)).normalized()
+		var z := x.cross(y)
+		sp.append_from(lst.commit(), 0, Transform3D(Basis(x, y, z), foot))
+	_add_mesh(sp, _mat(2, Color(0.55, 0.48, 0.42)), node)
+	# тёмный вход
+	var sd := _new_st()
+	var dx := r * cos(door) * 0.9
+	var dz := r * sin(door) * 0.9
+	_quad(sd, Vector3(dx, -0.05, -dz), Vector3(dx, -0.05, dz), Vector3(0.6, 1.4, dz * 0.3), Vector3(0.6, 1.4, -dz * 0.3))
+	_add_mesh(sd, _doorway_mat(Color(0.18, 0.14, 0.11)), node, false)
+
+
+## Амбар на столбах (хранить зерно от мышей и сырости): четыре столба с «грибками», настил, плетёный
+## короб, обмазанный глиной, и низкая соломенная шапка.
+func _granary(node: Node3D) -> void:
+	var seed_i := int(node.position.x * 9.0 + node.position.z * 3.0)
+	var st := _new_st()
+	for c in [Vector2(-0.8, -0.8), Vector2(0.8, -0.8), Vector2(0.8, 0.8), Vector2(-0.8, 0.8)]:
+		_ring(st, Vector3(c.x, -0.1, c.y), 0.11, 0.09, 1.0, 7, 0.05, seed_i)
+	_box(st, Vector3(-1.15, 0.9, -1.15), Vector3(1.15, 1.02, 1.15), Vector2(0.6, 0.6))
+	_add_mesh(st, _mat(2, Color(0.85, 0.78, 0.7)), node)
+	var ss := _new_st()
+	for c in [Vector2(-0.8, -0.8), Vector2(0.8, -0.8), Vector2(0.8, 0.8), Vector2(-0.8, 0.8)]:
+		_ring(ss, Vector3(c.x, 0.78, c.y), 0.1, 0.26, 0.12, 9)  # каменные «грибки» от мышей
+	_add_mesh(ss, _mat(5), node)
+	var sb := _new_st()
+	_lathe(sb, PackedVector2Array([Vector2(0.95, 1.0), Vector2(1.02, 1.6), Vector2(0.98, 2.2)]), 22, seed_i, 0.02, 0.0, 0.0, 0, 0.0, TAU, 0.0, 1.0)
+	_add_mesh(sb, _mat(6), node)
+	var sc := _new_st()
+	_lathe(sc, PackedVector2Array([Vector2(0.96, 1.0), Vector2(1.0, 1.35)]), 22, seed_i, 0.02, 0.02, 0.0, 0, 0.0, TAU, 0.0, 0.2)
+	_add_mesh(sc, _mat(0), node)
+	var sr := _new_st()
+	_thatch_cone(sr, 0.98, 2.15, 0.5, 1.35, seed_i + 3)
+	_add_mesh(sr, _mat(1, Color(1.04, 1.0, 0.95)), node)
 
 
 ## Землянка: низкий холм дёрна с входом из жердей.
@@ -521,7 +763,7 @@ func _build_fire(pos: Vector2) -> void:
 		node.add_child(f)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.6, 0.28)
-	light.light_energy = 2.5
+	light.light_energy = 2.5 if not night else 4.0
 	light.omni_range = 9.0
 	light.omni_attenuation = 1.6
 	light.shadow_enabled = true

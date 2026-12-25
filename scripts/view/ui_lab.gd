@@ -8,6 +8,8 @@ extends Control
 ## Виды (--view, клавиши 1–7): overview — всё сразу, state — карточка государства, settlement — поселения,
 ## nature — природного объекта, icons — все иконки, arms — гербы и флаги, arms_early — знаки рода ранних эпох
 ## (тотемы на шкурах, знамёна) и значки столиц и поселений карты. Клавиша M — природа/политика.
+## menu_a, menu_b, menu_c — варианты главного меню, menu_new — лист «Новый мир» (#225, menu_mockups.gd;
+## для превью карты menu_new создаёт малую карту мира по seed — только рельеф и биомы).
 ##
 ## Тема: assets/ui/observer_theme.tres (собирается из scripts/view/ui/ui_theme.gd). Стиль — docs/art-style.md.
 
@@ -15,8 +17,11 @@ const UI_THEME := preload("res://assets/ui/observer_theme.tres")
 const CoatOfArms = preload("res://scripts/view/ui/coat_of_arms.gd")
 const ShareBar = preload("res://scripts/view/ui/share_bar.gd")
 const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
+const MenuMockups = preload("res://scripts/view/ui/menu_mockups.gd")
 
-const VIEWS := ["overview", "state", "settlement", "nature", "icons", "arms", "arms_early"]
+const VIEWS := [
+	"overview", "state", "settlement", "nature", "icons", "arms", "arms_early", "menu_a", "menu_b", "menu_c", "menu_new"
+]
 const ICON_DIR := "res://assets/ui/icons/%s/%s.svg"
 const ANIMAL_SPRITE := "res://assets/sprites/animals/%s_stand.svg"
 
@@ -265,6 +270,9 @@ func _set_view(v: String) -> void:
 			_arms_sheet()
 		"arms_early":
 			_arms_early_sheet()
+		"menu_a", "menu_b", "menu_c", "menu_new":
+			# макеты главного меню (#225): фон, шрифты и состояния — menu_mockups.gd, docs/ui-style.md
+			_root.add_child(MenuMockups.new(view.trim_prefix("menu_")))
 
 
 func _screen() -> Vector2:

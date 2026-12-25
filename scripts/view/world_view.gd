@@ -558,6 +558,7 @@ func _update_ambience(delta: float) -> void:
 	var heard := _update_settlement_sound()
 	var duck := SettlementAmbience.nature_duck(heard) * pause_gain(time.paused)
 	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x) * duck)
+	ambience.set_detail(WorldAmbience.detail_gain(camera.zoom.x))  # события природы — только вблизи (#222)
 	ambience.set_hour(day_cycle.hour)
 
 

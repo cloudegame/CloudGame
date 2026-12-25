@@ -13,6 +13,9 @@ const WorldMap = preload("res://scripts/sim/world_map.gd")
 ## Карта целиком — около 0,4, сетка участков видна с 0,9, местность проступает с 2.
 const ZOOM_SILENT := 0.9
 const ZOOM_FULL := 2.5
+## События природы (крик птицы, плеск, треск — #222) — детали: слышны только вблизи.
+const ZOOM_DETAIL_SILENT := 1.5
+const ZOOM_DETAIL_FULL := 4.0
 const HOLD_SECONDS := 2.0  # сколько секунд новый звук должен держаться под камерой, чтобы включиться
 const SAMPLE_RADIUS := 2  # клеток вокруг центра экрана, по которым выбирается звук (квадрат 5×5)
 const RIVER_RADIUS := 1  # река слышна, если она не дальше стольких клеток от центра
@@ -22,19 +25,22 @@ const LAKE_SHARE := 0.3  # доля озера вокруг, с которой �
 const OPEN_SEA_CELLS := 6
 ## Час суток для слоя времени суток даёт декоративный цикл дня и ночи карты (scripts/view/day_cycle.gd).
 
-## Звук суши по биому генератора. Для пустыни и гор своих звуков нет:
-## пустыня звучит как степь (сухой ветер), горы и снега — как тундра (холодный ветер).
+## Звук суши по биому генератора (#222: свои фоны у джунглей, саванны, пустынь и гор).
+## Снега звучат как тундра (холодный ветер).
 const LAND_SOUND := {
 	WorldMap.BIOME_TUNDRA: "tundra",
 	WorldMap.BIOME_TAIGA: "taiga",
 	WorldMap.BIOME_MIXED_FOREST: "forest",
 	WorldMap.BIOME_BROADLEAF_FOREST: "forest",
 	WorldMap.BIOME_STEPPE: "steppe",
-	WorldMap.BIOME_DESERT: "steppe",
+	WorldMap.BIOME_DESERT: "desert",
 	WorldMap.BIOME_SWAMP: "swamp",
-	WorldMap.BIOME_MOUNTAIN: "tundra",
+	WorldMap.BIOME_MOUNTAIN: "mountain",
 	WorldMap.BIOME_SNOW: "tundra",
 	WorldMap.BIOME_COAST: "coast",
+	WorldMap.BIOME_JUNGLE: "jungle",
+	WorldMap.BIOME_SAVANNA: "savanna",
+	WorldMap.BIOME_HOT_DESERT: "desert",
 }
 const DEFAULT_SOUND := "steppe"  # биом без своего звука (новые биомы, пока для них не подобран звук)
 
@@ -99,6 +105,11 @@ static func _open_sea(map, c: Vector2i) -> bool:
 ## Громкость природы на масштабе камеры z: 0 — не слышно, 1 — полная.
 static func zoom_gain(z: float) -> float:
 	return smoothstep(ZOOM_SILENT, ZOOM_FULL, z)
+
+
+## Громкость событий природы (деталей) на масштабе камеры z: 0 — не слышно, 1 — полная.
+static func detail_gain(z: float) -> float:
+	return smoothstep(ZOOM_DETAIL_SILENT, ZOOM_DETAIL_FULL, z)
 
 
 ## Под камерой сейчас звук wanted, прошло delta секунд. Возвращает звук, который должен играть:

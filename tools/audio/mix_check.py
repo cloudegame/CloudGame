@@ -24,7 +24,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 AUDIO = os.path.join(ROOT, "assets", "audio")
 VIEW = os.path.join(ROOT, "scripts", "view", "audio")
 SETTLEMENT_OVER_NATURE_DB = 3.0  # все слои поселения вместе — не громче природы больше чем на столько
-NATURE_BIOMES = ["forest", "taiga", "steppe", "tundra", "swamp", "coast", "river", "lake"]
+NATURE_BIOMES = ["forest", "taiga", "steppe", "tundra", "swamp", "coast", "river", "lake", "jungle", "savanna", "desert", "mountain"]
 
 
 def gd_dict(path, name, pattern=r'"(\w+)": (-?[\d.]+)'):

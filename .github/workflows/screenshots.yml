@@ -191,6 +191,9 @@ jobs:
           # Поселения и интерфейс (#159): земледельцы днём и стоянка родовой общины ночью.
           shoot sound_lab_settlement --sound-lab --view=settlements --era=farmers --pop=150 --zoom=6
           shoot sound_lab_camp_night --sound-lab --view=settlements --era=clan --pop=25 --zoom=6 --hour=23
+          # Наборы звуков и 3D (#222): джунгли утром у земли, горы с высоты.
+          shoot sound_lab_sets --sound-lab --view=sets --biome=jungle --hour=7 --height=20
+          shoot sound_lab_sets_high --sound-lab --view=sets --biome=mountain --hour=13 --height=1500
           # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
           shoot art_lab_animals --art-lab --view=animals
           shoot art_lab_animals_night --art-lab --view=animals --night
@@ -259,6 +262,11 @@ jobs:
           shoot ui_icons --ui-lab --view=icons
           shoot ui_arms --ui-lab --view=arms
           shoot ui_arms_early --ui-lab --view=arms_early
+          # Макеты главного меню (#225): «Летопись», «Атлас», «Тишина» и лист «Новый мир» (docs/ui-style.md).
+          shoot ui_menu_a --ui-lab --view=menu_a
+          shoot ui_menu_b --ui-lab --view=menu_b
+          shoot ui_menu_c --ui-lab --view=menu_c
+          shoot ui_menu_new --ui-lab --view=menu_new
           # Государство вблизи (этап H, #151): столица за частоколом, ставка вождя, капище, знамя, каталог, ночь.
           shoot state --state-showcase
           shoot state_capital --state-showcase --view=capital
@@ -445,9 +453,16 @@ jobs:
           # Средний масштаб (как Victoria 3 вблизи): рельеф, море, река, лес, поля, поселение-макет.
           shoot3d probe3d_region region
           shoot3d probe3d_region_far region_far
+          # Живой фон главного меню (#225): медленный облёт куска мира, вечер; кадр — минута полёта.
+          shoot3d probe3d_menu_flight region --menu-flight --flight=60
           # Поселение вблизи (как Manor Lords): хижины, земля, трава, дым, вечерний свет.
           shoot3d probe3d_settlement settlement
           shoot3d probe3d_settlement_low settlement_low
+          # Горы вблизи (#220: эрозия, пласты скал, снег в кулуарах), река вблизи; утро с туманом и ночь со звёздами.
+          shoot3d probe3d_mountains region --cam=150,75,150 --look=135,25,50
+          shoot3d probe3d_river region --cam=128,40,215 --look=120,2,160
+          shoot3d probe3d_settlement_morning settlement --light=morning
+          shoot3d probe3d_settlement_night settlement_low --light=night
           # Кусок настоящего мира (#181, --3d-probe, данные probe3d/data/region_seed5.json): три масштаба
           # и переходы — бумажная карта → рельеф поднимается из карты → регион → облака → поселение.
           shoot3d probe3d_world_map region --3d-probe --scale=map
