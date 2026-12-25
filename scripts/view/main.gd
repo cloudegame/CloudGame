@@ -92,10 +92,12 @@ func _ready() -> void:
 		_open_view(WorldView.new())
 
 
-## Настройки игрока (#189): громкость — всегда, размер окна и полный экран — кроме кадров (их размер постоянный).
+## Настройки игрока (#189): громкость и качество графики (#216) — всегда, размер окна и полный экран — кроме
+## кадров (их размер постоянный).
 func _apply_settings(args: PackedStringArray) -> void:
 	var s = Settings.current()
 	s.apply_audio()
+	s.apply_graphics(get_viewport())
 	for arg in args:
 		if arg.begins_with("--screenshot="):
 			return

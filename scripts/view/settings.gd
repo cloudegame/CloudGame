@@ -1,5 +1,6 @@
 extends RefCounted
-## Настройки игры (#189): громкость (общая, природа, поселения, интерфейс), размер окна, полный экран.
+## Настройки игры (#189): громкость (общая, природа, поселения, интерфейс), размер окна, полный экран,
+## качество графики (#216: тени, дальность, сглаживание — для 3D на рендерере Forward+).
 ## Хранятся в user://settings.cfg и применяются при запуске (main.gd). Только отображение и звук — мир не трогают.
 
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
@@ -20,12 +21,47 @@ const DEFAULT_VOLUME := 1.0
 ## Размеры окна на выбор (в пикселях). Первый — размер окна игры по умолчанию (project.godot).
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const DEFAULT_RESOLUTION := 0
+## Качество графики (#216). Значения безопасны для слабых видеокарт: даже «Высокое» — без тяжёлых эффектов.
+## shadow — размер карты теней (пиксели), shadow_filter — мягкость краёв теней,
+## distance — множитель дальности прорисовки (3D-камера умножает на него свою дальность и дальность деталей),
+## lod — порог упрощения далёких моделей (больше — проще и быстрее), msaa и fxaa — сглаживание краёв 3D.
+const QUALITY := [
+	{
+		"name": "Низкое",
+		"shadow": 1024,
+		"shadow_filter": RenderingServer.SHADOW_QUALITY_HARD,
+		"distance": 0.6,
+		"lod": 4.0,
+		"msaa": Viewport.MSAA_DISABLED,
+		"fxaa": false,
+	},
+	{
+		"name": "Среднее",
+		"shadow": 2048,
+		"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		"distance": 1.0,
+		"lod": 1.0,
+		"msaa": Viewport.MSAA_DISABLED,
+		"fxaa": true,
+	},
+	{
+		"name": "Высокое",
+		"shadow": 4096,
+		"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
+		"distance": 1.5,
+		"lod": 0.5,
+		"msaa": Viewport.MSAA_2X,
+		"fxaa": false,
+	},
+]
+const DEFAULT_QUALITY := 1  # «Среднее»: тянут и встроенные видеокарты
 
 static var _current = null  # настройки этого запуска (одни на меню и карту)
 
 var volumes := {}  # шина → громкость 0..1
 var resolution := DEFAULT_RESOLUTION  # номер в RESOLUTIONS
 var fullscreen := false
+var quality := DEFAULT_QUALITY  # номер в QUALITY
 var pause_on_events := false  # лента событий (#190): пауза на важных событиях
 
 
@@ -53,6 +89,7 @@ func load_from(path := PATH) -> void:
 		int(cfg.get_value(SECTION_DISPLAY, "resolution", DEFAULT_RESOLUTION)), 0, RESOLUTIONS.size() - 1
 	)
 	fullscreen = bool(cfg.get_value(SECTION_DISPLAY, "fullscreen", false))
+	quality = clampi(int(cfg.get_value(SECTION_DISPLAY, "quality", DEFAULT_QUALITY)), 0, QUALITY.size() - 1)
 	pause_on_events = bool(cfg.get_value(SECTION_GAME, "pause_on_events", false))
 
 
@@ -62,6 +99,7 @@ func save_to(path := PATH) -> Error:
 		cfg.set_value(SECTION_AUDIO, bus, volumes[bus])
 	cfg.set_value(SECTION_DISPLAY, "resolution", resolution)
 	cfg.set_value(SECTION_DISPLAY, "fullscreen", fullscreen)
+	cfg.set_value(SECTION_DISPLAY, "quality", quality)
 	cfg.set_value(SECTION_GAME, "pause_on_events", pause_on_events)
 	return cfg.save(path)
 
@@ -93,6 +131,32 @@ func apply_display(window: Window) -> void:
 	window.size = size
 	if screen.size.x > 0:
 		window.position = screen.position + (screen.size - size) / 2
+
+
+## Значения выбранного качества графики (словарь из QUALITY).
+func quality_values() -> Dictionary:
+	return QUALITY[quality]
+
+
+## Множитель дальности прорисовки для 3D-камеры (#217): 1.0 — обычная дальность.
+func view_distance() -> float:
+	return float(quality_values()["distance"])
+
+
+## Качество графики: тени — для всей игры, сглаживание и упрощение далёких моделей — для окна viewport.
+## На 2D-карту не влияет (сглаживание и тени Forward+ — только для 3D).
+func apply_graphics(viewport: Viewport) -> void:
+	var q := quality_values()
+	var shadow := int(q["shadow"])
+	RenderingServer.directional_shadow_atlas_set_size(shadow, true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(q["shadow_filter"])
+	RenderingServer.positional_soft_shadow_filter_set_quality(q["shadow_filter"])
+	if viewport == null:
+		return
+	viewport.positional_shadow_atlas_size = shadow
+	viewport.msaa_3d = q["msaa"]
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.mesh_lod_threshold = float(q["lod"])
 
 
 static func resolution_text(r: Vector2i) -> String:

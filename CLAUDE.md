@@ -13,7 +13,7 @@
 - Ты отвечаешь за код, тесты, сборки, а также за простой визуал и звук, которые можно сделать кодом.
 
 ## Технологии
-- Godot **4.4.1**, GDScript, рендерер Compatibility. Версия Godot в CI (`.github/workflows/build.yml`) должна совпадать с локальной. Если локально стоит другая версия, обнови `GODOT_VERSION` и образ `barichello/godot-ci:<версия>` в workflow и `config/features` в `project.godot`.
+- Godot **4.4.1**, GDScript, рендерер **Forward+** (Vulkan; #216, версия 0.2 в 3D). Если видеокарта не тянет Vulkan, Godot сам переходит на OpenGL (`rendering/rendering_device/fallback_to_opengl3`). Качество графики (тени, дальность, сглаживание) — в настройках игрока: `scripts/view/settings.gd`, `QUALITY`; 3D-камера берёт множитель дальности из `view_distance()`. Лаунчер (`launcher/`) остаётся на Compatibility. Версия Godot в CI (`.github/workflows/build.yml`) должна совпадать с локальной. Если локально стоит другая версия, обнови `GODOT_VERSION` и образ `barichello/godot-ci:<версия>` в workflow и `config/features` в `project.godot`.
 - Сборка: GitHub Actions → `.exe` для Windows.
 
 ## Структура
@@ -108,7 +108,7 @@ godot --path . -- --screenshot=res://shots/ff.png --seed=1 --fast-forward=state 
 ```
 Настройки игрока — `user://settings.cfg`, отчёты об ошибке — `user://reports` (#189); `user://` игры на Windows — `%APPDATA%\ObserverGame`.
 Игра без аргументов открывается главным меню («Новый мир» → карта мира); с любыми аргументами мира (`--seed`, `--screenshot`, …) — сразу на карте мира, как раньше. Прототип деревни (вселение) запускается только с `--prototype`.
-Локально нужно окно (видеокарта). **В облаке скриншоты снимает GitHub**: workflow «Screenshots» (`.github/workflows/screenshots.yml`) на каждый pull request и push в `main` запускает игру с программной отрисовкой и кладёт PNG в ветку `screenshots`: папка `pr-<номер PR>/` или `main/`. Посмотреть (картинку можно открыть инструментом чтения файлов):
+Локально нужно окно (видеокарта). Без видеокарты — программный Vulkan Mesa: `VK_ICD_FILENAMES=<путь к lvp_icd*.json> xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver vulkan --resolution 1280x720 -- --screenshot=…` (пакет `mesa-vulkan-drivers`). **В облаке скриншоты снимает GitHub**: workflow «Screenshots» (`.github/workflows/screenshots.yml`) на каждый pull request и push в `main` запускает игру с программной отрисовкой (Vulkan lavapipe; кадр, снятый не на Forward+, считается не снятым) и кладёт PNG в ветку `screenshots`: папка `pr-<номер PR>/` или `main/`. Посмотреть (картинку можно открыть инструментом чтения файлов):
 ```
 git fetch --depth 1 origin screenshots
 git show FETCH_HEAD:pr-6/day.png > /tmp/day.png       # подставь номер своего PR

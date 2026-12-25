@@ -1,5 +1,6 @@
 extends PanelContainer
-## Настройки (#189): громкость четырёх шин, размер окна, полный экран, окно клавиш и отчёт об ошибке.
+## Настройки (#189): громкость четырёх шин, размер окна, полный экран, качество графики (#216), окно клавиш
+## и отчёт об ошибке.
 ## В главном меню — страница «Настройки», на карте — кнопка «Настройки» и F10. Изменения применяются и
 ## сохраняются сразу (scripts/view/settings.gd); отчёт пишет scripts/view/error_report.gd.
 
@@ -14,6 +15,7 @@ const ErrorReport = preload("res://scripts/view/error_report.gd")
 
 const WIDTH := 500.0
 const SLIDER_WIDTH := 220.0
+const QUALITY_HINT := "Тени, дальность прорисовки и сглаживание. Если игра тормозит — выберите «Низкое»."
 const REPORT_HINT := "Если игра повела себя странно или упала, нажмите «Сохранить отчёт» и пришлите папку отчёта."
 const REPORT_DONE := "Отчёт сохранён: %s"
 const REPORT_FAILED := "Не удалось сохранить отчёт"
@@ -26,6 +28,7 @@ var sliders := {}  # шина → HSlider
 var value_labels := {}  # шина → Label с процентами
 var resolution_option: OptionButton
 var fullscreen_check: CheckButton
+var quality_option: OptionButton
 var keys_button: Button
 var report_button: Button
 var open_button: Button
@@ -69,8 +72,9 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 
 	box.add_child(HSeparator.new())
 	box.add_child(_text("Экран", "FactKey"))
+	# Две пары «подпись — выбор» в строке: окно настроек должно помещаться в 720 px по высоте.
 	var screen := GridContainer.new()
-	screen.columns = 2
+	screen.columns = 4
 	screen.add_theme_constant_override("h_separation", 12)
 	screen.add_theme_constant_override("v_separation", 8)
 	box.add_child(screen)
@@ -86,12 +90,18 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	fullscreen_check.button_pressed = settings.fullscreen
 	fullscreen_check.toggled.connect(_on_fullscreen)
 	screen.add_child(fullscreen_check)
+	screen.add_child(_text("Графика", "Caption", false))
+	quality_option = OptionButton.new()
+	for q in Settings.QUALITY:
+		quality_option.add_item(q["name"])
+	quality_option.selected = settings.quality
+	quality_option.tooltip_text = QUALITY_HINT
+	quality_option.item_selected.connect(_on_quality)
+	screen.add_child(quality_option)
 	keys_button = Button.new()
 	keys_button.text = "Клавиши"
 	keys_button.tooltip_text = "Все клавиши игры (F1)"
-	keys_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	keys_button.pressed.connect(func() -> void: keys_requested.emit())
-	box.add_child(keys_button)
 
 	box.add_child(HSeparator.new())
 	box.add_child(_text("Отчёт об ошибке", "FactKey"))
@@ -117,8 +127,11 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	box.add_child(report_status)
 
 	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_END
 	box.add_child(actions)
+	actions.add_child(keys_button)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(gap)
 	close_button = Button.new()
 	close_button.text = close_text
 	close_button.pressed.connect(func() -> void: closed.emit())
@@ -165,6 +178,13 @@ func _on_resolution(index: int) -> void:
 func _on_fullscreen(on: bool) -> void:
 	settings.fullscreen = on
 	_apply_display()
+
+
+func _on_quality(index: int) -> void:
+	settings.quality = index
+	if is_inside_tree():
+		settings.apply_graphics(get_viewport())
+	settings.save_to(settings_path)
 
 
 func _apply_display() -> void:
