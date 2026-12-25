@@ -64,6 +64,12 @@ static func normal() -> Texture2DArray:
 	return _normal
 
 
+## Забыть массивы (тесты: перед выходом из Godot ресурсы в статических переменных должны быть освобождены).
+static func clear_cache() -> void:
+	_albedo = null
+	_normal = null
+
+
 ## Отдать оба массива материалу (параметры photo_albedo и photo_normal из photo.gdshaderinc).
 static func apply(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("photo_albedo", albedo())

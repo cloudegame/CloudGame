@@ -28,7 +28,7 @@ void fragment() {
 	col = mix(col, vec3(0.85, 0.88, 0.85), edge * smoothstep(0.45, 0.7, fn) * 0.3);
 	ALBEDO = col;
 	ROUGHNESS = 0.14;
-	SPECULAR = 0.6;
+	SPECULAR = 0.4;
 	float side = 1.0 - smoothstep(0.42, 0.5, abs(UV.x - 0.5));
 	ALPHA = smoothstep(0.0, 0.08, wd) * side;
 }

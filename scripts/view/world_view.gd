@@ -46,6 +46,7 @@ const FastForwardPanel = preload("res://scripts/view/ui/fast_forward_panel.gd")
 const EventFeed = preload("res://scripts/view/event_feed.gd")
 const WorldLists = preload("res://scripts/view/world_lists.gd")
 const WorldListsWindow = preload("res://scripts/view/ui/world_lists_window.gd")
+const World3DView = preload("res://scripts/view/world3d/world3d_view.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -75,6 +76,11 @@ const FAST_FORWARD_CHUNK := 10
 const FAST_FORWARD_ZOOM := 2.5  # «Показать на карте»: приблизить хотя бы до этого масштаба
 const SHOT_SAVES_DIR := "user://shot_saves"  # --saves: сохранения кадра отдельно от сохранений игрока
 const RIVER_SEED_SALT := 7919  # генератор сдвига точек рек: seed мира × это (рисунок рек не меняется)
+## 3D-карта (#217): масштабы кадра --view3d --scale=… — расстояние камеры до земли в единицах рельефа
+## (клетка = 8 единиц); map — вся карта (бумага), far — рельеф издалека, region — регион под углом, как в пробе 3D.
+const SHOT_3D_DISTANCE := {"far": 1000.0, "region": 190.0}
+const SHOT_3D_WARMUP_FRAMES := 3  # кадров до снимка 3D: тени и SSAO успевают обновиться
+const MEASURE_FRAMES_3D := 5  # кадров замера 3D (программная отрисовка в CI — секунды на кадр)
 
 # Подписи географических объектов: размер шрифта на экране и цвет.
 # Какие подписи видны на масштабе и как они не пересекаются — label_layout.gd.
@@ -153,6 +159,10 @@ var fast_forward_panel: FastForwardPanel  # окно перемотки: выб�
 var feed := EventFeed.new()  # лента важных событий (#190): что показано на панели hud.feed
 var lists_window: WorldListsWindow  # окно «Списки» (#190), создаётся при первом открытии
 var pause_on_events := false  # «Пауза на событиях» (#190): время встаёт на важном событии
+var map_data: MapData  # данные гладкой карты (реки, озёра, высоты): общие для 2D и 3D
+var labels_canvas: CanvasLayer  # подписи карты и катаклизмов (в 3D скрыты)
+var view3d: World3DView  # 3D-карта (#217): null — показана 2D-карта
+var shot_scale_3d := ""  # --scale=map|far|region для кадра 3D-карты
 var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
 var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
@@ -180,6 +190,9 @@ func _ready() -> void:
 	var saves_shot := false  # --saves: сохранить мир (быстрое и новое) и открыть список сохранений (#188)
 	var ff_target := ""  # --fast-forward=<цель>: перемотать до цели и открыть сводку (#191)
 	var ff_tab := ""  # --tab=<вкладка сводки>
+	var want_3d: bool = Settings.current().view_3d  # 3D-карта (#217): из настроек, в кадре — только с --view3d
+	var world_w := 0  # --width=, --height= — размер мира (замер 3D на малом мире)
+	var world_h := 0
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -209,6 +222,14 @@ func _ready() -> void:
 			ff_target = arg.get_slice("=", 1)
 		elif arg.begins_with("--tab="):
 			ff_tab = arg.get_slice("=", 1)
+		elif arg == "--view3d":
+			want_3d = true
+		elif arg.begins_with("--scale="):
+			shot_scale_3d = arg.get_slice("=", 1)
+		elif arg.begins_with("--width="):
+			world_w = arg.get_slice("=", 1).to_int()
+		elif arg.begins_with("--height="):
+			world_h = arg.get_slice("=", 1).to_int()
 		elif arg == "--night":
 			day_cycle.hour = DayCycle.MIDNIGHT
 		elif arg.begins_with("--hour="):
@@ -221,6 +242,11 @@ func _ready() -> void:
 				shot_center = Vector2i(parts[0].to_int(), parts[1].to_int())
 
 	var world_params := {"seed": seed_value, "continents": continents}
+	if world_w > 0 and world_h > 0:
+		world_params["width"] = world_w
+		world_params["height"] = world_h
+	if shot_path != "" and not "--view3d" in OS.get_cmdline_user_args():
+		want_3d = false  # кадры 2D не зависят от настроек игрока
 	if not start_params.is_empty():
 		world_params = start_params.duplicate()
 	if int(world_params.get("seed", -1)) < 0:
@@ -264,7 +290,7 @@ func _ready() -> void:
 	_apply_daylight(terrain_blend(camera.zoom.x))
 
 	# Подписи — в координатах экрана (постоянный размер), под строкой подсказки.
-	var labels_canvas := CanvasLayer.new()
+	labels_canvas = CanvasLayer.new()
 	add_child(labels_canvas)
 	# Подписи катаклизмов — тоже на слое экрана, под подписями карты: ночное затемнение их не гасит (#164).
 	var disaster_labels := Node2D.new()
@@ -301,6 +327,8 @@ func _ready() -> void:
 	overlay_layer.add_child(overlay_center)
 	set_political(political)
 	hud.show_legend(legend)
+	if want_3d:
+		set_view_3d(true, false)
 
 	if shot_path != "":
 		if focus in ["people", "nomads", "disaster", "settlement", "state", "capital", "chiefdom"]:
@@ -379,12 +407,19 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 	# Для кадра местность в кадре строится целиком сразу.
 	var mem_before := OS.get_static_memory_usage()
 	var t0 := Time.get_ticks_msec()
-	_update_terrain(INF)
-	var build_ms := Time.get_ticks_msec() - t0
-	_redraw()
-	await get_tree().process_frame
-	_update_states_view()  # названия государств — по уже применённому положению камеры (места значков на экране)
-	_redraw()  # подписи раскладываются по уже применённому положению камеры
+	var build_ms := 0
+	if view3d != null:
+		build_ms = _prepare_3d_shot(zoom_value, center)
+		for i in SHOT_3D_WARMUP_FRAMES:
+			await get_tree().process_frame
+	else:
+		_update_terrain(INF)
+		build_ms = Time.get_ticks_msec() - t0
+	if view3d == null:
+		_redraw()
+		await get_tree().process_frame
+		_update_states_view()  # названия государств — по уже применённому положению камеры (места значков на экране)
+		_redraw()  # подписи раскладываются по уже применённому положению камеры
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var abs_path := ProjectSettings.globalize_path(path)
@@ -394,10 +429,15 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 	var frame_text := ""
 	if measure:
 		var frames_t0 := Time.get_ticks_usec()
-		for f in MEASURE_FRAMES:
+		var frames := MEASURE_FRAMES if view3d == null else MEASURE_FRAMES_3D
+		for f in frames:
 			await get_tree().process_frame
-		var frame_ms := (Time.get_ticks_usec() - frames_t0) / 1000.0 / MEASURE_FRAMES
+		var frame_ms := (Time.get_ticks_usec() - frames_t0) / 1000.0 / frames
 		frame_text = ", кадр %.1f мс (%.0f к/с)" % [frame_ms, 1000.0 / maxf(frame_ms, 0.001)]
+		if view3d != null:
+			_print_3d_measure(frame_ms, build_ms, mem_before)
+			get_tree().quit()
+			return
 	print(
 		(
 			"Замер: масштаб %.2f, участков местности %d, растений %d, построение %d мс%s, память +%.1f МБ (всего %.1f МБ)"
@@ -413,6 +453,58 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 		)
 	)
 	get_tree().quit()
+
+
+## Кадр 3D-карты (#217): масштаб по --scale (или --zoom), место — --center, --focus или берег у середины карты;
+## куски кадра строятся сразу. Возвращает время постройки, мс.
+func _prepare_3d_shot(zoom_value: float, center: Vector2i) -> int:
+	if zoom_value <= 0.0:
+		if SHOT_3D_DISTANCE.has(shot_scale_3d):
+			var z := view3d.zoom_for_distance(SHOT_3D_DISTANCE[shot_scale_3d])
+			camera.zoom = Vector2(z, z)
+			if center.x < 0:
+				center = _coast_near_center() if shot_scale_3d == "region" else Vector2i(-1, -1)
+		else:
+			camera.zoom = Vector2(fit_zoom, fit_zoom)  # map — вся карта
+		if center.x >= 0:
+			camera.position = (Vector2(center) + Vector2(0.5, 0.5)) * CELL_PX
+		else:
+			camera.position = _map_size_px() * 0.5
+		camera.call("_clamp_position")
+	var t0 := Time.get_ticks_msec()
+	view3d.update(0.0)
+	view3d.build_now()
+	print("3D-карта: %s" % view3d.summary())
+	return Time.get_ticks_msec() - t0
+
+
+## Замер 3D-карты (--measure): кадр, треугольники, вызовы отрисовки, видеопамять, память, построение.
+func _print_3d_measure(frame_ms: float, build_ms: int, mem_before: int) -> void:
+	var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	var draws := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var vmem := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0
+	print(
+		(
+			(
+				"Замер 3D: мир %d×%d, расстояние %.0f, кадр %.1f мс (%s), треугольников %d, вызовов отрисовки %d, "
+				+ "видеопамять %.0f МБ, память +%.1f МБ (всего %.1f МБ), построение кусков кадра %d мс; %s"
+			)
+			% [
+				world.map.width,
+				world.map.height,
+				view3d.distance,
+				frame_ms,
+				RenderingServer.get_video_adapter_name(),
+				prims,
+				draws,
+				vmem,
+				(OS.get_static_memory_usage() - mem_before) / 1048576.0,
+				OS.get_static_memory_usage() / 1048576.0,
+				build_ms,
+				view3d.summary(),
+			]
+		)
+	)
 
 
 ## Кадр сводки перемотки: прожить дни, перемотать до цели целиком и открыть вкладку tab.
@@ -437,16 +529,22 @@ func _process(delta: float) -> void:
 	_refresh_feed()
 	if not _shot_mode and SaveSlots.autosave_due(year_before, world.calendar.year()):
 		save_to(SaveSlots.AUTO)
-	var mouse_cell := _cell_at(camera.screen_to_world(get_viewport().get_mouse_position()))
+	var mouse := get_viewport().get_mouse_position()
+	var mouse_cell := _cell_at(camera.screen_to_world(mouse)) if view3d == null else view3d.cell_at_screen(mouse)
 	if _shot_mode:
 		mouse_cell = Vector2i(-1, -1)  # в кадре нет строки про клетку под мышью: кадр не зависит от мыши (#26)
 	else:
 		day_cycle.advance(delta)
-		_update_terrain(TERRAIN_BUDGET_MS)
+		if view3d == null:
+			_update_terrain(TERRAIN_BUDGET_MS)
+		else:
+			view3d.update(delta)
+			people_layer.refresh_card()
 		_update_ambience(delta)
 		_update_ui_sounds()
 	_update_hud(mouse_cell)
-	_redraw()
+	if view3d == null:
+		_redraw()
 
 
 ## Фон природы: звук места в центре экрана, громкость по масштабу, слой времени суток.
@@ -614,8 +712,13 @@ func _redraw() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if view3d != null and view3d.handle_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_V:
+				set_view_3d(view3d == null)
 			KEY_F1:
 				toggle_keys()
 			KEY_F10:
@@ -649,6 +752,39 @@ func _unhandled_input(event: InputEvent) -> void:
 				save_to(SaveSlots.QUICK)
 			KEY_F9:
 				quick_load()
+
+
+## 3D-карта (#217, клавиша V, пункт «3D-карта» в настройках): включить или выключить.
+## 3D — слой отображения: время, панели, лента событий и сохранения остаются этими же; 2D-карта и её слои
+## (подписи, значки, местность) на это время скрыты, а 2D-камера хранит место и масштаб для обеих карт.
+## remember — запомнить выбор в настройках (кадры скриншотов не запоминают).
+func set_view_3d(on: bool, remember := true) -> void:
+	if remember:
+		var s = Settings.current()
+		s.view_3d = on
+		s.save_to()
+	if settings_panel != null:
+		settings_panel.view3d_check.set_pressed_no_signal(on)
+	if on == (view3d != null):
+		return
+	if on:
+		view3d = World3DView.new()
+		view3d.setup(world, map_data, state_layer, camera, CELL_PX, Settings.current().view_distance())
+		view3d.set_fit_zoom(fit_zoom)
+		add_child(view3d)
+		camp_layer.update_view(Rect2(), camera.zoom.x, 0.0)  # стоянки вблизи и свет костров — убрать
+		view3d.update(0.0)
+	else:
+		view3d.queue_free()
+		view3d = null
+		camera.make_current()
+	visible = not on  # 2D-карта и её слои; панели — на своих CanvasLayer, остаются
+	labels_canvas.visible = not on
+	camera.process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
+	people_layer.set_process_unhandled_input(not on)  # клик по значкам общин — только на 2D-карте
+	_label_hud = []
+	if not on:
+		_redraw()
 
 
 ## Сохранить мир в слот и показать сообщение. Возвращает "" или текст ошибки.
@@ -703,6 +839,8 @@ func toggle_settings() -> void:
 		settings_panel = SettingsPanel.new(Settings.current(), "Закрыть")
 		settings_panel.closed.connect(func(): settings_panel.visible = false)
 		settings_panel.keys_requested.connect(toggle_keys)
+		settings_panel.view3d_toggled.connect(func(on: bool): set_view_3d(on))
+		settings_panel.view3d_check.set_pressed_no_signal(view3d != null)
 		settings_panel.report_lines = report_lines
 		settings_panel.visible = false
 		overlay_center.add_child(settings_panel)
@@ -1119,6 +1257,7 @@ func _build_map() -> void:
 	rng.seed = world.params.seed_value * RIVER_SEED_SALT + 13
 	var data := MapData.new()
 	data.build(world, rng)
+	map_data = data
 	map_rect = ColorRect.new()
 	map_rect.size = _map_size_px()
 	map_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE

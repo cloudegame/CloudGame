@@ -145,6 +145,11 @@ jobs:
           shoot world_chiefdom_close --seed=1 --days=72000 --zoom=8 --focus=chiefdom
           shoot world_night_map --seed=1 --days=40 --zoom=0.9 --center=260,130 --night
           # Настройки и окно клавиш (#189): в меню и поверх карты
+          # 3D-карта мира (#217): бумажная карта целиком, рельеф издалека, регион под углом (река и озеро);
+          # замер кадра и памяти (--measure) — в логе кадра (строка «Замер 3D»).
+          shoot world3d_map --seed=4 --days=72000 --view3d --scale=map
+          shoot world3d_far --seed=1 --days=40 --view3d --scale=far --measure
+          shoot world3d_region --seed=1 --days=40 --view3d --scale=region --focus=river --measure
           shoot menu_settings --menu --view=settings
           shoot menu_keys --menu --view=keys
           shoot world_settings --seed=1 --days=40 --overlay=settings

@@ -29,9 +29,9 @@ const BIOME_PAPER := [
 const MARGIN := 6000.0  # лист шире мира на столько единиц с каждой стороны (за краем — чистая бумага)
 const LIFT := 0.5  # лист над уровнем моря
 const NAME_FONT := 128
-const NAME_WIDTH := 0.6  # название занимает такую долю ширины земель государства
+const NAME_WIDTH := 0.8  # название занимает такую долю ширины земель государства
 const NAME_PX_MIN := 0.05  # пределы размера букв (единиц на пиксель шрифта)
-const NAME_PX_MAX := 0.5
+const NAME_PX_MAX := 0.6
 const NAME_DARKEN := 0.5
 const NAME_ALPHA := 0.85
 

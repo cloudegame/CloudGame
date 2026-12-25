@@ -38,8 +38,8 @@ const RELIEF_MIN := 0.02
 ## Детализация куска по расстоянию от камеры до его середины (единицы × дальность из настроек графики):
 ## ближе LOD_DIST[0] — шаг 1, ближе LOD_DIST[1] — шаг 2 и т. д. (Relief.LOD_STEPS).
 const LOD_DIST := [240.0, 480.0, 960.0, 1900.0]
-const TREE_HI_DIST := 190.0  # деревья ближе — подробные (много карточек), дальше — упрощённые
-const TREE_FAR := 400.0  # дальше деревьев нет: лес рисует шейдер рельефа кроной (плавно с CANOPY_FADE)
+const TREE_HI_DIST := 170.0  # деревья ближе — подробные (много карточек) и с тенью, дальше — упрощённые без тени
+const TREE_FAR := 360.0  # дальше деревьев нет: лес рисует шейдер рельефа кроной (плавно с CANOPY_FADE)
 const CANOPY_FADE := 70.0
 const COARSE_FIRST_LOD := 3  # пустой кусок сначала строится грубо (быстро), потом подробно
 const UNLOAD_FRAMES := 90  # кусок вне кадра столько кадров — выгружается
@@ -75,6 +75,7 @@ var relief_k := 1.0
 var paper_alpha := 0.0
 var look := Vector3.ZERO
 var view_mul := 1.0  # дальность из настроек графики
+var paper_full := PAPER_FULL  # с этого расстояния — только бумага (у малого мира — раньше: вся карта на экране)
 var max_jobs := 2
 var stats := {"built": 0, "build_ms": 0.0, "build_max_ms": 0.0, "trees": 0}
 var coarse_first := true  # пустой кусок сначала строится грубо (в игре: быстрее закрыть дыру)
@@ -82,6 +83,7 @@ var apply_budget_ms := APPLY_BUDGET_MS
 var _frame := 0
 var _drag := 0  # кнопка мыши, которой тянем (0 — не тянем)
 var _wanted := {}  # Vector2i → нужная детализация (последний кадр)
+var _wanted_view := []  # камера, для которой посчитан _wanted (камера стоит — кадр не пересчитываем)
 
 
 ## world — GameWorld, data — MapData карты мира, state_layer — слой государств (для бумажной карты),
@@ -205,20 +207,26 @@ func zoom_for_distance(d: float) -> float:
 	return distance_for_zoom(1.0) / maxf(d, 0.001)
 
 
-## Наклон камеры (градусы от горизонта) на расстоянии d.
-static func pitch_for(d: float) -> float:
-	var k := clampf((log(d) - log(PITCH_FROM)) / (log(PITCH_TO) - log(PITCH_FROM)), 0.0, 1.0)
+## Расстояние камеры, на котором видна вся карта (масштаб 2D «карта целиком»): малый мир целиком — тоже бумага.
+func set_fit_zoom(z: float) -> void:
+	paper_full = minf(PAPER_FULL, distance_for_zoom(z) * 0.98)
+
+
+## Наклон камеры (градусы от горизонта) на расстоянии d; full — расстояние «только бумага».
+static func pitch_for(d: float, full := PAPER_FULL) -> float:
+	var top := PITCH_TO * full / PAPER_FULL
+	var k := clampf((log(d) - log(PITCH_FROM)) / (log(top) - log(PITCH_FROM)), 0.0, 1.0)
 	return lerpf(PITCH_NEAR, PITCH_FAR, smoothstep(0.0, 1.0, k))
 
 
 ## Непрозрачность бумажной карты на расстоянии d (0 — только рельеф, 1 — только бумага).
-static func paper_alpha_for(d: float) -> float:
-	return smoothstep(PAPER_FROM, PAPER_FULL, d)
+static func paper_alpha_for(d: float, full := PAPER_FULL) -> float:
+	return smoothstep(PAPER_FROM * full / PAPER_FULL, full, d)
 
 
 ## Высота рельефа на расстоянии d (1 — настоящая, к RELIEF_MIN — сплющен в бумагу).
-static func relief_for(d: float) -> float:
-	return maxf(1.0 - smoothstep(RELIEF_FROM, PAPER_FULL, d), RELIEF_MIN)
+static func relief_for(d: float, full := PAPER_FULL) -> float:
+	return maxf(1.0 - smoothstep(RELIEF_FROM * full / PAPER_FULL, full, d), RELIEF_MIN)
 
 
 ## Детализация куска на расстоянии dist от камеры (номер в Relief.LOD_STEPS).
@@ -340,15 +348,15 @@ func cell_at_screen(screen_pos: Vector2) -> Vector2i:
 ## Камера по 2D-камере: точка взгляда, расстояние, наклон и поворот; бумага и высота рельефа.
 func _apply_camera(delta: float) -> void:
 	distance = distance_for_zoom(cam2d.zoom.x)
-	relief_k = relief_for(distance)
-	paper_alpha = paper_alpha_for(distance)
+	relief_k = relief_for(distance, paper_full)
+	paper_alpha = paper_alpha_for(distance, paper_full)
 	var p: Vector2 = cam2d.position / cell_px * Relief.CELL
 	var ground := maxf(relief.base_height(p.x, p.y), 0.0) * relief_k
 	var gy := ground if delta <= 0.0 else lerpf(look.y, ground, 1.0 - exp(-LOOK_FOLLOW * delta))
 	if delta > 0.0 and absf(look.x - p.x) + absf(look.z - p.y) > distance:
 		gy = ground  # дальний перелёт — сразу на высоту рельефа
 	look = Vector3(p.x, gy, p.y)
-	var pitch := deg_to_rad(pitch_for(distance))
+	var pitch := deg_to_rad(pitch_for(distance, paper_full))
 	var offset := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	camera.transform = Transform3D.IDENTITY.looking_at(look - (look + offset), Vector3.UP).translated(look + offset)
 	camera.near = clampf(distance * 0.01, 0.2, 20.0)
@@ -369,7 +377,10 @@ func _apply_camera(delta: float) -> void:
 ## Какие куски нужны (в кадре камеры) и какой детализации; задания потокам; готовые — в узлы; лишние — вон.
 func _update_chunks() -> void:
 	_collect_jobs()
-	_wanted = {} if paper_alpha >= 0.999 else wanted_chunks()
+	var view_key := [camera.transform, relief_k, paper_alpha >= 0.999]
+	if view_key != _wanted_view:
+		_wanted_view = view_key
+		_wanted = {} if paper_alpha >= 0.999 else wanted_chunks()
 	var requests: Array = []
 	for key in _wanted:
 		var want: int = _wanted[key]
@@ -537,6 +548,7 @@ func _tree_node(kind: String, hi: bool, buf: PackedFloat32Array, center: Vector3
 	if hi:
 		mmi.visibility_range_end = TREE_HI_DIST * view_mul
 	else:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # издалека тень дерева меньше точки
 		mmi.visibility_range_begin = TREE_HI_DIST * view_mul
 		mmi.visibility_range_end = TREE_FAR * view_mul
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED

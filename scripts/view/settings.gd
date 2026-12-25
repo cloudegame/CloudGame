@@ -1,6 +1,6 @@
 extends RefCounted
 ## Настройки игры (#189): громкость (общая, природа, поселения, интерфейс), размер окна, полный экран,
-## качество графики (#216: тени, дальность, сглаживание — для 3D на рендерере Forward+).
+## качество графики (#216: тени, дальность, сглаживание — для 3D на рендерере Forward+), 3D-карта (#217).
 ## Хранятся в user://settings.cfg и применяются при запуске (main.gd). Только отображение и звук — мир не трогают.
 
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
@@ -63,6 +63,7 @@ var resolution := DEFAULT_RESOLUTION  # номер в RESOLUTIONS
 var fullscreen := false
 var quality := DEFAULT_QUALITY  # номер в QUALITY
 var pause_on_events := false  # лента событий (#190): пауза на важных событиях
+var view_3d := false  # 3D-карта мира (#217) вместо 2D; пока по умолчанию 2D
 
 
 func _init() -> void:
@@ -91,6 +92,7 @@ func load_from(path := PATH) -> void:
 	fullscreen = bool(cfg.get_value(SECTION_DISPLAY, "fullscreen", false))
 	quality = clampi(int(cfg.get_value(SECTION_DISPLAY, "quality", DEFAULT_QUALITY)), 0, QUALITY.size() - 1)
 	pause_on_events = bool(cfg.get_value(SECTION_GAME, "pause_on_events", false))
+	view_3d = bool(cfg.get_value(SECTION_DISPLAY, "view_3d", false))
 
 
 func save_to(path := PATH) -> Error:
@@ -101,6 +103,7 @@ func save_to(path := PATH) -> Error:
 	cfg.set_value(SECTION_DISPLAY, "fullscreen", fullscreen)
 	cfg.set_value(SECTION_DISPLAY, "quality", quality)
 	cfg.set_value(SECTION_GAME, "pause_on_events", pause_on_events)
+	cfg.set_value(SECTION_DISPLAY, "view_3d", view_3d)
 	return cfg.save(path)
 
 

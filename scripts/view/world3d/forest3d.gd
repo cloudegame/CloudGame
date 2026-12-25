@@ -20,7 +20,7 @@ const NEEDLE_COLOR := Color(0.085, 0.14, 0.06)
 const WIND := 0.03
 
 ## Расстановка (как region.gd пробы).
-const SPACING := 0.8  # шаг сетки посадки деревьев
+const SPACING := 0.9  # шаг сетки посадки деревьев (в пробе 0,8: на карте мира в кадре больше земли)
 const HEIGHT_MIN := 1.2
 const HEIGHT_MAX := 1.9
 const LONE_TREE_CHANCE := 0.025  # одиночные деревья на лугах
@@ -147,6 +147,12 @@ static func _commit(bark: SurfaceTool, leaves: SurfaceTool) -> ArrayMesh:
 	bark.commit(mesh)
 	leaves.commit(mesh)
 	return mesh
+
+
+## Забыть модели и карточки листвы (тесты: перед выходом из Godot).
+static func clear_cache() -> void:
+	_meshes.clear()
+	_cards.clear()
 
 
 ## Модели вида kind ("conifer" | "broadleaf") для ближней (hi) и дальней детализации; кэш.
