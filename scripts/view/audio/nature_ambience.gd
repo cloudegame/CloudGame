@@ -7,6 +7,9 @@ extends Node
 ## gain_now идёт к ней за GAIN_SECONDS. В начале игры gain_now = 0: природа проявляется, а не включается.
 ## Расчёт громкостей — без узлов и звука (mix_step), его проверяют тесты.
 ## Только отображение: читает состояние, которое ему передают (set_biome, set_hour, set_weather).
+## Поверх фонов — случайные события биома (#222): крик птицы, треск ветки, плеск рыбы (NatureEvents, дочерний
+## узел events); их громкость — общая громкость × детали (set_detail: вблизи 1, издалека 0).
+## Ветер высоты (#222, 3D): set_air поднимает слой сильного ветра, когда камера высоко (HeightMix).
 ##
 ## Использование:
 ##   var amb := NatureAmbience.new()
@@ -14,9 +17,24 @@ extends Node
 ##   amb.set_biome("forest"); amb.set_hour(6.5); amb.set_weather("rain")
 
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
+const NatureEvents = preload("res://scripts/view/audio/nature_events.gd")
 
 const NATURE_DIR := "res://assets/audio/nature/"
-const BIOMES := ["forest", "taiga", "steppe", "tundra", "swamp", "coast", "river", "lake", "ocean"]
+const BIOMES := [
+	"forest",
+	"taiga",
+	"steppe",
+	"tundra",
+	"swamp",
+	"coast",
+	"river",
+	"lake",
+	"ocean",
+	"jungle",
+	"savanna",
+	"desert",
+	"mountain",
+]
 const PHASES := ["morning", "day", "evening", "night"]
 ## «clear» — ясно, без звука погоды.
 const WEATHERS := ["clear", "rain", "wind_strong"]
@@ -51,6 +69,10 @@ const SOUND_DB := {
 	"river": -3.0,
 	"lake": -3.0,
 	"ocean": -5.0,
+	"jungle": -3.0,
+	"savanna": -3.0,
+	"desert": -4.0,
+	"mountain": -3.0,
 	"morning": -2.0,
 	"day": -4.0,
 	"evening": -3.0,
@@ -71,9 +93,14 @@ const PHASE_GAIN_BY_BIOME := {
 	"river": 0.85,
 	"lake": 0.9,
 	"ocean": 0.0,  # вдали от берега ни птиц, ни сверчков
+	# Новые биомы (#222): своя живность звучит событиями, общий слой птиц умеренной полосы — тише.
+	"jungle": 0.5,
+	"savanna": 0.5,
+	"desert": 0.15,
+	"mountain": 0.3,
 }
 ## Ночью сверчков не слышно в холоде: отдельный множитель ночного слоя.
-const NIGHT_GAIN_BY_BIOME := {"tundra": 0.1, "taiga": 0.5}
+const NIGHT_GAIN_BY_BIOME := {"tundra": 0.1, "taiga": 0.5, "desert": 0.4, "mountain": 0.3}
 ## Под дождём и сильным ветром живность притихает.
 const WEATHER_PHASE_GAIN := {"clear": 1.0, "rain": 0.4, "wind_strong": 0.5}
 
@@ -84,6 +111,10 @@ var weather := "clear"
 var gain := 1.0
 ## Слышимая общая громкость: плавно идёт к gain. 0 — все звуки остановлены.
 var gain_now := 0.0
+## Ветер высоты 0..1 (3D: камера высоко над землёй) — нижняя граница слоя сильного ветра.
+var air := 0.0
+## События биома поверх фона (создаются в _ready).
+var events: NatureEvents
 
 var _players := {}  # имя звука -> AudioStreamPlayer
 var _levels := {}  # имя звука -> текущий уровень 0..1
@@ -93,12 +124,18 @@ var _applied := {}  # имя звука -> уровень, уже выставл
 
 func _ready() -> void:
 	AudioBuses.ensure()
-	_targets = targets_for(biome, phase, weather)
+	_retarget()
+	events = NatureEvents.new()
+	events.name = "Events"
+	add_child(events)
+	events.set_place(biome, phase, weather)
 
 
 func _process(delta: float) -> void:
 	for sound in mix_step(delta):
 		_apply(sound, _levels[sound])
+	if events != null:
+		events.gain = gain_now
 
 
 ## Шаг микшера на delta секунд без звука: уровни идут к целям, общая громкость — к gain.
@@ -128,13 +165,13 @@ func db_of(sound: String) -> float:
 func set_biome(value: String) -> void:
 	if value in BIOMES:
 		biome = value
-		_targets = targets_for(biome, phase, weather)
+		_retarget()
 
 
 func set_phase(value: String) -> void:
 	if value in PHASES:
 		phase = value
-		_targets = targets_for(biome, phase, weather)
+		_retarget()
 
 
 ## Время суток по игровому часу (0..24).
@@ -150,7 +187,27 @@ func set_gain(value: float) -> void:
 func set_weather(value: String) -> void:
 	if value in WEATHERS:
 		weather = value
-		_targets = targets_for(biome, phase, weather)
+		_retarget()
+
+
+## Ветер высоты 0..1 (HeightMix.mix(...).air): слой сильного ветра звучит не тише этого.
+func set_air(value: float) -> void:
+	air = clampf(value, 0.0, 1.0)
+	_retarget()
+
+
+## Громкость событий биома 0..1 (детали: вблизи 1, издалека 0).
+func set_detail(value: float) -> void:
+	if events != null:
+		events.detail = clampf(value, 0.0, 1.0)
+
+
+## Цели уровней по биому, времени суток, погоде и ветру высоты; события биома — туда же.
+func _retarget() -> void:
+	_targets = targets_for(biome, phase, weather)
+	_targets["wind_strong"] = maxf(_targets["wind_strong"], air)
+	if events != null:
+		events.set_place(biome, phase, weather)
 
 
 ## Текущий уровень звука 0..1 (для отладочного вывода в лаборатории).

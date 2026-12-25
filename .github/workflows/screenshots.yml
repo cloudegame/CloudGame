@@ -186,6 +186,9 @@ jobs:
           # Поселения и интерфейс (#159): земледельцы днём и стоянка родовой общины ночью.
           shoot sound_lab_settlement --sound-lab --view=settlements --era=farmers --pop=150 --zoom=6
           shoot sound_lab_camp_night --sound-lab --view=settlements --era=clan --pop=25 --zoom=6 --hour=23
+          # Наборы звуков и 3D (#222): джунгли утром у земли, горы с высоты.
+          shoot sound_lab_sets --sound-lab --view=sets --biome=jungle --hour=7 --height=20
+          shoot sound_lab_sets_high --sound-lab --view=sets --biome=mountain --hour=13 --height=1500
           # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
           shoot art_lab_animals --art-lab --view=animals
           shoot art_lab_animals_night --art-lab --view=animals --night

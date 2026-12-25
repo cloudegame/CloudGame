@@ -3,7 +3,7 @@
 Запуск из корня проекта:
     python3 tools/audio/gen_ui.py               # все звуки
     python3 tools/audio/gen_ui.py click pause   # только выбранные
-Результат: assets/audio/ui/<имя>.ogg — короткие звуки (не циклы), стерео, 32 кГц, Ogg Vorbis.
+Результат: assets/audio/ui/<имя>.ogg — короткие звуки (не циклы), стерео, 44,1 кГц, Ogg Vorbis.
 Нужны numpy, scipy и ffmpeg. Проверка: python3 tools/audio/check_audio.py.
 
 Характер: мир древний и спокойный, поэтому интерфейс звучит деревом, пергаментом и мягкими

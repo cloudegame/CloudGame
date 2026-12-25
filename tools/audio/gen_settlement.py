@@ -3,7 +3,7 @@
 Запуск из корня проекта:
     python3 tools/audio/gen_settlement.py              # все звуки
     python3 tools/audio/gen_settlement.py fire flint   # только выбранные
-Результат: assets/audio/settlements/<имя>.ogg — бесшовные циклы 30 с (стерео, 32 кГц, Ogg Vorbis).
+Результат: assets/audio/settlements/<имя>.ogg — бесшовные циклы 30 с (стерео, 44,1 кГц, Ogg Vorbis).
 Нужны numpy, scipy и ffmpeg. Проверка: python3 tools/audio/check_audio.py.
 
 Каждый файл — один слой жизни поселения. Какие слои звучат и насколько громко (по эпохе,
@@ -107,7 +107,8 @@ def fire(rng):
                 buf.place(sig, t + int(rng.uniform(0.01, 0.05) * SR) * (k + 1), gain=g * 0.6, pan=rng.uniform(-0.3, 0.3))
     # Угли «стреляют»: щелчок с коротким звонким хвостом.
     for t in poisson_times(rng, n, 0.35):
-        pop = click(rng, 0.012, 600, 6000, 0.003) + 0.3 * modes(rng, [rng.uniform(900, 1800)], [0.012], [1.0], 0.04)[:384]
+        pop = click(rng, 0.012, 600, 6000, 0.003)
+        pop = pop + 0.3 * modes(rng, [rng.uniform(900, 1800)], [0.012], [1.0], 0.04)[: len(pop)]
         buf.place(pop, t, gain=rng.uniform(0.5, 0.9), pan=rng.uniform(-0.3, 0.3))
     # Изредка оседает полено: глухой шорох-удар.
     for t in spaced_times(rng, n, 14.0, jitter=0.4):
