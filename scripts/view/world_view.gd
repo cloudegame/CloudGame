@@ -1612,25 +1612,6 @@ func _largest_settled():
 	return best
 
 
-## Самое большое поселение другой природы и другой культуры, чем у поселения first (для кадра модульных домов, #246;
-## нет такого — другой природы или другой культуры, иначе — first).
-func _other_settled(first):
-	if first == null:
-		return null
-	var nature := Settlements3D.nature_of(world.map, first.cell)
-	var culture: int = Settlements3D.culture_pick(first.culture)[0]
-	var best = null
-	var best_score := -1
-	for s in world.people.alive_settlements():
-		var c = world.people.community_by_id(s.community_id)
-		var score := int(Settlements3D.nature_of(world.map, c.cell) != nature)
-		score += int(Settlements3D.culture_pick(c.culture)[0] != culture)
-		if score > best_score or (score == best_score and c.size() > best.size()):
-			best = c
-			best_score = score
-	return best if best_score > 0 else first
-
-
 ## Клетка для кадра --focus: river — середина самой длинной реки, mountain — самая высокая вершина,
 ## animals — стая волков в участке, где больше всего хищников (звери вблизи);
 ## people — самая большая родовая община, её карточка открыта;
@@ -1664,7 +1645,7 @@ func _focus_cell(kind: String) -> Vector2i:
 		"people", "settlement", "settlement_other":
 			var c = people_layer.largest() if kind == "people" else _largest_settled()
 			if kind == "settlement_other":
-				c = _other_settled(c)
+				c = Settlements3D.other_settled(world, c)
 			if c != null:
 				people_layer.select(c)
 				return c.cell

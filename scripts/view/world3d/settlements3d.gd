@@ -609,6 +609,25 @@ static func nature_of(m, cell: Vector2i) -> String:
 	return str(NATURE_OF_BIOME.get(int(m.biome[m.index(cell.x, cell.y)]), "forest"))
 
 
+## Самое большое поселение другой природы и другой культуры, чем у поселения first (для кадра модульных домов, #246;
+## нет такого — другой природы или другой культуры, иначе — first).
+static func other_settled(world, first):
+	if first == null:
+		return null
+	var nature := nature_of(world.map, first.cell)
+	var culture: int = culture_pick(first.culture)[0]
+	var best = null
+	var best_score := -1
+	for s in world.people.alive_settlements():
+		var c = world.people.community_by_id(s.community_id)
+		var score := int(nature_of(world.map, c.cell) != nature)
+		score += int(culture_pick(c.culture)[0] != culture)
+		if score > best_score or (score == best_score and c.size() > best.size()):
+			best = c
+			best_score = score
+	return best if best_score > 0 else first
+
+
 ## Культура домов общины: [главная культура, вторая (-1 — нет), доля второй с шагом CULTURE_STEP].
 static func culture_pick(shares: Dictionary) -> Array:
 	var ids: Array = shares.keys()
