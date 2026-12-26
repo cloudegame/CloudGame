@@ -150,6 +150,9 @@ jobs:
           shoot world3d_map --seed=4 --days=72000 --view3d --scale=map
           shoot world3d_far --seed=1 --days=40 --view3d --scale=far --measure
           shoot world3d_region --seed=1 --days=40 --view3d --scale=region --focus=river --measure
+          shoot world3d_mountains --seed=1 --days=40 --view3d --scale=region --focus=mountain --measure
+          shoot world3d_morning --seed=1 --days=40 --view3d --scale=region --focus=river --hour=6
+          shoot world3d_night --seed=1 --days=40 --view3d --scale=region --focus=mountain --night --pitch=6 --yaw=22
           shoot world3d_settlements --seed=1 --days=72000 --view3d --scale=region --focus=settlement --measure
           shoot world3d_political --seed=1 --days=72000 --view3d --scale=far --political --focus=border
           # Поселение вблизи (#219): сцена из данных общины (за облаками перехода), люди и звери — заглушки;
@@ -203,6 +206,8 @@ jobs:
           shoot sound_lab_sets_high --sound-lab --view=sets --biome=mountain --hour=13 --height=1500
           # Живые записи вместо синтетики (#231): «было/стало».
           shoot sound_lab_live --sound-lab --view=live
+          # Музыка (#234): фон эпохи, акценты событий.
+          shoot sound_lab_music --sound-lab --view=music --era=farmers
           # Дикие животные (этап F): все кадры на всех биомах, звери в мире, ночь, крупный план.
           shoot art_lab_animals --art-lab --view=animals
           shoot art_lab_animals_night --art-lab --view=animals --night

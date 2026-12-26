@@ -21,12 +21,29 @@ const SIZE := 1024
 ## Поселение вблизи (#219, settlement_close.gd) — свой маленький массив (грузится, только когда к поселению
 ## спустились): трава вблизи, утоптанная земля, пашня, песок. Номера — в settle_ground.gdshader.
 const CLOSE_LAYERS := ["sparse_grass", "brown_mud_02", "farm_soil", "coast_sand_01"]
+## Материалы построек (#230; перенесены из пробы 3D, probe3d/scripts/photo.gd): свой массив поменьше
+## (BUILD_SIZE), грузится только когда нужны постройки (buildings3d.gd). Порядок — номера PB_* в
+## assets/shaders/world3d/buildings.gdshader.
+const BUILD_LAYERS := [
+	"thatch_roof_angled",  # 0 солома
+	"clay_plaster",  # 1 глина, мазанка
+	"wooden_rough_planks",  # 2 бревна сруба
+	"wood_planks_grey",  # 3 доски
+	"rock_face",  # 4 камень
+	"sparse_grass",  # 5 дёрн
+	"brown_mud_02",  # 6 утоптанная земля
+	"bark_brown_02",  # 7 кора (шалаш)
+	"mud_forest",  # 8 грязь у цоколя
+]
+const BUILD_SIZE := 512
 
 static var _albedo: Texture2DArray
 static var _normal: Texture2DArray
 static var load_ms := 0
 static var _close_albedo: Texture2DArray
 static var _close_normal: Texture2DArray
+static var _build_albedo: Texture2DArray
+static var _build_normal: Texture2DArray
 
 
 static func _load(path: String, fill: Color) -> Image:
@@ -75,6 +92,8 @@ static func clear_cache() -> void:
 	_normal = null
 	_close_albedo = null
 	_close_normal = null
+	_build_albedo = null
+	_build_normal = null
 
 
 ## Массивы поселения вблизи (CLOSE_LAYERS) — параметрам close_albedo и close_normal материала.
@@ -91,6 +110,27 @@ static func apply_close(mat: ShaderMaterial) -> void:
 		_close_normal.create_from_images(normal)
 	mat.set_shader_parameter("close_albedo", _close_albedo)
 	mat.set_shader_parameter("close_normal", _close_normal)
+
+
+## Массивы материалов построек: [цвет, нормали] (BUILD_LAYERS, BUILD_SIZE), один раз.
+static func build_arrays() -> Array:
+	if _build_albedo == null:
+		var albedo: Array[Image] = []
+		var normal: Array[Image] = []
+		for n in BUILD_LAYERS:
+			for pair in [
+				[albedo, "_diff_1k.jpg", Color(0.5, 0.5, 0.5)], [normal, "_nor_gl_1k.jpg", Color(0.5, 0.5, 1.0)]
+			]:
+				var img := _load(DIR + n + pair[1], pair[2])
+				img.clear_mipmaps()
+				img.resize(BUILD_SIZE, BUILD_SIZE, Image.INTERPOLATE_LANCZOS)
+				img.generate_mipmaps()
+				pair[0].append(img)
+		_build_albedo = Texture2DArray.new()
+		_build_albedo.create_from_images(albedo)
+		_build_normal = Texture2DArray.new()
+		_build_normal.create_from_images(normal)
+	return [_build_albedo, _build_normal]
 
 
 ## Отдать оба массива материалу (параметры photo_albedo и photo_normal из photo.gdshaderinc).

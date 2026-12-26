@@ -5,6 +5,11 @@
 // Поселения (#218, settlements3d.gd): settle_tex — R поле, G двор (утоптанная земля), B время года поля; на них
 // леса нет. Политический режим (political > 0): полупрозрачная заливка государств (region_map, palette — как
 // у бумажной карты и 2D), у границы гуще, граница светится (EMISSION выше порога свечения окружения).
+// Горы (#230, из пробы 3D после #220): цвет вершин — маски эрозии (erosion3d.gd: R промоины, G осыпи, B кривизна;
+// 0,5 — ровно, больше — ложбины и кары, меньше — гребни); пласты пород (strata_*: тёплые по сухости, холодные
+// по холоду), гребни светлее, в ложбинах темнее; осыпи у подножий; снег копится в ложбинах и кулуарах, сдувается
+// с гребней. Граница леса и снеговая линия — по холоду места (холод биома или широта; как relief.gd treeline,
+// snow_line).
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
@@ -20,7 +25,9 @@ uniform float forest_noise_units = 160.0;
 uniform vec2 forest_edge = vec2(0.47, 0.6);
 uniform float forest_shift = 0.6;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;  // бесшовный шум (пятна)
-uniform float snow_line = 40.0;
+uniform vec2 snow_line = vec2(54.0, 36.0);  // снеговая линия: тепло, холод (relief.gd SNOW_WARM, SNOW_COLD)
+uniform vec2 treeline = vec2(34.0, 20.0);  // граница леса: тепло, холод (relief.gd TREELINE_*)
+uniform float treeline_spread = 6.0;
 uniform float relief = 1.0;  // 1 — настоящий рельеф, к 0 — сплющен в бумажную карту
 uniform float tile = 0.16;  // плиток фотоматериала на единицу рельефа
 uniform float rock_tile = 0.07;
@@ -28,6 +35,11 @@ uniform float rock_tile = 0.07;
 uniform vec3 grass_color = vec3(0.22, 0.31, 0.105);
 uniform vec3 dry_grass_color = vec3(0.42, 0.38, 0.17);
 uniform vec3 rock_color = vec3(0.21, 0.195, 0.175);
+// слои горных пород (#220): тёплые бурые и холодные серые пласты, наклонённые и изогнутые шумом
+uniform vec3 strata_warm = vec3(0.21, 0.165, 0.125);
+uniform vec3 strata_cool = vec3(0.135, 0.14, 0.145);
+uniform vec3 strata_desert = vec3(0.30, 0.19, 0.12);  // в сухих землях пласты рыжее
+uniform float strata_step = 2.2;  // толщина пласта, единиц высоты
 uniform vec3 canopy_color = vec3(0.06, 0.10, 0.04);
 uniform vec3 canopy_cold_color = vec3(0.04, 0.07, 0.04);
 instance uniform float canopy = 0.0;  // 1 — у куска нет деревьев: лес рисуется кроной
@@ -50,9 +62,11 @@ uniform float border_glow = 1.6;  // яркость светящейся гра�
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
+varying vec3 ero3;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	ero3 = COLOR.rgb;
 	world_nrm = normalize(NORMAL);  // нормаль модели: уклон и материалы не меняются при сплющивании
 }
 
@@ -136,11 +150,18 @@ void fragment() {
 	float wet = cd.g;
 	float dry = cd.b;
 	float cold = cd.a;
+	// холод места: холод биома или широта (как relief.gd coldness)
+	float lat = abs(world_pos.z / (map_cells.y * cell_units) - 0.5) * 2.0;
+	float coldness = max(cold, smoothstep(0.45, 0.95, lat));
+	vec2 ero = ero3.rg;
+	float curv = (ero3.b - 0.5) * 2.0;  // > 0 — ложбина, < 0 — гребень
 
 	// лес (как relief.gd forest_mask)
 	float fm = texture(forest_noise, world_pos.xz / forest_noise_units).r + (cd.r - 0.5) * forest_shift;
 	fm = smoothstep(forest_edge.x, forest_edge.y, fm);
-	fm *= smoothstep(0.6, 1.6, h) * smoothstep(38.0, 30.0, h) * smoothstep(0.55, 0.35, slope);
+	float wobble = (texture(forest_noise, (world_pos.xz * 0.37 + vec2(53.0, 17.0)) / forest_noise_units).r - 0.5) * 2.0;
+	float tl = mix(treeline.x, treeline.y, coldness) + wobble * treeline_spread;
+	fm *= smoothstep(0.6, 1.6, h) * smoothstep(tl + 3.0, tl - 3.0, h) * smoothstep(0.55, 0.35, slope);
 	// поселения: на полях и дворах леса нет (деревья — settlements3d.gd clear_at)
 	vec4 se = texture(settle_tex, world_pos.xz / (map_cells * cell_units));
 	fm *= 1.0 - smoothstep(clear_edge.x, clear_edge.y, max(se.r, se.g));
@@ -210,17 +231,35 @@ void fragment() {
 	nm = mix(nm, ph_nrm(PH_MUD, uv * 1.7), yk * 0.8);
 	// альпийские луга выше 16–26
 	float ak = smoothstep(16.0, 26.0, h + (n_mid - 0.5) * 8.0);
-	vec3 alpine = ph_tone(PH_ALPINE, ph_col2(PH_ALPINE, uv * 0.8, n_mid), vec3(0.33, 0.31, 0.18));
+	// (#220) альпийский луг: ниже — сочнее и темнее, выше — бурый, каменистый; на гребнях выгорает
+	vec3 alpine_c = mix(vec3(0.30, 0.30, 0.16), vec3(0.33, 0.29, 0.19), smoothstep(20.0, 30.0, h) + clamp(-curv, 0.0, 1.0) * 0.4);
+	vec3 alpine = ph_tone(PH_ALPINE, ph_col2(PH_ALPINE, uv * 0.8, n_mid), alpine_c);
 	col = mix(col, alpine, ak);
 	nm = mix(nm, ph_nrm(PH_ALPINE, uv * 0.8), ak);
 	// скалы на уклонах и вверху
 	vec3 rnm;
 	vec3 rock = rock_tri(vec3(world_pos.x, h, world_pos.z), world_nrm, rnm);
-	rock = ph_tone(PH_ROCK, mix(rock, vec3(ph_luma(rock)), 0.35), mix(rock_color, vec3(0.36, 0.27, 0.18), dk));
-	float rock_k = smoothstep(0.28, 0.5, slope + (n_mid - 0.5) * 0.22);
-	rock_k = max(rock_k, smoothstep(30.0, 42.0, h) * 0.6);
+	// цвет породы: пласты по высоте (наклонены и изогнуты шумом), между ними — тёплые и холодные
+	float layer = (h + n_big * 9.0 + world_pos.x * 0.04) / strata_step;
+	float band = fract(layer);
+	float band_id = fract(sin(floor(layer) * 12.9898) * 43758.55);
+	vec3 warm = mix(strata_warm, strata_desert, smoothstep(0.3, 0.8, dry));
+	vec3 strata = mix(strata_cool, warm, smoothstep(0.25, 0.75, band_id) * (1.0 - coldness * 0.6));
+	strata *= 0.7 + 0.45 * smoothstep(0.0, 0.2, band) * smoothstep(1.0, 0.75, band);  // тёмные швы между пластами
+	rock = ph_tone(PH_ROCK, mix(rock, vec3(ph_luma(rock)), 0.35), mix(rock_color, strata, 0.85));
+	// гребни светлее (выветрены, на солнце), ложбины и промоины темнее и влажнее
+	rock *= 1.0 + clamp(-curv, 0.0, 1.0) * 0.35 - clamp(curv, 0.0, 1.0) * 0.3;
+	rock = mix(rock, rock * vec3(0.8, 0.78, 0.74), smoothstep(0.3, 0.8, ero.r));
+	float rock_k = smoothstep(0.28, 0.5, slope + (n_mid - 0.5) * 0.22 + ero.r * 0.15 - curv * 0.08);
+	rock_k = max(rock_k, smoothstep(tl + 4.0, tl + 14.0, h + (n_mid - 0.5) * 6.0 - curv * 4.0) * 0.85);
+	// осыпи: светлый каменный нанос у подножий скал, пятнами по шуму, не на гребнях и не на полях
+	float scree = smoothstep(0.45, 0.9, ero.g + (n_mid - 0.5) * 0.3) * (1.0 - fk2) * (1.0 - fm);
+	scree *= smoothstep(0.4, -0.1, -curv);
+	vec3 scree_c = mix(rock, ph_tone(PH_ROCK, ph_col(PH_ROCK, uv * 2.0), rock_color * 1.3), 0.5) * 1.05;
+	col = mix(col, scree_c, scree * 0.6);
 	col = mix(col, rock, rock_k);
-	nm = mix(nm, rnm, rock_k);
+	col *= 1.0 - smoothstep(0.2, 0.8, ero.r) * 0.25 * smoothstep(4.0, 10.0, h);
+	nm = mix(nm, rnm, max(rock_k, scree * 0.6));
 	// песок у моря и мокрый песок у кромки
 	float beach = smoothstep(1.05, 0.45, h + (n_mid - 0.5) * 0.6) * (1.0 - wet * 0.5);
 	vec3 sand = ph_tone(PH_SAND, ph_col2(PH_SAND, uv * 1.5, n_mid), vec3(0.70, 0.62, 0.45));
@@ -230,11 +269,17 @@ void fragment() {
 	// дно моря, рек и озёр
 	vec3 seabed = mix(sand * 0.9, sand * vec3(0.45, 0.5, 0.45), smoothstep(-0.5, -5.0, h));
 	col = mix(col, seabed, smoothstep(0.05, -0.4, h));
-	// снег: в горах выше snow_line, в холодных землях (снега, ледники) — и ниже
-	float snow = smoothstep(snow_line - 4.0, snow_line + 3.0, h + (n_mid - 0.5) * 10.0);
-	snow = max(snow, smoothstep(0.8, 0.95, cold + (n_mid - 0.5) * 0.1));
-	snow *= 1.0 - smoothstep(0.5, 0.8, slope) * 0.7;
+	// снег (#220): копится в ложбинах и карах, сдувается с гребней; на крутых стенах — только полосами
+	// в промоинах (кулуары), граница неровная, языками вниз по ложбинам; в холодных землях — и ниже
+	float sl = mix(snow_line.x, snow_line.y, coldness);
+	float snow_h = h + (n_mid - 0.5) * 10.0 + ero.r * 4.0 + curv * 6.0;
+	float snow = smoothstep(sl - 3.0, sl + 2.0, snow_h);
+	float steep = smoothstep(0.45, 0.75, slope);
+	snow *= 1.0 - steep * (1.0 - smoothstep(0.35, 0.7, ero.r + curv * 0.5)) * 0.85;
+	snow = smoothstep(0.15, 0.6, snow);  // чёткий край снежника
+	snow = max(snow, smoothstep(0.8, 0.95, cold + (n_mid - 0.5) * 0.1) * (1.0 - smoothstep(0.5, 0.8, slope) * 0.7));
 	vec3 snow_c = ph_tone(PH_SNOW, ph_col(PH_SNOW, uv * 0.7), vec3(0.86, 0.89, 0.95));
+	snow_c *= mix(vec3(0.82, 0.88, 1.0), vec3(1.0), smoothstep(0.6, -0.2, curv));  // в ложбинах снег голубее (тень)
 	col = mix(col, snow_c, snow);
 	nm = mix(nm, ph_nrm(PH_SNOW, uv * 0.7), snow);
 

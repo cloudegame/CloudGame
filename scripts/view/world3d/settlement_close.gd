@@ -1204,7 +1204,7 @@ func _build_light() -> void:
 	sky_mat.ground_bottom_color = Color(0.25, 0.26, 0.22)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
-	var tex = load(Lighting3D.HDRI) if ResourceLoader.exists(Lighting3D.HDRI) else null
+	var tex = load(Lighting3D.HDRI_DAY) if ResourceLoader.exists(Lighting3D.HDRI_DAY) else null
 	if tex is Texture2D:
 		var pano := PanoramaSkyMaterial.new()
 		pano.panorama = tex

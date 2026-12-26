@@ -75,11 +75,43 @@
 | `textures/pine_bark_*` | кора елей | https://polyhaven.com/a/pine_bark |
 | `textures/bark_brown_02_*` | кора лиственных | https://polyhaven.com/a/bark_brown_02 |
 | `textures/mud_forest_*` | болото | https://polyhaven.com/a/mud_forest |
-| `textures/sparse_grass_*` | трава вблизи (поселение вблизи, #219) | https://polyhaven.com/a/sparse_grass |
-| `textures/brown_mud_02_*` | утоптанная земля, тропы (поселение вблизи) | https://polyhaven.com/a/brown_mud_02 |
+| `textures/sparse_grass_*` | трава вблизи (поселение вблизи, #219), дёрн землянки (#230) | https://polyhaven.com/a/sparse_grass |
+| `textures/brown_mud_02_*` | утоптанная земля, тропы (поселение вблизи, #219; постройки, #230) | https://polyhaven.com/a/brown_mud_02 |
 | `textures/farm_soil_*` | пашня, делянки (поселение вблизи) | https://polyhaven.com/a/farm_soil |
+| `textures/thatch_roof_angled_*` | солома крыш (постройки, #230) | https://polyhaven.com/a/thatch_roof_angled |
+| `textures/clay_plaster_*` | глиняные стены мазанок (#230) | https://polyhaven.com/a/clay_plaster |
+| `textures/wooden_rough_planks_*` | бревна сруба (#230) | https://polyhaven.com/a/wooden_rough_planks |
+| `textures/wood_planks_grey_*` | доски: двери, фронтоны (#230) | https://polyhaven.com/a/wood_planks_grey |
+| `textures/rock_face_*` | камень построек (#230) | https://polyhaven.com/a/rock_face |
 | `foliage/broadleaf_card.png` | листва (из атласа `tree_small_02`) | https://polyhaven.com/a/tree_small_02 |
 | `foliage/fir_card.png` | хвоя (из атласа `fir_tree_01`) | https://polyhaven.com/a/fir_tree_01 |
 | `hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr` | небо и свет | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky |
+| `hdri/qwantani_sunset_puresky_1k.hdr` | небо утром и вечером (#230) | https://polyhaven.com/a/qwantani_sunset_puresky |
 
 Шейдеры `assets/shaders/world3d/` — из пробы 3D (написаны для проекта), бумажная карта и озёра — переделаны под весь мир.
+
+## Музыка (#234)
+Вся музыка — с лицензией **CC0 1.0** (общественное достояние): фон эпох — пьесы с [opengameart.org](https://opengameart.org),
+акценты событий собраны из записей инструментов с [freesound.org](https://freesound.org). Указание авторов не обязательно,
+но мы благодарим их (Alex McCulloch — автор «Tribal Hangout» — просил упомянуть его имя). Обработка (выравнивание громкости,
+плавные края, сборка акцентов) — `tools/audio/gen_music.py`; лицензия каждой работы проверена по её странице
+(`tools/audio/oga.py`, `tools/audio/freesound.py`).
+
+| Музыка | Работа | Автор | Лицензия |
+|---|---|---|---|
+| `music/primitive/tribal` | [Tribal](https://opengameart.org/content/tribal) | Of Far Different Nature | CC0 1.0 (opengameart.org) |
+| `music/primitive/tribal_hangout` | [Tribal Hangout](https://opengameart.org/content/tribal-hangout) | Pro Sensory | CC0 1.0 (opengameart.org) |
+| `music/primitive/camp_ditty` | [Viking Tales](https://opengameart.org/content/viking-tales) | Eldritch Grim | CC0 1.0 (opengameart.org) |
+| `music/farmers/meadow_harp` | [Meadow Thoughts](https://opengameart.org/content/meadow-thoughts) | Écrivain | CC0 1.0 (opengameart.org) |
+| `music/farmers/flora` | [Yellow Flowers and Tall Mossy Trees](https://opengameart.org/content/yellow-flowers-and-tall-mossy-trees) | Écrivain | CC0 1.0 (opengameart.org) |
+| `music/farmers/temple` | [Egyptian meditation music](https://opengameart.org/content/egyptian-meditation-music) | HaelDB | CC0 1.0 (opengameart.org) |
+
+| Инструмент акцентов | Запись freesound | Автор | Лицензия |
+|---|---|---|---|
+| war_drums (war, disaster) | [war_drums.mp3](https://freesound.org/people/nicovize/sounds/632099/) (#632099) | nicovize | CC0 1.0 |
+| horn_call (war, state_founded, ruler_death) | [Distant War Horn.wav](https://freesound.org/people/DeVern/sounds/512490/) (#512490) | DeVern | CC0 1.0 |
+| horn_answer (state_founded, disaster) | [Distant War Horn.wav](https://freesound.org/people/DeVern/sounds/512490/) (#512490) | DeVern | CC0 1.0 |
+| tom (state_founded, ruler_death) | [JH Big Tom 1 (C 2 sec).wav](https://freesound.org/people/Johnnie_Holiday/sounds/687925/) (#687925) | Johnnie_Holiday | CC0 1.0 |
+| timpani (disaster) | [Massive Timpani 5.wav](https://freesound.org/people/Sorinious_Genious/sounds/573255/) (#573255) | Sorinious_Genious | CC0 1.0 |
+| gong (state_founded, era_change) | [Temple Gong 2](https://freesound.org/people/kerozenne/sounds/803159/) (#803159) | kerozenne | CC0 1.0 |
+| bowl (ruler_death, era_change) | [Singing Bowl - Soft Stick Meditative Hit](https://freesound.org/people/Rimych/sounds/616335/) (#616335) | Rimych | CC0 1.0 |
