@@ -1107,6 +1107,7 @@ func close_summary() -> String:
 	return (
 		(
 			"%s (%d чел., %s), жилищ %d, фигур людей %d, оленей %d, волков %d, деревьев %d, треугольников построек %d, "
+			+ "домов пробы: треугольников %d, частей %d, "
 			+ "звуки %s, река %d отрезков, вода %s, постройка %d мс (планировка %d, лес %d)"
 		)
 		% [
@@ -1119,6 +1120,8 @@ func close_summary() -> String:
 			int(st.get("wolves", 0)),
 			int(st.get("trees", 0)),
 			int(st.get("triangles", 0)),
+			int(st.get("house_triangles", 0)),
+			int(st.get("house_parts", 0)),
 			str(close.sounds.keys()),
 			int(st.get("river_segments", 0)),
 			"да" if st.get("water", false) else "нет",

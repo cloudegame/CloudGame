@@ -19,6 +19,7 @@ const Forest3D = preload("res://scripts/view/world3d/forest3d.gd")
 const Photo = preload("res://scripts/view/world3d/photo.gd")
 const Settlements3D = preload("res://scripts/view/world3d/settlements3d.gd")
 const SettlementClose = preload("res://scripts/view/world3d/settlement_close.gd")
+const Buildings3D = preload("res://scripts/view/world3d/buildings3d.gd")
 const World3DView = preload("res://scripts/view/world3d/world3d_view.gd")
 const CameraController = preload("res://scripts/view/camera_controller.gd")
 const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
@@ -52,9 +53,11 @@ func run_all() -> void:
 	test_counts()
 	test_scene_from_data()
 	test_people_walk_and_night()
+	test_proto_houses()
 	test_camp_scene()
 	test_enter_and_leave()
 	Forest3D.clear_cache()
+	Buildings3D.clear_cache()
 	Photo.clear_cache()
 
 
@@ -227,6 +230,53 @@ func test_people_walk_and_night() -> void:
 	runner._check(s.sun.light_energy < 0.5, "ночью — луна вместо солнца")
 	runner._check(s._glow_mat.emission_energy_multiplier > 1.0, "ночью в дверях свет")
 	s.free()
+
+
+## Постройки пробы (#250): жилища и амбары — buildings3d.gd по эпохе общины, вход к костру, тот же дом —
+## тот же вид; ночью проёмы светятся (части строятся заново с огнём в дверях).
+func test_proto_houses() -> void:
+	var s := _build(_village)
+	runner._check(s.houses.size() == s.layout.houses.size(), "у каждого жилища — постройка пробы")
+	var kinds := Buildings3D.kinds_for(_village.era, true)
+	var ok := true
+	var facing := true
+	for i in s.houses.size():
+		var rec: Dictionary = s.houses[i]
+		ok = ok and kinds.has(rec.kind)
+		var h = s.layout.houses[i]
+		var q := SettlementClose.px_to_m(h.base)
+		var door := SettlementClose.px_to_m(h.door)
+		var to := door if door.distance_to(q) > 0.3 else Vector2.ZERO
+		var d3 := Basis(Vector3.UP, rec.yaw) * Vector3(1, 0, 0)
+		facing = facing and Vector2(d3.x, d3.z).dot((to - q).normalized()) > 0.99
+	runner._check(ok, "вид постройки — по эпохе общины (%s)" % str(kinds))
+	runner._check(facing, "вход постройки смотрит к двери планировки")
+	runner._check(s._houses_node != null and s.stats.house_parts > 0, "постройки — части по материалу")
+	runner._check(s.stats.house_parts <= 12, "частей мало (вызовы отрисовки): %d" % s.stats.house_parts)
+	runner._check(not _has_fire_part(s), "днём проёмы не светятся")
+	var s2 := _build(_village)
+	var same := s2.houses.size() == s.houses.size()
+	for i in mini(s.houses.size(), s2.houses.size()):
+		same = same and s.houses[i].kind == s2.houses[i].kind and s.houses[i].seed == s2.houses[i].seed
+	runner._check(same, "тот же дом — тот же вид и та же геометрия")
+	s.set_darkness(1.0)
+	runner._check(_has_fire_part(s), "ночью проёмы светятся очагом")
+	var n := _build(_village, 1.0)
+	runner._check(_has_fire_part(n), "построенное ночью поселение — с огнём в дверях")
+	s.free()
+	s2.free()
+	n.free()
+
+
+func _has_fire_part(s) -> bool:
+	if s._houses_node == null:
+		return false
+	for mi in s._houses_node.get_children():
+		if mi.is_queued_for_deletion():
+			continue
+		if int((mi.material_override as ShaderMaterial).get_shader_parameter("kind")) == Buildings3D.M_FIRE:
+			return true
+	return false
 
 
 ## Стоянка: шалаши, полей нет; на ночь построенная сразу — без ходоков.

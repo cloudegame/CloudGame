@@ -5,7 +5,8 @@ extends Node3D
 ## места у леса, вещи у костра; у столицы — дом правителя или шатёр вождя, знамя, тотем, капище, частокол.
 ## Земля и вода — из рельефа 3D-карты (relief.gd) под поселением: одна единица рельефа — UNIT_M метров,
 ## берег моря, озеро и река там же, где на карте; лес — по лесистости клеток. Постройки — модели props3d.gd
-## (позже заменятся модульными постройками, #236), люди и звери — простые фигуры-заглушки с движением:
+## (жилища и амбары — постройки пробы buildings3d.gd по эпохе общины, #250; шатры кочевников, дом правителя
+## и мелочи — props3d.gd), люди и звери — простые фигуры-заглушки с движением:
 ## днём люди ходят по тропам от жилищ к рабочим местам и обратно, двое-трое сидят у огня; ночью все у огня
 ## или спят у входов; олени пасутся у опушки, волки ходят цепочкой поодаль (по численности зверей участка).
 ## Звук в пространстве (#222): костёр и гул поселения — из своих точек (стерео по камере), стадо — у загона
@@ -15,6 +16,7 @@ extends Node3D
 
 const Relief = preload("res://scripts/view/world3d/relief.gd")
 const Props3D = preload("res://scripts/view/world3d/props3d.gd")
+const Buildings3D = preload("res://scripts/view/world3d/buildings3d.gd")
 const Forest3D = preload("res://scripts/view/world3d/forest3d.gd")
 const Photo = preload("res://scripts/view/world3d/photo.gd")
 const Tex3D = preload("res://scripts/view/world3d/tex3d.gd")
@@ -70,6 +72,12 @@ const PROP_M := {
 	Props3D.TOTEM: 2.0,
 	Props3D.POST: 2.6,
 }
+## Постройки пробы (buildings3d.gd, #250): дом пробы ≈ 5 м в поперечнике, место жилища в планировке — меньше,
+## поэтому × HOUSE_M; длинный сруб ещё × LONG_HOUSE_K, амбар × GRANARY_K. Шатров (кочевники степи) в наборе
+## пробы нет — они остаются моделями props3d.
+const HOUSE_M := 0.78
+const LONG_HOUSE_K := 0.85
+const GRANARY_K := 0.9
 ## Куда смотрит вход модели (props3d): у дома — вдоль +x, у шатров, шалаша и полуземлянки — вдоль +z.
 const DOOR_ALONG_X := [Props3D.MAZANKA, Props3D.CHIEF_HOUSE]
 ## Вид жилища планировки (размер места, CampLayer.DWELLING_SIZE) по модели props3d.
@@ -155,6 +163,7 @@ var sun: DirectionalLight3D
 var env: Environment
 var fire_light: OmniLight3D
 var animate := true  # в кадре скриншота люди и звери стоят
+var houses: Array = []  # постройки пробы: {"kind", "pos": Vector3, "yaw", "scale", "seed"}
 var _rng := RandomNumberGenerator.new()
 var _noise := FastNoiseLite.new()
 var _noise_tex: Texture2D
@@ -163,6 +172,7 @@ var _heights := PackedFloat32Array()  # сетка земли
 var _grid_n := 0
 var _mask: Image
 var _door_glows: Array = []  # MeshInstance3D дверей (светятся ночью)
+var _houses_node: Node3D  # их меши (по одному на материал); ночью перестраиваются — проёмы светятся
 var _glow_mat: StandardMaterial3D
 var _props_mat: ShaderMaterial
 var _flames: Array = []
@@ -600,16 +610,85 @@ static func face_yaw(model_kind: String, q: Vector2, to: Vector2) -> float:
 
 
 func _build_buildings() -> void:
-	for h in layout.houses:
+	var proto := kind != Props3D.HIDE_TENT  # постройки пробы (#250); шатры — модели props3d
+	var kinds := Buildings3D.kinds_for(community.era, settled)
+	for i in layout.houses.size():
+		var h = layout.houses[i]
 		var q := px_to_m(h.base)
 		var door := px_to_m(h.door)
-		var yaw := face_yaw(kind, q, door if door.distance_to(q) > 0.3 else Vector2.ZERO)
-		_put(kind, q, yaw, h.scale, _rng.randf_range(0.88, 1.08))
+		var to := door if door.distance_to(q) > 0.3 else Vector2.ZERO
 		_solid_m.append(Rect2(q - Vector2(3, 3) * h.scale, Vector2(6, 6) * h.scale))
-		_add_door_glow(q, yaw, h.scale)
+		if not proto:
+			var yaw := face_yaw(kind, q, to)
+			_put(kind, q, yaw, h.scale, _rng.randf_range(0.88, 1.08))
+			_add_door_glow(q, yaw, h.scale)
+			continue
+		# тот же дом — тот же вид и та же геометрия: всё от seed мира, общины и номера дома
+		var seed_i := house_seed(relief.seed_value, community.id, i)
+		var bkind: String = kinds[seed_i % kinds.size()]
+		(
+			houses
+			. append(
+				{
+					"kind": bkind,
+					"pos": Vector3(q.x, ground_h(q.x, q.y) - 0.05, q.y),
+					"yaw": door_yaw(q, to),
+					"scale": h.scale * HOUSE_M * house_k(bkind),
+					"seed": seed_i,
+				}
+			)
+		)
+	_build_houses()
 	for o in layout.objects:
 		_put_object(o.kind, px_to_m(o.pos))
 	stats["houses"] = layout.houses.size()
+
+
+## Неровности и вид дома: постоянны для одного дома одной общины одного мира.
+static func house_seed(world_seed: int, community_id: int, index: int) -> int:
+	return absi(hash([world_seed, community_id, index, 250]))
+
+
+## Множитель размера постройки пробы по виду (длинный сруб и амбар крупнее места жилища).
+static func house_k(bkind: String) -> float:
+	match bkind:
+		Buildings3D.LONG:
+			return LONG_HOUSE_K
+		Buildings3D.GRANARY:
+			return GRANARY_K
+	return 1.0
+
+
+## Поворот постройки пробы в точке q входом к точке to (у всех построек пробы вход смотрит в +x).
+static func door_yaw(q: Vector2, to: Vector2) -> float:
+	return atan2(to.x - q.x, to.y - q.y) - PI * 0.5
+
+
+## Постройки пробы в узлы: одна часть на материал на всё поселение. Ночью проёмы светятся очагом изнутри —
+## это другая геометрия дверей, поэтому при смене дня и ночи части строятся заново (set_darkness).
+func _build_houses() -> void:
+	if _houses_node != null:
+		_houses_node.queue_free()
+		_houses_node = null
+	if houses.is_empty():
+		return
+	var b := Buildings3D.new(relief.seed_value + community.id)
+	b.night = darkness > 0.5
+	for rec in houses:
+		var s: float = rec.scale
+		b.add(rec.kind, Transform3D(Basis(Vector3.UP, rec.yaw).scaled(Vector3(s, s, s)), rec.pos), rec.seed)
+	_houses_node = Node3D.new()
+	_houses_node.name = "Houses"
+	var tris := 0
+	for part in b.meshes():
+		var mi := MeshInstance3D.new()
+		mi.mesh = part.mesh
+		mi.material_override = Buildings3D.material(part.kind, part.tint, _noise_tex)
+		_houses_node.add_child(mi)
+		tris += (part.mesh as ArrayMesh).surface_get_array_len(0) / 3
+	add_child(_houses_node)
+	stats["house_parts"] = _houses_node.get_child_count()
+	stats["house_triangles"] = tris
 
 
 ## Свет в проёме двери (ночью — очаг внутри): маленькая светящаяся плашка у входа модели.
@@ -1252,8 +1331,11 @@ func set_darkness(d: float) -> void:
 	env.fog_light_color = FOG_DAY.lerp(FOG_NIGHT, k)
 	fire_light.light_energy = lerpf(FIRE_ENERGY.x, FIRE_ENERGY.y, k)
 	_glow_mat.emission_energy_multiplier = lerpf(0.0, 2.5, smoothstep(0.3, 0.9, darkness))
-	if figures.size() > 0 and (darkness > 0.5) != was_night:
-		_rebuild_people()
+	if (darkness > 0.5) != was_night:
+		if figures.size() > 0:
+			_rebuild_people()
+		if not houses.is_empty():
+			_build_houses()
 
 
 func _rebuild_people() -> void:
