@@ -1,22 +1,21 @@
 # Скриншоты PR #247 против main
 
-Сравнение с кадрами `main/` (коммит `1747e98`). Только для сведения, сборку не валит.
+Сравнение с кадрами `main/` (коммит `e52792b`). Только для сведения, сборку не валит.
 Кадр изменён, если заметно изменилось больше 0,3 % площади (пиксель отличается больше чем на 64 из 255 и не просто сдвинут на 2 пикс.) или средний цвет сдвинулся больше чем на 1,0.
 На картинке-разнице: пурпурный — заметные изменения, жёлтый — мелкие отличия (часто шум анимации воды и ветра).
 Если `main/` снят до последних слияний в main, часть отличий может быть не от этого PR.
 
-**Изменились: 6**, без изменений: 166, новых: 3, пропало: 0.
+**Изменились: 5**, без изменений: 171, новых: 3, пропало: 0.
 
 ## Изменившиеся кадры
 
 | Кадр | Площадь | Сдвиг цвета | Разница |
 |---|---|---|---|
-| `possess` | 0,39 % | 0,0 | `diff_possess.png` |
-| `world3d_political` | 0,30 % | 0,3 | `diff_world3d_political.png` |
-| `world_animals_close` | 0,05 % | 1,4 | `diff_world_animals_close.png` |
-| `world_camp_closer` | 0,00 % | 2,0 | `diff_world_camp_closer.png` |
-| `world_camp_close` | 0,00 % | 1,9 | `diff_world_camp_close.png` |
-| `art_lab_animals_close` | 0,00 % | 1,2 | `diff_art_lab_animals_close.png` |
+| `world3d_night` | 0,36 % | 0,7 | `diff_world3d_night.png` |
+| `world3d_political` | 0,31 % | 0,3 | `diff_world3d_political.png` |
+| `world_animals_close` | 0,05 % | 1,1 | `diff_world_animals_close.png` |
+| `world_camp_close` | 0,00 % | 1,0 | `diff_world_camp_close.png` |
+| `world_camp_closer` | 0,00 % | 1,0 | `diff_world_camp_closer.png` |
 
 ## Новые кадры (в main их нет)
 
