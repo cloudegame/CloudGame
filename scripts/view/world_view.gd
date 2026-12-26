@@ -11,6 +11,8 @@ extends Node2D
 signal load_requested(path: String)
 ## Выйти в главное меню.
 signal menu_requested
+## Проверка производительности (#233) закончилась (или прервана).
+signal perf_finished
 
 const State = preload("res://scripts/sim/people/state.gd")
 const Chronicle = preload("res://scripts/sim/chronicle.gd")
@@ -32,6 +34,8 @@ const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
 const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience.gd")
 const HeightMix = preload("res://scripts/view/audio/height_mix.gd")
 const SettlementPick = preload("res://scripts/view/audio/settlement_pick.gd")
+const MusicDirector = preload("res://scripts/view/audio/music_director.gd")
+const MusicHook = preload("res://scripts/view/audio/music_hook.gd")
 const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
 const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
 const DayCycle = preload("res://scripts/view/day_cycle.gd")
@@ -48,6 +52,8 @@ const EventFeed = preload("res://scripts/view/event_feed.gd")
 const WorldLists = preload("res://scripts/view/world_lists.gd")
 const WorldListsWindow = preload("res://scripts/view/ui/world_lists_window.gd")
 const World3DView = preload("res://scripts/view/world3d/world3d_view.gd")
+const PerfTest = preload("res://scripts/view/perf_test.gd")
+const PerfResultWindow = preload("res://scripts/view/ui/perf_result_window.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -83,6 +89,7 @@ const RIVER_SEED_SALT := 7919  # генератор сдвига точек ре
 const SHOT_3D_DISTANCE := {"far": 1000.0, "region": 190.0, "close": 60.0, "inside": 60.0}
 const SHOT_3D_WARMUP_FRAMES := 3  # кадров до снимка 3D: тени и SSAO успевают обновиться
 const MEASURE_FRAMES_3D := 5  # кадров замера 3D (программная отрисовка в CI — секунды на кадр)
+const PERF_SHOT_FRAMES := 2  # --perf-test: кадров на участок пролёта в кадре CI (программная отрисовка медленная)
 
 # Подписи географических объектов: размер шрифта на экране и цвет.
 # Какие подписи видны на масштабе и как они не пересекаются — label_layout.gd.
@@ -141,11 +148,16 @@ var ambience_pick := WorldAmbience.new()  # какой звук биома иг�
 var settlement_sound: SettlementAmbience  # звуки поселения у центра экрана (K2, #175)
 var place_heard = null  # чьё поселение слышно (Community) или null
 var ui_sounds: UiSounds  # звуки интерфейса (K2, #175)
+var music: MusicDirector  # музыка (#249): фон по эпохе мира и акценты событий летописи; в кадре — нет
+var music_hook := MusicHook.new()  # эпоха мира и акцент по новым событиям летописи
 var ui_events := UiEvents.new()  # какие звуки интерфейса играть: изменения состояния интерфейса за кадр
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
 ## Параметры мира из главного меню (#187): seed, continents, width, height. Пусто — из командной строки.
 var start_params := {}
+var perf_on_start := false  # из меню (#233): прожить PerfTest.WORLD_DAYS и сразу проверить производительность
+var perf: PerfTest  # идёт проверка производительности (#233), иначе null
+var perf_window: PerfResultWindow
 var overlay_layer: CanvasLayer  # окна поверх карты: настройки, клавиши (#189)
 var overlay_center: CenterContainer  # держит окна посередине экрана (и после смены размера окна)
 var settings_panel: SettingsPanel  # создаются при первом открытии
@@ -167,6 +179,10 @@ var view3d: World3DView  # 3D-карта (#217): null — показана 2D-к
 var shot_scale_3d := ""  # --scale=map|far|region для кадра 3D-карты
 var shot_pitch_3d := 0.0  # --pitch=Г: наклон камеры кадра 3D (градусы от горизонта; 0 — по расстоянию)
 var shot_yaw_3d := 0.0  # --yaw=Г: поворот камеры кадра 3D (градусы)
+var _perf_banner: PanelContainer
+var _perf_label: Label
+var _perf_restore := {}  # что вернуть после проверки: 3D, камера, время
+var _perf_last_us := 0
 var _place_month := -1  # месяц мира, когда звук поселения последний раз перенастроен
 var _ui_clicked := false  # в этом кадре нажата кнопка панели или карточки
 var _shown: Array = []  # показанные подписи: [номер в labels, середина на экране]
@@ -197,6 +213,9 @@ func _ready() -> void:
 	var want_3d: bool = Settings.current().view_3d  # 3D-карта (#217): из настроек, в кадре — только с --view3d
 	var world_w := 0  # --width=, --height= — размер мира (замер 3D на малом мире)
 	var world_h := 0
+	## --perf-test[=кадров на участок]: с --screenshot — кадр окна итога проверки производительности (#233),
+	## без него — настоящая проверка (60 с) в открытом окне после --days дней.
+	var perf_frames := 0
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
 			shot_path = arg.get_slice("=", 1)
@@ -238,6 +257,10 @@ func _ready() -> void:
 			world_w = arg.get_slice("=", 1).to_int()
 		elif arg.begins_with("--height="):
 			world_h = arg.get_slice("=", 1).to_int()
+		elif arg == "--perf-test":
+			perf_frames = PERF_SHOT_FRAMES
+		elif arg.begins_with("--perf-test="):
+			perf_frames = maxi(1, arg.get_slice("=", 1).to_int())
 		elif arg == "--night":
 			day_cycle.hour = DayCycle.MIDNIGHT
 		elif arg.begins_with("--hour="):
@@ -319,6 +342,7 @@ func _ready() -> void:
 	hud.settings_button.pressed.connect(toggle_settings)
 	hud.fast_forward_pressed.connect(open_fast_forward)
 	feed.reset(world)
+	music_hook.skip(world)  # акценты — только за новые события, не за историю сохранения
 	hud.feed.set_events(feed.items)
 	hud.feed.event_pressed.connect(show_event)
 	hud.feed.lists_pressed.connect(toggle_lists)
@@ -369,7 +393,19 @@ func _ready() -> void:
 		if ff_target != "":
 			_prepare_fast_forward_shot(ff_target, shot_days, ff_tab)
 			shot_days = 0
+		if perf_frames > 0:
+			world.step_days(shot_days)
+			shot_days = 0
+			_shot_mode = true
+			time.paused = true
+			start_perf_test(perf_frames)
+			await perf_finished
 		_take_screenshot(shot_path, shot_days, shot_zoom, shot_center, measure)
+	elif perf_on_start or perf_frames > 0:
+		# Из меню — мир для теста проживает историю; --perf-test без кадра — пролёт по --days (замер вручную).
+		world.step_days(PerfTest.WORLD_DAYS if perf_on_start else shot_days)
+		_refresh_feed()
+		start_perf_test()
 
 
 ## Кадр списка сохранений: прожить дни, сохранить в отдельную папку кадра (быстрое и новое) и открыть список.
@@ -559,6 +595,8 @@ func _process(delta: float) -> void:
 	if fast_forward != null and fast_forward.running():
 		_step_fast_forward()
 		return
+	if perf != null:
+		_step_perf()
 	var year_before: int = world.calendar.year()
 	world.step_days(time.advance(delta))
 	_refresh_feed()
@@ -568,6 +606,9 @@ func _process(delta: float) -> void:
 	var mouse_cell := _cell_at(camera.screen_to_world(mouse)) if view3d == null else view3d.cell_at_screen(mouse)
 	if _shot_mode:
 		mouse_cell = Vector2i(-1, -1)  # в кадре нет строки про клетку под мышью: кадр не зависит от мыши (#26)
+		if perf != null and view3d != null:
+			_sync_3d()
+			view3d.update(delta)  # пролёт в кадре CI (#233)
 	else:
 		day_cycle.advance(delta)
 		if view3d == null:
@@ -579,6 +620,7 @@ func _process(delta: float) -> void:
 			hud.set_view_3d(true, view3d.close != null)
 			people_layer.refresh_card()
 		_update_ambience(delta)
+		_update_music()
 		_update_ui_sounds()
 	_update_hud(mouse_cell)
 	if view3d == null:
@@ -607,6 +649,20 @@ func _update_ambience(delta: float) -> void:
 		ambience.set_air(0.0)
 		ambience.set_detail(WorldAmbience.detail_gain(camera.zoom.x))  # события природы — только вблизи (#222)
 	ambience.set_hour(day_cycle.hour)
+
+
+## Музыка (#249): эпоха мира (смена — плавный переход), час суток (ночью тише), акцент на новое важное
+## событие летописи (не больше одного за кадр; частые акценты план пропускает). В кадре скриншота — нет.
+func _update_music() -> void:
+	if music == null:
+		music = MusicDirector.new()
+		add_child(music)
+		music.set_era(music_hook.era)
+	var accent := music_hook.poll(world)
+	music.set_era(music_hook.era)
+	music.set_hour(day_cycle.hour)
+	if accent != "":
+		music.play_accent(accent)
 
 
 ## Множитель громкости мира на паузе (#200): мир притихает, а не обрывается; громкость меняется плавно
@@ -765,6 +821,12 @@ func _redraw() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if perf != null:
+		# Во время проверки камерой управляет пролёт; Esc — прервать.
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			_finish_perf(true)
+		get_viewport().set_input_as_handled()
+		return
 	if view3d != null and view3d.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -826,6 +888,7 @@ func set_view_3d(on: bool, remember := true) -> void:
 		view3d.set_fit(_map_size_px(), FIT_MARGIN)
 		view3d.set_political(state_layer.political)
 		view3d.picked.connect(_on_pick_3d)
+		Settings.current().apply_3d(view3d.lighting)  # каскады теней, SSAO, свечение по качеству (#233)
 		add_child(view3d)
 		_sync_3d()
 		camp_layer.update_view(Rect2(), camera.zoom.x, 0.0)  # стоянки вблизи и свет костров — убрать
@@ -919,6 +982,8 @@ func toggle_settings() -> void:
 		settings_panel.closed.connect(func(): settings_panel.visible = false)
 		settings_panel.keys_requested.connect(toggle_keys)
 		settings_panel.view3d_toggled.connect(func(on: bool): set_view_3d(on))
+		settings_panel.quality_changed.connect(_on_quality_changed)
+		settings_panel.perf_test_requested.connect(start_perf_test)
 		settings_panel.view3d_check.set_pressed_no_signal(view3d != null)
 		settings_panel.report_lines = report_lines
 		settings_panel.visible = false
@@ -961,7 +1026,7 @@ func close_overlays() -> void:
 	if fast_forward != null and fast_forward.running():
 		cancel_fast_forward()
 		return
-	for w in [settings_panel, keys_window, save_list, charts_window, lists_window, fast_forward_panel]:
+	for w in [settings_panel, keys_window, save_list, charts_window, lists_window, fast_forward_panel, perf_window]:
 		if w != null:
 			w.visible = false
 
@@ -1025,6 +1090,9 @@ func _finish_fast_forward() -> void:
 	hud.refresh_time()
 	hud.set_date(world.calendar.date_string())
 	_refresh_feed()  # события перемотки — в ленту справа
+	music_hook.skip(world)  # акценты перемотки не копятся: только эпоха (фон сменится плавно)
+	if music != null:
+		music.set_era(music_hook.era)
 	fast_forward_panel.show_summary(fast_forward)
 	fast_forward_panel.visible = true
 	fast_forward_panel.reset_size()
@@ -1767,3 +1835,194 @@ static func _square_is(m, b: int, x: int, y: int, r: int) -> bool:
 			if m.biome[j] != b or m.water[j] != m.WATER_NONE:
 				return false
 	return true
+
+
+## Качество графики сменилось в настройках: 3D-карта пересобирается с новой дальностью и эффектами.
+func _on_quality_changed() -> void:
+	if view3d != null and perf == null:
+		set_view_3d(false, false)
+		set_view_3d(true, false)
+
+
+## Проверка производительности (#233): пролёт по 3D-карте (дальний, средний, ближний масштаб, поселение),
+## потом окно итога и отчёт в файл. frame_limit > 0 — участок длится столько кадров (кадр CI), иначе — секунды.
+## Время идёт со скоростью 1 (как в обычной игре); после проверки камера, вид и время — как были.
+func start_perf_test(frame_limit := 0) -> void:
+	if perf != null:
+		return
+	if fast_forward != null and fast_forward.running():
+		cancel_fast_forward()
+	close_overlays()
+	_perf_restore = {
+		"view3d": view3d != null,
+		"yaw": view3d.yaw if view3d != null else 0.0,
+		"position": camera.position,
+		"zoom": camera.zoom,
+		"paused": time.paused,
+		"speed": time.speed_index,
+	}
+	set_view_3d(true, false)
+	perf = PerfTest.new()
+	perf.frame_limit = frame_limit
+	perf.setup(_perf_points())
+	if not _shot_mode:
+		time.paused = false
+		time.set_speed_index(0)
+	_perf_last_us = 0
+	_show_perf_banner()
+	_apply_perf_pose()
+
+
+## Маршрут: вся суша у середины карты издалека, берег под углом, берег вблизи, облёт самого большого поселения.
+func _perf_points() -> Dictionary:
+	var size := Vector2(world.map.width, world.map.height)
+	var coast := Vector2(_coast_near_center())
+	var river := Vector2(_focus_cell("river"))
+	if river.x < 0:
+		river = coast
+	var c = _largest_settled()
+	if c == null:
+		c = people_layer.largest()
+	var home: Vector2 = Vector2(c.cell) if c != null else coast
+	return {
+		"far": [size * Vector2(0.35, 0.5), size * Vector2(0.65, 0.45)],
+		"region": [river - Vector2(14, 4), river + Vector2(14, 4)],
+		"close": [coast - Vector2(5, 0), coast + Vector2(5, 2)],
+		"settlement": [home, home],
+	}
+
+
+## Кадр проверки: записать прошлый кадр, поставить камеру по маршруту; маршрут кончился — итог.
+func _step_perf() -> void:
+	var now := Time.get_ticks_usec()
+	if _perf_last_us > 0:
+		perf.record(
+			(now - _perf_last_us) / 1000.0,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			OS.get_static_memory_usage(),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)
+		)
+	_perf_last_us = now
+	if not perf.running():
+		_finish_perf()
+		return
+	_apply_perf_pose()
+
+
+func _apply_perf_pose() -> void:
+	var p := perf.pose()
+	var z := view3d.zoom_for_distance(p["distance"])
+	camera.zoom = Vector2(z, z)
+	camera.position = ((p["cell"] as Vector2) + Vector2(0.5, 0.5)) * CELL_PX
+	view3d.yaw = p["yaw"]
+	_perf_label.text = (
+		"Проверка производительности · %s · %d с из %d · Esc — прервать"
+		% [p["name"], int(perf.elapsed()), roundi(perf.total_seconds())]
+	)
+
+
+func _show_perf_banner() -> void:
+	if _perf_banner == null:
+		_perf_banner = PanelContainer.new()
+		_perf_banner.theme = PerfResultWindow.THEME
+		_perf_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+		_perf_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_perf_label = Label.new()
+		_perf_label.theme_type_variation = "FactKey"
+		_perf_banner.add_child(_perf_label)
+		overlay_layer.add_child(_perf_banner)
+	_perf_banner.visible = true
+
+
+## Конец проверки: вернуть вид, камеру и время; не прервана — отчёт в файл и окно итога.
+func _finish_perf(cancelled := false) -> void:
+	var p := perf
+	perf = null
+	_perf_banner.visible = false
+	if not _perf_restore["view3d"]:
+		set_view_3d(false, false)
+	elif view3d != null:
+		view3d.yaw = _perf_restore["yaw"]
+	camera.position = _perf_restore["position"]
+	camera.zoom = _perf_restore["zoom"]
+	if not _shot_mode:
+		time.paused = _perf_restore["paused"]
+		time.set_speed_index(_perf_restore["speed"])
+	if cancelled:
+		hud.show_notice("Проверка производительности прервана")
+		perf_finished.emit()
+		return
+	var res := p.result()
+	var info := _perf_info()
+	var text := p.report_text(res, info)
+	var path := p.save(text)
+	print(text)
+	if perf_window == null:
+		perf_window = PerfResultWindow.new()
+		perf_window.closed.connect(func(): perf_window.visible = false)
+		overlay_center.add_child(perf_window)
+	perf_window.show_result(res, info, text, path)
+	perf_window.visible = true
+	perf_finished.emit()
+
+
+## Сведения о машине и мире для отчёта: [ключ, значение].
+func _perf_info() -> Array:
+	var s = Settings.current()
+	var q: Dictionary = s.quality_values()
+	var types := {
+		RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU: "встроенная",
+		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU: "отдельная",
+		RenderingDevice.DEVICE_TYPE_VIRTUAL_GPU: "виртуальная",
+		RenderingDevice.DEVICE_TYPE_CPU: "программная",
+	}
+	var win := get_window().size
+	return [
+		[
+			"Видеокарта",
+			(
+				"%s (%s, %s)"
+				% [
+					RenderingServer.get_video_adapter_name(),
+					RenderingServer.get_video_adapter_vendor(),
+					types.get(RenderingServer.get_video_adapter_type(), "тип не известен"),
+				]
+			)
+		],
+		[
+			"Отрисовка",
+			(
+				"%s, API %s"
+				% [RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_api_version()]
+			)
+		],
+		[
+			"Графика",
+			(
+				"«%s», масштаб рендера %d %%%s"
+				% [
+					q["name"],
+					roundi(float(q["render_scale"]) * 100.0),
+					" (FSR)" if float(q["render_scale"]) < 1.0 else ""
+				]
+			)
+		],
+		["Окно", "%d×%d%s" % [win.x, win.y, ", полный экран" if s.fullscreen else ""]],
+		["Процессор", "%s, потоков %d" % [OS.get_processor_name(), OS.get_processor_count()]],
+		["Система", "%s %s" % [OS.get_name(), OS.get_version()]],
+		["Версия игры", _game_version()],
+		["Godot", str(Engine.get_version_info().get("string", ""))],
+		[
+			"Мир",
+			(
+				"seed %d, %d×%d, %s"
+				% [world.params.seed_value, world.map.width, world.map.height, world.calendar.date_string()]
+			)
+		],
+	]
+
+
+static func _game_version() -> String:
+	var v := str(ProjectSettings.get_setting("application/config/version", ""))
+	return v if v != "" else "—"

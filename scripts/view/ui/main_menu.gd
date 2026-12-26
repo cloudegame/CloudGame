@@ -9,6 +9,8 @@ signal new_world(params: Dictionary)
 signal quit_requested
 ## Выбрано сохранение в списке «Загрузить» (#188): path — файл сохранения.
 signal load_world(path: String)
+## «Проверить производительность» в настройках (#233): открыть мир для теста и пролететь по нему.
+signal perf_test_requested
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const Setup = preload("res://scripts/view/ui/new_world_setup.gd")
@@ -283,6 +285,7 @@ func _build_settings_page() -> Control:
 	settings_panel = SettingsPanel.new(Settings.current())
 	settings_panel.closed.connect(show_page.bind("main"))
 	settings_panel.keys_requested.connect(show_page.bind("keys"))
+	settings_panel.perf_test_requested.connect(_on_perf_test)
 	wrap.add_child(settings_panel)
 	return wrap
 
@@ -338,3 +341,9 @@ func _create() -> void:
 	create_button.disabled = true
 	status_label.text = "Создаём мир…"
 	new_world.emit(p)
+
+
+func _on_perf_test() -> void:
+	settings_panel.perf_button.disabled = true
+	settings_panel.report_status.text = "Готовим мир для проверки…"
+	perf_test_requested.emit()

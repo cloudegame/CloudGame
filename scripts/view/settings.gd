@@ -1,6 +1,8 @@
 extends RefCounted
 ## Настройки игры (#189): громкость (общая, природа, поселения, интерфейс, музыка #234), размер окна, полный экран,
 ## качество графики (#216: тени, дальность, сглаживание — для 3D на рендерере Forward+), 3D-карта (#217).
+## Минимальная цель — ноутбук со встроенной графикой Intel Iris Xe (#233): пресет «Низкое» (масштаб рендера с FSR,
+## без SSAO и свечения, 2 каскада теней) и автовыбор качества по видеокарте при первом запуске.
 ## Хранятся в user://settings.cfg и применяются при запуске (main.gd). Только отображение и звук — мир не трогают.
 
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
@@ -26,38 +28,64 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 const DEFAULT_RESOLUTION := 0
 ## Качество графики (#216). Значения безопасны для слабых видеокарт: даже «Высокое» — без тяжёлых эффектов.
 ## shadow — размер карты теней (пиксели), shadow_filter — мягкость краёв теней,
+## shadow_splits — каскадов теней солнца (2 или 4: меньше — дешевле, тени вдали грубее),
 ## distance — множитель дальности прорисовки (3D-камера умножает на него свою дальность и дальность деталей),
-## lod — порог упрощения далёких моделей (больше — проще и быстрее), msaa и fxaa — сглаживание краёв 3D.
+## lod — порог упрощения далёких моделей (больше — проще и быстрее), msaa и fxaa — сглаживание краёв 3D,
+## render_scale — доля разрешения окна, в которой рисуется 3D (меньше 1 — растягивается FSR 1.0 с резкостью),
+## ssao и glow — затенение в щелях и свечение ярких мест, figures — наибольшее число анимированных фигур людей и
+## зверей вблизи (для анимаций #242), grass — густота травы вблизи (доля).
 const QUALITY := [
 	{
 		"name": "Низкое",
 		"shadow": 1024,
 		"shadow_filter": RenderingServer.SHADOW_QUALITY_HARD,
+		"shadow_splits": 2,
 		"distance": 0.6,
 		"lod": 4.0,
 		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": false,
+		"render_scale": 0.75,
+		"ssao": false,
+		"glow": false,
+		"figures": 60,
+		"grass": 0.35,
 	},
 	{
 		"name": "Среднее",
 		"shadow": 2048,
 		"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		"shadow_splits": 4,
 		"distance": 1.0,
 		"lod": 1.0,
 		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": true,
+		"render_scale": 1.0,
+		"ssao": true,
+		"glow": true,
+		"figures": 200,
+		"grass": 0.7,
 	},
 	{
 		"name": "Высокое",
 		"shadow": 4096,
 		"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
+		"shadow_splits": 4,
 		"distance": 1.5,
 		"lod": 0.5,
 		"msaa": Viewport.MSAA_2X,
 		"fxaa": false,
+		"render_scale": 1.0,
+		"ssao": true,
+		"glow": true,
+		"figures": 500,
+		"grass": 1.0,
 	},
 ]
-const DEFAULT_QUALITY := 1  # «Среднее»: тянут и встроенные видеокарты
+const LOW := 0
+const DEFAULT_QUALITY := 1  # «Среднее» — для отдельной видеокарты; встроенной автовыбор ставит «Низкое»
+const FSR_SHARPNESS := 0.3  # резкость FSR при масштабе рендера меньше 1 (0 — самая резкая, 2 — мягкая)
+## Аргументы --quality= для кадров (настройки игрока не меняют).
+const QUALITY_ARGS := {"low": 0, "medium": 1, "high": 2}
 
 static var _current = null  # настройки этого запуска (одни на меню и карту)
 
@@ -67,6 +95,10 @@ var fullscreen := false
 var quality := DEFAULT_QUALITY  # номер в QUALITY
 var pause_on_events := false  # лента событий (#190): пауза на важных событиях
 var view_3d := false  # 3D-карта мира (#217) вместо 2D; пока по умолчанию 2D
+## Качество ещё не проверено по видеокарте: его выбирает auto_quality() (#233) — при первом запуске, а у тех, кто
+## играл до #233 и не менял «Среднее» по умолчанию, — один раз (выбор «Низкое» или «Высокое» вручную не трогаем).
+var quality_unset := true
+var quality_auto := ""  # почему качество выбрано автоматически (подсказка в настройках); "" — выбрал игрок
 
 
 func _init() -> void:
@@ -98,6 +130,9 @@ func load_from(path := PATH) -> void:
 	)
 	fullscreen = bool(cfg.get_value(SECTION_DISPLAY, "fullscreen", false))
 	quality = clampi(int(cfg.get_value(SECTION_DISPLAY, "quality", DEFAULT_QUALITY)), 0, QUALITY.size() - 1)
+	var checked := bool(cfg.get_value(SECTION_DISPLAY, "quality_checked", false))
+	quality_unset = not checked and quality == DEFAULT_QUALITY
+	quality_auto = str(cfg.get_value(SECTION_DISPLAY, "quality_auto", ""))
 	pause_on_events = bool(cfg.get_value(SECTION_GAME, "pause_on_events", false))
 	view_3d = bool(cfg.get_value(SECTION_DISPLAY, "view_3d", false))
 
@@ -109,6 +144,9 @@ func save_to(path := PATH) -> Error:
 	cfg.set_value(SECTION_DISPLAY, "resolution", resolution)
 	cfg.set_value(SECTION_DISPLAY, "fullscreen", fullscreen)
 	cfg.set_value(SECTION_DISPLAY, "quality", quality)
+	cfg.set_value(SECTION_DISPLAY, "quality_checked", not quality_unset)
+	if quality_auto != "":
+		cfg.set_value(SECTION_DISPLAY, "quality_auto", quality_auto)
 	cfg.set_value(SECTION_GAME, "pause_on_events", pause_on_events)
 	cfg.set_value(SECTION_DISPLAY, "view_3d", view_3d)
 	return cfg.save(path)
@@ -143,6 +181,41 @@ func apply_display(window: Window) -> void:
 		window.position = screen.position + (screen.size - size) / 2
 
 
+## Первый запуск (#233): качество по видеокарте этой машины. Возвращает true, если выбрано сейчас (надо сохранить).
+func auto_quality() -> bool:
+	if not quality_unset:
+		return false
+	var pick := detect_quality(
+		RenderingServer.get_video_adapter_type(),
+		RenderingServer.get_video_adapter_name(),
+		RenderingServer.get_current_rendering_method()
+	)
+	quality = pick[0]
+	quality_auto = pick[1]
+	quality_unset = false
+	return true
+
+
+## Какое качество подходит видеокарте: [номер в QUALITY, причина словами].
+## Встроенная графика (Intel Iris Xe, UHD, Radeon в процессоре), программная отрисовка и запасной OpenGL —
+## «Низкое»; отдельная видеокарта — «Среднее». adapter_type — RenderingDevice.DeviceType.
+static func detect_quality(adapter_type: int, adapter_name: String, method: String) -> Array:
+	var name := adapter_name.to_lower()
+	if method == "gl_compatibility":
+		return [LOW, "без Vulkan (OpenGL)"]
+	match adapter_type:
+		RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+			return [LOW, "встроенная графика"]
+		RenderingDevice.DEVICE_TYPE_CPU:
+			return [LOW, "программная отрисовка"]
+		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
+			return [DEFAULT_QUALITY, "отдельная видеокарта"]
+	# Тип не известен (виртуальная машина, драйвер не сказал): Intel без Arc — почти всегда встроенная.
+	if name.contains("intel") and not name.contains("arc"):
+		return [LOW, "встроенная графика"]
+	return [DEFAULT_QUALITY, ""]
+
+
 ## Значения выбранного качества графики (словарь из QUALITY).
 func quality_values() -> Dictionary:
 	return QUALITY[quality]
@@ -167,6 +240,37 @@ func apply_graphics(viewport: Viewport) -> void:
 	viewport.msaa_3d = q["msaa"]
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.mesh_lod_threshold = float(q["lod"])
+	# Масштаб рендера 3D (#233): FSR 1.0 есть только на Forward+ и Mobile, на запасном OpenGL — простое растяжение.
+	var scale := float(q["render_scale"])
+	var fsr := RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	viewport.scaling_3d_mode = (
+		Viewport.SCALING_3D_MODE_FSR if fsr and scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	)
+	viewport.scaling_3d_scale = scale
+	viewport.fsr_sharpness = FSR_SHARPNESS
+
+
+## Качество для 3D-карты (#233): каскады теней солнца, SSAO и свечение. lighting — Lighting3D (sun, env).
+func apply_3d(lighting) -> void:
+	if lighting == null or lighting.sun == null or lighting.env == null:
+		return
+	var q := quality_values()
+	lighting.sun.directional_shadow_mode = (
+		DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		if int(q["shadow_splits"]) <= 2
+		else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	)
+	lighting.env.ssao_enabled = bool(q["ssao"])
+	lighting.env.glow_enabled = bool(q["glow"])
+
+
+## Наибольшее число анимированных фигур вблизи и густота травы (для анимаций #242).
+func max_figures() -> int:
+	return int(quality_values()["figures"])
+
+
+func grass_density() -> float:
+	return float(quality_values()["grass"])
 
 
 static func resolution_text(r: Vector2i) -> String:

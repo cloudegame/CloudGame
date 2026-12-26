@@ -28,6 +28,7 @@ const EcotoneTests = preload("res://tests/test_ecotone.gd")
 const UiTests = preload("res://tests/test_ui.gd")
 const MenuTests = preload("res://tests/test_menu.gd")
 const SettingsTests = preload("res://tests/test_settings.gd")
+const PerfTests = preload("res://tests/test_perf.gd")
 const FeedTests = preload("res://tests/test_feed.gd")
 const SaveTests = preload("res://tests/test_save.gd")
 const FastForwardTests = preload("res://tests/test_fast_forward.gd")
@@ -138,6 +139,7 @@ func _initialize() -> void:
 		"test_ui",
 		"test_menu",
 		"test_settings",
+		"test_perf",
 		"test_feed",
 		"test_save",
 		"test_fast_forward",
@@ -1194,6 +1196,12 @@ func test_menu() -> void:
 ## Настройки и отчёт об ошибке (#189).
 func test_settings() -> void:
 	SettingsTests.new(self).run_all()
+	_done()
+
+
+## Минимальная цель Iris Xe (#233): пресет «Низкое», автовыбор, проверка производительности.
+func test_perf() -> void:
+	PerfTests.new(self).run_all()
 	_done()
 
 

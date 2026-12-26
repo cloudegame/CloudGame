@@ -1,6 +1,6 @@
 extends PanelContainer
 ## Настройки (#189): громкость четырёх шин, размер окна, полный экран, качество графики (#216), 3D-карта (#217),
-## окно клавиш и отчёт об ошибке.
+## окно клавиш, отчёт об ошибке и проверка производительности (#233).
 ## В главном меню — страница «Настройки», на карте — кнопка «Настройки» и F10. Изменения применяются и
 ## сохраняются сразу (scripts/view/settings.gd); отчёт пишет scripts/view/error_report.gd.
 
@@ -10,6 +10,10 @@ signal closed
 signal keys_requested
 ## Переключатель «3D-карта» (#217): on — 3D-карта мира вместо 2D.
 signal view3d_toggled(on: bool)
+## Выбрано другое качество графики (3D-карта пересобирается с новой дальностью).
+signal quality_changed
+## Нажата «Проверить производительность» (#233): пролёт по 3D-миру, его запускает карта мира или меню.
+signal perf_test_requested
 
 const THEME := preload("res://assets/ui/observer_theme.tres")
 const Settings = preload("res://scripts/view/settings.gd")
@@ -17,7 +21,11 @@ const ErrorReport = preload("res://scripts/view/error_report.gd")
 
 const WIDTH := 500.0
 const SLIDER_WIDTH := 220.0
-const QUALITY_HINT := "Тени, дальность прорисовки и сглаживание. Если игра тормозит — выберите «Низкое»."
+const QUALITY_HINT := (
+	"Тени, дальность прорисовки, сглаживание и масштаб рендера. " + "Если игра тормозит — выберите «Низкое»."
+)
+const QUALITY_AUTO_HINT := "\nВыбрано автоматически: %s."
+const PERF_HINT := "60 секунд пролёта по 3D-миру; итог (средний и худший FPS, память) сохраняется в файл"
 const VIEW3D_HINT := "Объёмная карта мира: рельеф, леса, реки; вдали — бумажная карта. Клавиша V."
 const REPORT_HINT := "Если игра повела себя странно или упала, нажмите «Сохранить отчёт» и пришлите папку отчёта."
 const REPORT_DONE := "Отчёт сохранён: %s"
@@ -34,6 +42,7 @@ var fullscreen_check: CheckButton
 var quality_option: OptionButton
 var view3d_check: CheckButton
 var keys_button: Button
+var perf_button: Button
 var report_button: Button
 var open_button: Button
 var report_status: Label
@@ -99,7 +108,7 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	for q in Settings.QUALITY:
 		quality_option.add_item(q["name"])
 	quality_option.selected = settings.quality
-	quality_option.tooltip_text = QUALITY_HINT
+	quality_option.tooltip_text = _quality_hint()
 	quality_option.item_selected.connect(_on_quality)
 	screen.add_child(quality_option)
 	screen.add_child(_text("3D-карта", "Caption", false))
@@ -139,6 +148,11 @@ func _init(p_settings = null, close_text := "Назад") -> void:
 	var actions := HBoxContainer.new()
 	box.add_child(actions)
 	actions.add_child(keys_button)
+	perf_button = Button.new()
+	perf_button.text = "Проверить производительность"
+	perf_button.tooltip_text = PERF_HINT
+	perf_button.pressed.connect(func() -> void: perf_test_requested.emit())
+	actions.add_child(perf_button)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(gap)
@@ -192,9 +206,17 @@ func _on_fullscreen(on: bool) -> void:
 
 func _on_quality(index: int) -> void:
 	settings.quality = index
+	settings.quality_unset = false  # выбрал игрок: автовыбор больше не трогает
+	settings.quality_auto = ""
+	quality_option.tooltip_text = _quality_hint()
 	if is_inside_tree():
 		settings.apply_graphics(get_viewport())
 	settings.save_to(settings_path)
+	quality_changed.emit()
+
+
+func _quality_hint() -> String:
+	return QUALITY_HINT + (QUALITY_AUTO_HINT % settings.quality_auto if settings.quality_auto != "" else "")
 
 
 ## Переключатель 3D-карты: запомнить; карту переключает тот, кто слушает view3d_toggled (world_view.gd).

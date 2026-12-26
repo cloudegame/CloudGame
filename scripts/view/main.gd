@@ -38,6 +38,7 @@ extends Node
 const WorldView = preload("res://scripts/view/world_view.gd")
 const MainMenu = preload("res://scripts/view/ui/main_menu.gd")
 const Settings = preload("res://scripts/view/settings.gd")
+const PerfTest = preload("res://scripts/view/perf_test.gd")
 const SaveSlots = preload("res://scripts/view/save_slots.gd")
 const UserDirMigration = preload("res://scripts/view/user_dir_migration.gd")
 const PROTOTYPE_SCENE := "res://scenes/prototype.tscn"
@@ -100,12 +101,22 @@ func _apply_settings(args: PackedStringArray) -> void:
 	# Игра переименована (#232): сохранения и настройки — из старой папки, до первого чтения настроек.
 	UserDirMigration.run()
 	var s = Settings.current()
-	s.apply_audio()
-	s.apply_graphics(get_viewport())
+	var shot := false
 	for arg in args:
 		if arg.begins_with("--screenshot="):
-			return
-	s.apply_display(get_window())
+			shot = true
+		elif arg.begins_with("--quality="):
+			# Качество для кадра (#233): в файл настроек не пишется.
+			s.quality = int(Settings.QUALITY_ARGS.get(arg.get_slice("=", 1), s.quality))
+			s.quality_unset = false
+	# Первый запуск (#233): качество по видеокарте (встроенная — «Низкое»). Кадры от машины не зависят.
+	if not shot and s.auto_quality():
+		print("Качество графики выбрано автоматически: %s (%s)" % [s.quality_values()["name"], s.quality_auto])
+		s.save_to()
+	s.apply_audio()
+	s.apply_graphics(get_viewport())
+	if not shot:
+		s.apply_display(get_window())
 
 
 ## Главное меню на своём слое экрана. В режиме скриншота (--screenshot=) снимает кадр и закрывает игру.
@@ -117,6 +128,7 @@ func _show_menu(args: PackedStringArray) -> void:
 	menu.new_world.connect(_start_world)
 	menu.quit_requested.connect(get_tree().quit)
 	menu.load_world.connect(_load_world)
+	menu.perf_test_requested.connect(_start_world.bind({"seed": PerfTest.SEED}, true))
 	var shot_path := ""
 	var view := "main"
 	for arg in args:
@@ -142,12 +154,14 @@ func _menu_screenshot(path: String) -> void:
 
 
 ## «Создать мир»: дать меню дорисовать «Создаём мир…», затем убрать его и открыть карту нового мира.
-func _start_world(params: Dictionary) -> void:
+## perf — сразу проверка производительности (#233): мир проживает PerfTest.WORLD_DAYS дней и пролёт начинается.
+func _start_world(params: Dictionary, perf := false) -> void:
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	_close_menu()
 	var v := WorldView.new()
 	v.start_params = params
+	v.perf_on_start = perf
 	_open_view(v)
 
 
