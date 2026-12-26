@@ -5,6 +5,9 @@ extends RefCounted
 const Setup = preload("res://scripts/view/ui/new_world_setup.gd")
 const MainMenu = preload("res://scripts/view/ui/main_menu.gd")
 const WorldParams = preload("res://scripts/sim/world_params.gd")
+const GameWorld = preload("res://scripts/sim/game_world.gd")
+const Director = preload("res://scripts/view/menu_film_director.gd")
+const MenuFilm = preload("res://scripts/view/menu_film.gd")
 
 var runner
 
@@ -18,6 +21,7 @@ func run_all() -> void:
 	test_params()
 	test_share_round_trip()
 	test_menu_emits_params()
+	test_film_director()
 
 
 ## Число — как есть, слово — одно и то же для одного слова, пусто — «случайный».
@@ -74,12 +78,13 @@ func test_share_round_trip() -> void:
 func test_menu_emits_params() -> void:
 	var menu := MainMenu.new()
 	runner._check(menu.main_page.visible and not menu.new_page.visible, "меню открывается на главной странице")
-	menu.show_page("new")
-	runner._check(menu.new_page.visible and not menu.main_page.visible, "«Новый мир» открывает страницу создания")
+	menu.new_button.pressed.emit()
+	runner._check(menu.new_page.visible and menu.page == "new", "«Новый мир» открывает лист создания")
+	runner._check(menu.new_button.selected, "открытая страница отмечена в меню")
 	runner._check(Setup.parse_seed(menu.seed_edit.text) >= 0, "в поле seed сразу случайный seed")
 	menu.seed_edit.text = "777"
-	menu.continents_option.selected = menu.continents_option.get_item_index(2)
-	menu.size_option.selected = 0
+	menu.continents_toggles.select_value(2)
+	menu.size_toggles.items[0].pressed.emit()
 	var got := []
 	menu.new_world.connect(func(p: Dictionary) -> void: got.append(p))
 	menu.create_button.pressed.emit()
@@ -90,15 +95,42 @@ func test_menu_emits_params() -> void:
 	menu.seed_edit.text = Setup.share_text(Setup.params(31337, 5, 2))
 	menu.seed_edit.text_changed.emit(menu.seed_edit.text)
 	runner._check(menu.seed_edit.text == "31337", "из строки «поделиться» в поле остаётся seed")
-	runner._check(menu.continents_option.get_selected_id() == 5, "из строки «поделиться» — континенты")
-	runner._check(menu.size_option.selected == 2, "из строки «поделиться» — размер")
+	runner._check(menu.continents_toggles.value() == 5, "из строки «поделиться» — континенты")
+	runner._check(menu.size_toggles.selected == 2, "из строки «поделиться» — размер")
+	runner._check(menu.size_toggles.items[2].selected, "выбранный размер отмечен линией")
 	menu.seed_edit.text = ""
 	var p := menu.current_params()
 	runner._check(int(p["seed"]) >= 0 and menu.seed_edit.text == str(p["seed"]), "пустое поле — случайный seed в поле")
 	runner._check(not menu.load_button.disabled, "«Загрузить» включена (#188)")
 	runner._check(not menu.settings_button.disabled, "«Настройки» включена (#189)")
 	menu.load_button.pressed.emit()
-	runner._check(menu.load_page.visible and not menu.main_page.visible, "«Загрузить» открывает список сохранений")
+	runner._check(menu.load_page.visible and not menu.new_page.visible, "«Загрузить» открывает список сохранений")
 	menu.save_list.close_button.pressed.emit()
-	runner._check(menu.main_page.visible, "«Назад» из списка — в главное меню")
+	runner._check(menu.page == "main" and not menu.load_page.visible, "«Назад» из списка — в главное меню")
 	menu.free()
+
+
+## Фильм меню (#226): режиссёр выбирает кадр по живому миру — сначала свежее событие, потом то, что есть;
+## подряд одно и то же не показывает; подпись — название места и народ.
+func test_film_director() -> void:
+	runner._check(MainMenu.years_text(1) == "1 год" and MainMenu.years_text(200) == "200 лет", "годы истории")
+	var w = GameWorld.new(Setup.params(MenuFilm.SEEDS[0], Setup.DEFAULT_CONTINENTS, MenuFilm.SIZE_INDEX))
+	var d := Director.new()
+	d.scan(w)
+	var first := d.next_shot(w)
+	runner._check(not first.is_empty(), "в новом мире есть что показать (стоянка или природа)")
+	if first.is_empty():
+		return
+	runner._check(first["kind"] in ["camp", "nature"], "в начале — стоянка или природа: %s" % first["kind"])
+	runner._check(String(first["title"]) != "", "у кадра есть подпись места")
+	runner._check(w.map.in_bounds(first["cell"].x, first["cell"].y), "место кадра — в пределах мира")
+	w.step_days(360 * 200)
+	runner._check(d.scan(w), "за 200 лет в летописи есть важные события")
+	var ev := d.next_shot(w)
+	runner._check(ev.get("kind") == "event" and String(ev.get("event", "")).begins_with("год "), "сначала — событие")
+	var keys := [ev["key"]]
+	for i in 3:
+		var s := d.next_shot(w)
+		runner._check(not s.is_empty() and not keys.has(s["key"]), "кадры не повторяются подряд: %s" % s.get("key"))
+		keys.append(s.get("key"))
+	runner._check(w.people.alive_settlements().size() > 0, "в мире фильма за 200 лет появились поселения")

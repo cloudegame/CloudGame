@@ -94,7 +94,7 @@ godot --path . -- --screenshot=res://shots/political.png --seed=4 --days=72000 -
 godot --path . -- --screenshot=res://shots/state_card.png --seed=4 --days=72000 --zoom=1.5 --focus=state --political --card=state  # карточка самого населённого государства (клик по его землям)
 godot --path . -- --screenshot=res://shots/legend.png --seed=1 --days=72000 --political --legend  # легенда карты (клавиша L; без --political — природная)
 godot --path . -- --screenshot=res://shots/capital.png --seed=4 --days=72000 --zoom=8 --focus=capital [--night]  # столица вблизи (--focus=chiefdom — ставка вождя союза племён)
-godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new|load]               # главное меню (--view=new — «Новый мир», load — список сохранений)
+godot --path . -- --menu --screenshot=res://shots/menu.png [--view=new|load|settings|keys]  # главное меню (#226, вариант B): фон — «фильм» из симуляции (`scripts/view/menu_film.gd`, в кадре — мир seed 4 через 200 лет); --view=new — лист «Новый мир», load — сохранения
 godot --path . -- --screenshot=res://shots/saves.png --seed=1 --days=3600 --saves              # сохранения в игре: быстрое и новое, список поверх карты
 godot --path . -- --screenshot=res://shots/charts.png --seed=4 --days=72000 --overlay=charts  # графики истории (клавиша G; --overlay=charts_states|charts_famine|charts_eras — другие вкладки)
 godot --path . -- --prototype --screenshot=res://shots/day.png --ticks=60 --seed=1         # прототип деревни, день

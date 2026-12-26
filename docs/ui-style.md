@@ -5,6 +5,10 @@
 (только настроение: ничего не копируем, `docs/art-style-3d.md`).
 Макеты: `godot --path . -- --ui-lab --view=menu_a|menu_b|menu_c|menu_new`, кадры CI `ui_menu_*`.
 Значения ниже — константы вверху `scripts/view/ui/menu_mockups.gd`.
+**В игре (#226)** — вариант B: `scripts/view/ui/main_menu.gd` (пункты — `menu_style.gd`, `TextItem`; тема «бумаги» для
+листов сохранений, настроек и клавиш — `MenuStyle.paper_theme()`). Фон — не кадр, а «фильм» из симуляции:
+`scripts/view/menu_film.gd` (малый мир живёт быстро, камера 3D-карты сама выбирает места — `menu_film_director.gd`;
+между местами — затемнение; затемнение под текстом и цвет — `assets/shaders/menu_film.gdshader`).
 
 ## Главный принцип: мир — главное, интерфейс — подпись к нему
 - Фон — **живой 3D-мир во весь экран** (медленный облёт, `probe3d --menu-flight`), без рамок и плашек.

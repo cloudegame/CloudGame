@@ -49,10 +49,16 @@ const STATE_SCENE := "res://scenes/state_showcase.tscn"
 const MAP_LAB_SCENE := "res://scenes/map_lab.tscn"
 const UI_LAB_SCENE := "res://scenes/ui_lab.tscn"
 const SOUND_LAB_SCENE := "res://scenes/sound_lab.tscn"
+const MenuFilm = preload("res://scripts/view/menu_film.gd")
 const MENU_SHOT_SEED := "123456"  # seed в поле на кадре меню: кадр не зависит от случайности
+## Фон меню на кадре CI (#226): мир фильма с этим seed, проживший столько дней (есть поселения и государство).
+const MENU_SHOT_FILM_SEED := 4
+const MENU_SHOT_FILM_DAYS := 360 * 200
+const MENU_SHOT_SETTLE_FRAMES := 8  # кадров до снимка меню и после него (до выхода)
 
 var menu_layer: CanvasLayer
 var menu: MainMenu
+var film: MenuFilm  # живой фон меню (#226): фильм о развитии мира из симуляции
 var view: WorldView  # открытая карта мира (из меню или загрузки)
 
 
@@ -121,10 +127,23 @@ func _apply_settings(args: PackedStringArray) -> void:
 
 ## Главное меню на своём слое экрана. В режиме скриншота (--screenshot=) снимает кадр и закрывает игру.
 func _show_menu(args: PackedStringArray) -> void:
+	var shot_mode := false
+	for arg in args:
+		shot_mode = shot_mode or arg.begins_with("--screenshot=")
+	film = MenuFilm.new(MENU_SHOT_FILM_SEED if shot_mode else -1)
+	film.autostart = not shot_mode
+	add_child(film)
+	if shot_mode:
+		film.prepare_now(MENU_SHOT_FILM_DAYS)
 	menu_layer = CanvasLayer.new()
 	add_child(menu_layer)
 	menu = MainMenu.new()
+	menu.instant = shot_mode  # кадр: без растворений
+	menu.film = film
+	film.shot_changed.connect(menu.show_shot)
 	menu_layer.add_child(menu)
+	if shot_mode:
+		menu.show_shot(film.shot)
 	menu.new_world.connect(_start_world)
 	menu.quit_requested.connect(get_tree().quit)
 	menu.load_world.connect(_load_world)
@@ -139,17 +158,23 @@ func _show_menu(args: PackedStringArray) -> void:
 	if shot_path != "":
 		menu.seed_edit.text = MENU_SHOT_SEED
 		menu.show_page(view)
+		menu.render_preview_now()
 		_menu_screenshot(shot_path)
 
 
+## Кадр меню для CI. Перед снимком и после него — несколько кадров: Forward+ досоздаёт конвейеры шейдеров
+## 3D-фона в фоновых потоках, и выход посреди этой работы может подвесить игру.
 func _menu_screenshot(path: String) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
+	for i in MENU_SHOT_SETTLE_FRAMES:
+		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var abs_path := ProjectSettings.globalize_path(path)
 	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
 	var err := get_viewport().get_texture().get_image().save_png(abs_path)
 	print("Скриншот меню: %s (%s)" % [abs_path, error_string(err)])
+	_close_menu()
+	for i in MENU_SHOT_SETTLE_FRAMES:
+		await get_tree().process_frame
 	get_tree().quit()
 
 
@@ -206,3 +231,6 @@ func _close_menu() -> void:
 		menu_layer.queue_free()
 	menu_layer = null
 	menu = null
+	if film != null:
+		film.queue_free()
+	film = null
