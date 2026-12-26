@@ -7,12 +7,15 @@ const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience
 const Chronicle = preload("res://scripts/sim/chronicle.gd")
 const Settings = preload("res://scripts/view/settings.gd")
 const AudioBuses = preload("res://scripts/view/audio/audio_buses.gd")
+const MusicHook = preload("res://scripts/view/audio/music_hook.gd")
+const MusicDirector = preload("res://scripts/view/audio/music_director.gd")
 
 const FRAME := 1.0 / 60.0
 const MAX_AMP_STEP := 0.03  # как у звуков природы (#200): за кадр громкость не прыгает
 const TRACK_MIN_SEC := 25.0
 const ACCENT_MIN_SEC := 5.0  # акценты — короткие, 5–20 с (задача #234)
 const ACCENT_MAX_SEC := 20.0
+const CLAN := {"id": 1, "name": "Ацин", "cell": Vector2i(3, 4)}  # род для событий летописи (#249)
 const TEST_LENGTH := 100.0  # длина трека в проверках плана, с
 
 var runner
@@ -34,6 +37,10 @@ func run_all() -> void:
 	test_no_volume_jumps()
 	test_settings_music_volume()
 	test_sound_lab_compiles()
+	test_hook_era_and_accents()
+	test_hook_skip_no_backlog()
+	test_director_in_game()
+	test_world_view_wires_music()
 
 
 ## Треки эпох и акценты загружаются; треки — не циклы (после трека пауза), акценты — 5–20 с.
@@ -233,3 +240,105 @@ func test_settings_music_volume() -> void:
 func test_sound_lab_compiles() -> void:
 	var script = load("res://scripts/view/sound_lab.gd")
 	runner._check(script is GDScript and script.can_instantiate(), "sound_lab.gd без ошибок разбора")
+
+
+# ---------------------------------------------------------------- подключение к игре (#249)
+
+
+## Мир для проверок связки: настоящая летопись, достигнутые эпохи и их порядок.
+class FakeStates:
+	const RANK := {"clan": 0, "tribe": 1, "farmers": 2, "copper": 3}
+
+	func era_rank(id: String) -> int:
+		return RANK.get(id, 0)
+
+
+class FakePeople:
+	var eras_reached := {}
+
+
+class FakeWorld:
+	var chronicle = Chronicle.new()
+	var people = FakePeople.new()
+	var states = FakeStates.new()
+
+
+## Эпоха мира — по событию «первым в мире» и по достигнутым эпохам; акцент — один, самый свежий;
+## мелкие засухи и голод — без музыки.
+func test_hook_era_and_accents() -> void:
+	var w := FakeWorld.new()
+	var hook := MusicHook.new()
+	hook.skip(w)
+	runner._check(hook.era == MusicHook.DEFAULT_ERA, "мир без эпох — музыка первой эпохи")
+	runner._check(hook.poll(w) == "", "нет новых событий — нет акцента")
+	w.chronicle.add(10, Chronicle.TECH, CLAN)
+	runner._check(hook.poll(w) == "", "обычное событие — без музыки")
+	w.chronicle.add(11, Chronicle.ERA_FIRST, CLAN, {"era": "farmers", "era_title": "земледельцы"})
+	runner._check(hook.poll(w) == "era_change", "новая эпоха мира — акцент era_change")
+	runner._check(hook.era == "farmers", "эпоха мира сменилась по летописи")
+	runner._check(MusicPlan.folder_of(hook.era) == "farmers", "у земледельцев — своя музыка")
+	w.chronicle.add(12, Chronicle.STATE_FOUNDED, CLAN, {"state": 1})
+	w.chronicle.add(12, Chronicle.RULER_CHANGED, CLAN, {"state": 1})
+	runner._check(hook.poll(w) == "ruler_death", "из нескольких событий — один акцент, самый свежий")
+	w.chronicle.add(13, Chronicle.DROUGHT, CLAN, {"names": ["Ацин"]})
+	w.chronicle.add(13, Chronicle.FAMINE, CLAN, {"deaths": 2})
+	runner._check(hook.poll(w) == "", "засуха у одного рода и мелкий голод — без музыки")
+	w.chronicle.add(14, Chronicle.COLD_WINTER, CLAN, {"names": ["Ацин", "Енсин"]})
+	runner._check(hook.poll(w) == "disaster", "холодная зима у нескольких родов — акцент катастрофы")
+	w.chronicle.add(15, Chronicle.FAMINE, CLAN, {"deaths": MusicHook.FAMINE_MIN_DEATHS})
+	runner._check(hook.poll(w) == "disaster", "большой голод — акцент катастрофы")
+	w.people.eras_reached = {"clan": 0, "copper": 90, "tribe": 30}
+	runner._check(MusicHook.era_of(w) == "copper", "эпоха мира — самая поздняя из достигнутых")
+
+
+## Открытие мира и конец перемотки: акценты за прошлое не играют, эпоха — по миру.
+func test_hook_skip_no_backlog() -> void:
+	var w := FakeWorld.new()
+	for y in 50:
+		w.chronicle.add(y, Chronicle.STATE_FOUNDED, CLAN, {"state": y})
+	w.chronicle.add(60, Chronicle.ERA_FIRST, CLAN, {"era": "tribe", "era_title": "племя"})
+	var hook := MusicHook.new()
+	hook.skip(w)
+	runner._check(hook.era == "tribe", "после перемотки — эпоха по летописи")
+	runner._check(hook.poll(w) == "", "после перемотки акценты не копятся")
+
+
+## Узел музыки в игре: эпоха → плавный переход, событие → акцент (один, второй сразу — пропущен),
+## ночь — тише; громкость — шина Music.
+func test_director_in_game() -> void:
+	var d := MusicDirector.new()
+	runner.root.add_child(d)
+	if not d.is_node_ready():
+		d._ready()  # раннер тестов — в _initialize: _ready узлов ещё не вызывается
+	d.set_era("clan")
+	d.plan.gap_left = 0.0
+	d._process(FRAME)
+	runner._check(d.plan.track.begins_with(MusicPlan.MUSIC_DIR + "primitive/"), "фон первобытной эпохи")
+	for i in 600:
+		d._process(FRAME)
+	d.set_era("farmers")
+	runner._check(d.plan.old_track != "", "смена эпохи — прежний трек затихает (кроссфейд)")
+	runner._check(d.plan.track.begins_with(MusicPlan.MUSIC_DIR + "farmers/"), "вступает музыка земледельцев")
+	var played := d.plan.track
+	d.set_era("copper")
+	runner._check(d.plan.track == played, "эпоха с той же музыкой — фон не перезапускается")
+	d.on_chronicle(Chronicle.STATE_FOUNDED)
+	runner._check(d.plan.accent_left > 0.0, "событие летописи — акцент")
+	var left := d.plan.accent_left
+	d.on_chronicle(Chronicle.RULER_CHANGED)
+	runner._check(is_equal_approx(d.plan.accent_left, left), "второй акцент сразу — пропущен, не в очередь")
+	d.on_chronicle(Chronicle.TECH)
+	d.set_hour(23.0)
+	for i in 120:
+		d._process(FRAME)
+	runner._check(d.plan.level > 0.0, "новый трек вступает")
+	runner._check(d.plan.music_gain() < d.plan.level * d.plan.duck, "ночью музыка тише")
+	runner._check(d._players[0].bus == AudioBuses.MUSIC and d._accent.bus == AudioBuses.MUSIC, "музыка — на шине Music")
+	d.queue_free()
+
+
+## Карта мира создаёт музыку (вне кадра скриншота) и сбрасывает связку после перемотки.
+func test_world_view_wires_music() -> void:
+	var src := FileAccess.get_file_as_string("res://scripts/view/world_view.gd")
+	runner._check(src.contains("func _update_music()"), "у карты мира есть музыка")
+	runner._check(src.contains("music_hook.skip(world)"), "после перемотки и открытия мира акценты не копятся")

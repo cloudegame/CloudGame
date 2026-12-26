@@ -31,6 +31,8 @@ const NatureAmbience = preload("res://scripts/view/audio/nature_ambience.gd")
 const WorldAmbience = preload("res://scripts/view/audio/world_ambience.gd")
 const SettlementAmbience = preload("res://scripts/view/audio/settlement_ambience.gd")
 const SettlementPick = preload("res://scripts/view/audio/settlement_pick.gd")
+const MusicDirector = preload("res://scripts/view/audio/music_director.gd")
+const MusicHook = preload("res://scripts/view/audio/music_hook.gd")
 const UiSounds = preload("res://scripts/view/audio/ui_sounds.gd")
 const UiEvents = preload("res://scripts/view/audio/ui_events.gd")
 const DayCycle = preload("res://scripts/view/day_cycle.gd")
@@ -140,6 +142,8 @@ var ambience_pick := WorldAmbience.new()  # какой звук биома иг�
 var settlement_sound: SettlementAmbience  # звуки поселения у центра экрана (K2, #175)
 var place_heard = null  # чьё поселение слышно (Community) или null
 var ui_sounds: UiSounds  # звуки интерфейса (K2, #175)
+var music: MusicDirector  # музыка (#249): фон по эпохе мира и акценты событий летописи; в кадре — нет
+var music_hook := MusicHook.new()  # эпоха мира и акцент по новым событиям летописи
 var ui_events := UiEvents.new()  # какие звуки интерфейса играть: изменения состояния интерфейса за кадр
 var labels: Array = []  # {text, pos (пиксели мира), angle, font, color, kind, extent (клетки), size (экран)}
 var fit_zoom := 1.0
@@ -318,6 +322,7 @@ func _ready() -> void:
 	hud.settings_button.pressed.connect(toggle_settings)
 	hud.fast_forward_pressed.connect(open_fast_forward)
 	feed.reset(world)
+	music_hook.skip(world)  # акценты — только за новые события, не за историю сохранения
 	hud.feed.set_events(feed.items)
 	hud.feed.event_pressed.connect(show_event)
 	hud.feed.lists_pressed.connect(toggle_lists)
@@ -552,6 +557,7 @@ func _process(delta: float) -> void:
 			view3d.update(delta)
 			people_layer.refresh_card()
 		_update_ambience(delta)
+		_update_music()
 		_update_ui_sounds()
 	_update_hud(mouse_cell)
 	if view3d == null:
@@ -571,6 +577,20 @@ func _update_ambience(delta: float) -> void:
 	ambience.set_gain(WorldAmbience.zoom_gain(camera.zoom.x) * duck)
 	ambience.set_detail(WorldAmbience.detail_gain(camera.zoom.x))  # события природы — только вблизи (#222)
 	ambience.set_hour(day_cycle.hour)
+
+
+## Музыка (#249): эпоха мира (смена — плавный переход), час суток (ночью тише), акцент на новое важное
+## событие летописи (не больше одного за кадр; частые акценты план пропускает). В кадре скриншота — нет.
+func _update_music() -> void:
+	if music == null:
+		music = MusicDirector.new()
+		add_child(music)
+		music.set_era(music_hook.era)
+	var accent := music_hook.poll(world)
+	music.set_era(music_hook.era)
+	music.set_hour(day_cycle.hour)
+	if accent != "":
+		music.play_accent(accent)
 
 
 ## Множитель громкости мира на паузе (#200): мир притихает, а не обрывается; громкость меняется плавно
@@ -986,6 +1006,9 @@ func _finish_fast_forward() -> void:
 	hud.refresh_time()
 	hud.set_date(world.calendar.date_string())
 	_refresh_feed()  # события перемотки — в ленту справа
+	music_hook.skip(world)  # акценты перемотки не копятся: только эпоха (фон сменится плавно)
+	if music != null:
+		music.set_era(music_hook.era)
 	fast_forward_panel.show_summary(fast_forward)
 	fast_forward_panel.visible = true
 	fast_forward_panel.reset_size()
