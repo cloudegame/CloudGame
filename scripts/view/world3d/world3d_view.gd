@@ -119,6 +119,7 @@ var chunks := {}  # Vector2i → {"lod", "node", "seen" (кадр, когда б
 var jobs := {}  # Vector2i → {"task": id, "job": Dictionary}
 var settle_version := 0  # растёт при каждой смене расчистки (поля, дворы) — от неё зависят деревья кусков
 var yaw := 0.0
+var controls := true  # false — клавиши камеры не работают (фон главного меню, #226: стрелки — выбор пунктов)
 var pitch_override := 0.0  # наклон камеры в градусах (кадр с горизонтом, --pitch=); 0 — по расстоянию
 var distance := 1000.0
 var relief_k := 1.0
@@ -359,7 +360,8 @@ func update(delta: float) -> void:
 		close.set_darkness(darkness)
 		close.update(delta)
 		return
-	_keys(delta)
+	if controls:
+		_keys(delta)
 	if cam2d.fly_target != null:
 		cam2d.fly_step(delta)
 	_apply_camera(delta)

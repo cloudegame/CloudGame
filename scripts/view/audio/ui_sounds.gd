@@ -6,7 +6,7 @@ extends Node
 ##   var ui_sounds := UiSounds.new()
 ##   add_child(ui_sounds)
 ##   ui_sounds.play("card_open")
-## События: click, card_open, card_close, pause, resume, speed_up, speed_down, map_mode, chronicle.
+## События: click, card_open, card_close, pause, resume, speed_up, speed_down, map_mode, chronicle, hover.
 ## Частые повторы гасятся: одно событие звучит не чаще, чем раз в gap секунд
 ## (событие летописи на большой скорости не превращается в перезвон).
 
@@ -27,6 +27,7 @@ const EVENTS := {
 	"speed_down": {"db": -18.0, "gap": 0.1, "pitch": 0.0},
 	"map_mode": {"db": -16.0, "gap": 0.2, "pitch": 0.03},
 	"chronicle": {"db": -22.0, "gap": 4.0, "pitch": 0.0},
+	"hover": {"db": -24.0, "gap": 0.05, "pitch": 0.05},  # наведение на пункт меню (#226): еле слышно
 }
 const POLYPHONY := 3  # сколько копий одного звука могут звучать разом (быстрые клики)
 

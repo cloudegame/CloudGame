@@ -223,12 +223,12 @@ func test_menu_pages() -> void:
 	var menu := MainMenu.new()
 	runner._check(not menu.settings_button.disabled, "«Настройки» включена (#189)")
 	menu.settings_button.pressed.emit()
-	runner._check(menu.settings_page.visible and not menu.main_page.visible, "открыты настройки")
+	runner._check(menu.settings_page.visible and menu.page == "settings", "открыты настройки")
 	menu.settings_panel.keys_button.pressed.emit()
 	runner._check(menu.keys_page.visible and not menu.settings_page.visible, "открыто окно клавиш")
 	menu.show_page("settings")
 	menu.settings_panel.close_button.pressed.emit()
-	runner._check(menu.main_page.visible, "«Назад» — в главное меню")
+	runner._check(menu.page == "main" and not menu.settings_page.visible, "«Назад» — в главное меню")
 	menu.free()
 
 

@@ -144,6 +144,16 @@ def chronicle(rng):
     return seq([(bowl(E5, 1.1), 0.0, 0.7), (bowl(B4, 1.3), 0.16, 0.6)])
 
 
+def hover(rng):
+    """Наведение на пункт меню (#226): еле слышное касание пергамента — короткий мягкий шорох без удара."""
+    m = _len(0.09)
+    tt = np.linspace(0, 1, m)
+    y = noise(rng, 0.09, 2500, 7000, tilt=-1)
+    y *= np.sin(np.pi * tt) ** 3
+    y /= np.max(np.abs(y)) + 1e-12
+    return y * 0.6
+
+
 SOUNDS = {
     "click": click,
     "card_open": card_open,
@@ -154,6 +164,7 @@ SOUNDS = {
     "speed_down": speed_down,
     "map_mode": map_mode,
     "chronicle": chronicle,
+    "hover": hover,
 }
 
 
