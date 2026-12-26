@@ -53,6 +53,7 @@ const WorldListsWindow = preload("res://scripts/view/ui/world_lists_window.gd")
 const World3DView = preload("res://scripts/view/world3d/world3d_view.gd")
 const PerfTest = preload("res://scripts/view/perf_test.gd")
 const PerfResultWindow = preload("res://scripts/view/ui/perf_result_window.gd")
+const Settlements3D = preload("res://scripts/view/world3d/settlements3d.gd")
 const SHADER_MAP := preload("res://assets/shaders/world_map.gdshader")
 
 const CELL_PX := 8.0  # размер клетки карты в пикселях мира
@@ -362,7 +363,20 @@ func _ready() -> void:
 		set_view_3d(true, false)
 
 	if shot_path != "":
-		if focus in ["people", "nomads", "disaster", "settlement", "state", "capital", "chiefdom", "border"]:
+		if (
+			focus
+			in [
+				"people",
+				"nomads",
+				"disaster",
+				"settlement",
+				"settlement_other",
+				"state",
+				"capital",
+				"chiefdom",
+				"border"
+			]
+		):
 			# Люди кочуют, катаклизмы бросаются по годам: место для кадра — после прокрутки дней.
 			world.step_days(shot_days)
 			shot_days = 0
@@ -1602,6 +1616,7 @@ func _largest_settled():
 ## animals — стая волков в участке, где больше всего хищников (звери вблизи);
 ## people — самая большая родовая община, её карточка открыта;
 ## settlement — самое большое поселение (осевшая община, G3), карточка его общины открыта;
+## settlement_other — самое большое поселение другой природы и культуры (модульные дома, #246);
 ## nomads — община, перекочевавшая последней (пунктир кочевья), её карточка открыта;
 ## disaster — самый большой катаклизм этого года (засуха или холодная зима);
 ## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
@@ -1627,8 +1642,10 @@ func _focus_cell(kind: String) -> Vector2i:
 					best = e
 			if not best.is_empty():
 				return Vector2i(best["x"], best["y"])
-		"people", "settlement":
+		"people", "settlement", "settlement_other":
 			var c = people_layer.largest() if kind == "people" else _largest_settled()
+			if kind == "settlement_other":
+				c = Settlements3D.other_settled(world, c)
 			if c != null:
 				people_layer.select(c)
 				return c.cell
