@@ -19,6 +19,7 @@ const Forest3D = preload("res://scripts/view/world3d/forest3d.gd")
 const Photo = preload("res://scripts/view/world3d/photo.gd")
 const Props3D = preload("res://scripts/view/world3d/props3d.gd")
 const Settlements3D = preload("res://scripts/view/world3d/settlements3d.gd")
+const DistrictPlan = preload("res://scripts/view/world3d/district_plan.gd")
 const Kit3D = preload("res://scripts/view/world3d/kit3d.gd")
 const Plates3D = preload("res://scripts/view/world3d/plates3d.gd")
 const PaperMap = preload("res://scripts/view/world3d/paper_map.gd")
@@ -61,6 +62,7 @@ func run_all() -> void:
 	test_view_rebuild_on_clearing()
 	test_kit_houses()
 	test_kit_ruins()
+	test_districts()
 	Forest3D.clear_cache()
 	Photo.clear_cache()
 
@@ -605,4 +607,44 @@ func test_kit_ruins() -> void:
 	s.refresh(true)
 	runner._check(not s.ruins.has(st.id), "давно покинутое — руин не видно")
 	_world.people.settlements.erase(st)
+	s.free()
+
+
+## Районы в мире (#237): у деревни — план; мастерские с огнём не ближе порога к жилью и к клеткам полей,
+## которые на самом деле распаханы; дома — не на полях; у модульных домов — дороги.
+func test_districts() -> void:
+	var saved := [_village.professions, _village.techs]
+	_village.professions = {"farmer": 0.6, "potter": 0.15, "hunter": 0.15, "gatherer": 0.1}
+	_village.techs = ["farming", "pottery", "copper"]
+	var s := Settlements3D.new()
+	s.setup(_world, _relief, ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_R8)))
+	s.refresh(true)
+	var rec: Dictionary = s.records[_village.id]
+	var plan: Dictionary = rec.plan
+	runner._check(not plan.is_empty() and (s.records[_camp.id].plan as Dictionary).is_empty(), "план — у деревни")
+	var rects: Array = []
+	var m = _world.map
+	for i in m.cell_count():
+		if s.settle_bytes[i * 4] > 0:
+			rects.append(Settlements3D.cell_rect(Vector2i(i % m.width, i / m.width)))
+	runner._check(rects.size() == Settlements3D.fields_of(_village), "поля распаханы: %d" % rects.size())
+	var noisy := 0
+	var bad := 0
+	for w in plan.shops:
+		if w.trade in DistrictPlan.NOISY:
+			noisy += 1
+			bad += int(DistrictPlan.field_dist(w.p, rects) < DistrictPlan.CRAFT_FIELD_MIN)
+			for h in rec.homes:
+				bad += int((h[0] as Vector2).distance_to(w.p) < DistrictPlan.CRAFT_HOME_MIN)
+	runner._check(noisy >= 2, "мастерские с огнём в деревне: %d" % noisy)
+	runner._check(bad == 0, "мастерские с огнём — не у жилья и не у полей: нарушений %d" % bad)
+	var on_field := 0
+	for h in rec.homes:
+		on_field += int(DistrictPlan.field_dist(h[0], rects) < DistrictPlan.FIELD_KEEP)
+	runner._check(on_field == 0, "дома — не на полях")
+	s.update_kits(rec.center + Vector3(0, 40, 30), INF)
+	var kp := s.kit_plan(rec)
+	runner._check(not (kp.roads as Array).is_empty(), "у деревни дороги: %d" % kp.roads.size())
+	_village.professions = saved[0]
+	_village.techs = saved[1]
 	s.free()
