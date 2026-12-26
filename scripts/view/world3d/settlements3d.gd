@@ -9,9 +9,17 @@ extends Node3D
 ## дымки — второй меш (props: smoke.gdshader разворачивает их к камере). Перестраивается только община,
 ## у которой поменялся вид (эпоха, число домиков, клетка, столица, цвет государства) — раз в месяц мира.
 ## Издалека (дальше HOUSES_FAR) домиков не видно — остаются плашки (plates3d.gd).
+##
+## Вблизи (ближе KIT_FAR) дома осевших общин — модульные постройки (#246, kit3d.gd): у каждого поселения свои по
+## природе клетки, культуре общины (две культуры — смесь почерков), занятиям (мастерские), вере (святилище),
+## богатству двора и возрасту дома; недавно покинутые поселения — пустые дома (руины). Модульные дома строятся
+## лениво, только у поселений рядом с камерой (update_kits, не больше KIT_BUDGET_MS за кадр), и склеиваются
+## в один меш на материал на поселение; макеты остаются издалека.
 
 const Relief = preload("res://scripts/view/world3d/relief.gd")
 const Props3D = preload("res://scripts/view/world3d/props3d.gd")
+const Kit3D = preload("res://scripts/view/world3d/kit3d.gd")
+const Tex3D = preload("res://scripts/view/world3d/tex3d.gd")
 const People = preload("res://scripts/sim/people/people.gd")
 const State = preload("res://scripts/sim/people/state.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
@@ -56,6 +64,53 @@ const PLATE_LIFT := 3.5
 const PLATE_LIFT_RADIUS := 0.9
 ## Ничейные плашки (без государства).
 const NO_STATE_COLOR := Color(0.30, 0.24, 0.17)
+## Модульные постройки (#246). Размеры набора — в метрах: KIT_SCALE единиц карты на метр (дом ≈ 1 единица, как
+## макет). Ближе KIT_FAR (× дальность из настроек) — модульные дома, дальше — макеты; строятся у поселений ближе
+## KIT_FAR × KIT_BUILD_K к камере, забываются дальше KIT_FAR × KIT_DROP_K.
+const KIT_SCALE := 0.24
+const KIT_SINK := 0.3  # дом чуть утоплен (метры): на склоне не висит
+const KIT_FAR := 230.0
+const KIT_BUILD_K := 1.15
+const KIT_DROP_K := 1.7
+const KIT_WEAR_STEP := 0.2  # износ материалов крупными ступенями: дом ≈ 1 единица, мелкая разница не видна
+const KIT_BUDGET_MS := 6.0  # сколько за кадр можно строить модульные дома (хотя бы одно поселение)
+## Мастерская — на каждые WORKERS_PER_SHOP взрослых занятия, не больше MAX_SHOPS на занятие.
+const WORKERS_PER_SHOP := 6.5
+const MAX_SHOPS := 3
+const TRADES := {"hunter": "hunter", "potter": "potter", "farmer": "farmer", "herder": "herder"}  # занятие → мастерская
+const SMITH_TECH := "copper"  # знают медь — кузня
+const SHRINE_MIN_HOUSES := 4  # святилище — у поселения хотя бы из стольких домов
+const SHOP_GAP := 2.0  # мастерская не ближе к дому (единицы)
+const SHOP_RING := Vector2(0.85, 1.8)  # мастерские — у края места и за ним (доли радиуса)
+## Вторая культура общины заметна в домах, если её доля не меньше CULTURE_MIX_MIN (доля — с шагом CULTURE_STEP).
+const CULTURE_MIX_MIN := 0.15
+const CULTURE_STEP := 0.1
+## Богатство двора: верхние RICH_SHARE домов — богатые (2), нижние POOR_SHARE — бедные (0), дом правителя — 3.
+const RICH_SHARE := 0.2
+const POOR_SHARE := 0.2
+## Возраст дома (лет с постройки): меньше AGE_NEW — новый, меньше AGE_LIVED — обжитой, иначе старый. Дома у середины
+## старше: построены при основании, дальние — по мере роста.
+const AGE_NEW := 5
+const AGE_LIVED := 30
+## Покинутое поселение — пустые дома ещё RUIN_YEARS лет (если на его клетке никто не живёт).
+const RUIN_YEARS := 60
+const RUIN_HOUSES := 4
+## Природа клетки для набора построек (Kit3D.NATURE) по биому; у моря — "coast".
+const NATURE_OF_BIOME := {
+	1: "taiga",
+	2: "taiga",
+	3: "forest",
+	4: "forest",
+	5: "steppe",
+	6: "desert",
+	7: "jungle",
+	8: "mountains",
+	9: "mountains",
+	10: "coast",
+	11: "jungle",
+	12: "steppe",
+	13: "desert",
+}
 
 var world
 var relief: Relief
@@ -67,6 +122,9 @@ var records := {}  # id общины → {"key", "node", "center": Vector3, "rad
 var props_mat: ShaderMaterial
 var smoke_mat: ShaderMaterial
 var stats := {"rebuilt": 0}  # сколько раз перестроены узлы общин
+var kit: Kit3D  # набор построек (материалы общие на все поселения)
+var ruins := {}  # id поселения → {"key", "node", "center", "radius", "settlement", "kit", "kit_key"}
+var kit_stats := {"built": 0, "ms": 0.0, "max_ms": 0.0, "dropped": 0}
 var _months := -1
 var _settle_sig: Array = []  # от чего собрана картинка поселений (_update_settle)
 var _clear := {}  # клетка → доля расчистки 0…255 (поле или двор): от неё зависят деревья кусков
@@ -86,6 +144,9 @@ func setup(w, r: Relief, noise: Texture2D, view_distance := 1.0) -> void:
 	smoke_mat = ShaderMaterial.new()
 	smoke_mat.shader = SHADER_SMOKE
 	smoke_mat.set_shader_parameter("noise_tex", noise)
+	kit = Kit3D.new(r.seed_value, noise, Tex3D.noise_normal(r.seed_value + 5, 512, 0.03, 4, 5.0))
+	kit.wpos_scale = 1.0 / KIT_SCALE
+	kit.wear_step = KIT_WEAR_STEP
 
 
 ## Сколько домиков у общины из n человек: осевшая — мазанки (больше), стоянка — теснее и не больше MAX_CAMP_HOUSES.
@@ -166,6 +227,7 @@ func refresh(force := false) -> Array:
 		if rec != null and rec.key == key:
 			rec.state = st
 			rec.capital = cap
+			_refresh_kit(rec)
 			continue
 		if rec != null:
 			_drop(rec.node)
@@ -173,11 +235,16 @@ func refresh(force := false) -> Array:
 		rec.key = key
 		rec.state = st
 		records[c.id] = rec
+		_refresh_kit(rec)
 		stats.rebuilt += 1
+	var occupied := {}
 	for id in records.keys():
 		if not seen.has(id):
 			_drop(records[id].node)
 			records.erase(id)
+		else:
+			occupied[records[id].community.cell] = true
+	_refresh_ruins(occupied)
 	return _update_settle()
 
 
@@ -190,8 +257,11 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 	var radius := village_radius(houses)
 	var core := CAPITAL_CORE if cap != null else 0.0
 	var scale := HOUSE_SCALE if settled else CAMP_SCALE
-	var arrays := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
+	var arrays := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]  # жилища и дом правителя
+	var extra := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]  # знамя, тотем, частокол
 	var spots: Array = []  # [Vector2, масштаб]
+	var homes: Array = []  # жилища: [Vector2, поворот, масштаб] (по ним — модульные дома, #246)
+	var chief = null  # место дома правителя или шатра вождя (Vector2)
 	var smoke := PackedVector3Array()
 	var ground := maxf(relief.base_height(center.x, center.y), 0.0)
 	# середина: дом правителя (раннее государство) или шатёр вождя с тотемом (союз племён), знамя рядом
@@ -202,9 +272,10 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 		if p != null:
 			_put(arrays, big, p, rng.randf() * TAU, 1.0, col, 1.0)
 			spots.append([p, 1.8])
-			_put(arrays, Props3D.BANNER, p + Vector2(1.6, 0.6), 0.0, 1.0, col, 1.0)
+			chief = p
+			_put(extra, Props3D.BANNER, p + Vector2(1.6, 0.6), 0.0, 1.0, col, 1.0)
 			if not early:
-				_put(arrays, Props3D.TOTEM, p + Vector2(-1.5, 0.9), rng.randf() * TAU, 1.0, col, 1.0)
+				_put(extra, Props3D.TOTEM, p + Vector2(-1.5, 0.9), rng.randf() * TAU, 1.0, col, 1.0)
 	var tries := 0
 	while spots.size() < houses + (1 if cap != null else 0) and tries < houses * PLACE_TRIES:
 		tries += 1
@@ -225,6 +296,7 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 		# дверью к середине (как у стоянки 2D: жилища кругом от костра)
 		var yaw := atan2(center.x - p.x, center.y - p.y) - PI * 0.5 + rng.randf_range(-0.35, 0.35)
 		_put(arrays, kind, p, yaw, s, col, rng.randf_range(0.88, 1.1))
+		homes.append([p, yaw, s])
 	# частокол столицы раннего государства — кольцо кольев за крайними домиками, с проходом
 	if cap != null and cap.kind == State.KIND_EARLY:
 		var far := core
@@ -239,7 +311,7 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 				continue  # ворота
 			var p := center + Vector2(cos(a), sin(a)) * pr
 			if _dry(p):
-				_put(arrays, Props3D.POST, p, a, rng.randf_range(0.9, 1.1), col, rng.randf_range(0.9, 1.05))
+				_put(extra, Props3D.POST, p, a, rng.randf_range(0.9, 1.1), col, rng.randf_range(0.9, 1.05))
 		radius = maxf(radius, pr)
 	# дымки — над частью домиков (у стоянки — над кострищем в середине)
 	var smokes := clampi(spots.size() / SMOKE_PER_HOUSES, 1, MAX_SMOKES)
@@ -248,16 +320,19 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 		smoke.append(Vector3(p.x, maxf(relief.base_height(p.x, p.y), 0.0) + 0.6, p.y))
 	var node := Node3D.new()
 	node.name = "Community_%d" % c.id
-	if not arrays[0].is_empty():
+	for part in [[arrays, "Houses"], [extra, "Marks"]]:
+		var arr: Array = part[0]
+		if arr[0].is_empty():
+			continue
 		var mesh := ArrayMesh.new()
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
-		a[Mesh.ARRAY_VERTEX] = arrays[0]
-		a[Mesh.ARRAY_NORMAL] = arrays[1]
-		a[Mesh.ARRAY_COLOR] = arrays[2]
+		a[Mesh.ARRAY_VERTEX] = arr[0]
+		a[Mesh.ARRAY_NORMAL] = arr[1]
+		a[Mesh.ARRAY_COLOR] = arr[2]
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		var mi := MeshInstance3D.new()
-		mi.name = "Houses"
+		mi.name = part[1]
 		mi.mesh = mesh
 		mi.material_override = props_mat
 		mi.visibility_range_end = HOUSES_FAR * view_mul
@@ -272,8 +347,12 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 		"community": c,
 		"capital": cap,
 		"houses": spots.size(),
-		"triangles": arrays[0].size() / 3,
+		"triangles": (arrays[0].size() + extra[0].size()) / 3,
 		"smokes": smoke.size(),
+		"homes": homes,
+		"chief": chief,
+		"kit": null,
+		"kit_key": [],
 	}
 
 
@@ -514,6 +593,359 @@ func totals() -> Array:
 func plate_point(rec: Dictionary, relief_k: float) -> Vector3:
 	var lift: float = (PLATE_LIFT + float(rec.radius) * PLATE_LIFT_RADIUS) * lerpf(0.3, 1.0, relief_k)
 	return Vector3(rec.center.x, rec.center.y * relief_k + lift, rec.center.z)
+
+
+# =========================================================================
+# Модульные постройки (#246)
+# =========================================================================
+
+
+## Природа клетки для набора построек: по биому (NATURE_OF_BIOME), клетка у моря — "coast".
+static func nature_of(m, cell: Vector2i) -> String:
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var q: Vector2i = cell + d
+		if q.x >= 0 and q.y >= 0 and q.x < m.width and q.y < m.height and m.is_sea(q.x, q.y):
+			return "coast"
+	return str(NATURE_OF_BIOME.get(int(m.biome[m.index(cell.x, cell.y)]), "forest"))
+
+
+## Культура домов общины: [главная культура, вторая (-1 — нет), доля второй с шагом CULTURE_STEP].
+static func culture_pick(shares: Dictionary) -> Array:
+	var ids: Array = shares.keys()
+	ids.sort_custom(func(a, b): return float(shares[a]) > float(shares[b]) or (shares[a] == shares[b] and a < b))
+	if ids.is_empty():
+		return [0, -1, 0.0]
+	if ids.size() < 2 or float(shares[ids[1]]) < CULTURE_MIX_MIN:
+		return [int(ids[0]), -1, 0.0]
+	var total := float(shares[ids[0]]) + float(shares[ids[1]])
+	return [int(ids[0]), int(ids[1]), snappedf(float(shares[ids[1]]) / total, CULTURE_STEP)]
+
+
+## Главная вера общины (id) или -1.
+static func faith_pick(shares: Dictionary) -> int:
+	var best := -1
+	for id in shares:
+		if best < 0 or float(shares[id]) > float(shares[best]) or (shares[id] == shares[best] and id < best):
+			best = id
+	return int(best)
+
+
+## Мастерские общины c из houses домов (по важности: места у края может не хватить последним): святилище — если
+## есть вера и домов не меньше SHRINE_MIN_HOUSES, кузня — если знают медь, по занятиям — одна на WORKERS_PER_SHOP
+## занятых, не больше MAX_SHOPS.
+static func shops_of(c, houses: int) -> Array:
+	var out: Array = []
+	if houses >= SHRINE_MIN_HOUSES and not c.faith.is_empty():
+		out.append("priest")
+	if c.techs.has(SMITH_TECH):
+		out.append("smith")
+	for prof in TRADES:
+		var workers: float = c.adults * float(c.professions.get(prof, 0.0))
+		if workers >= 2.0:
+			for k in mini(ceili(workers / WORKERS_PER_SHOP), MAX_SHOPS):
+				out.append(TRADES[prof])
+	return out
+
+
+## Возраст дома по годам с постройки (Kit3D.AGES).
+static func age_class(years: int) -> String:
+	if years < AGE_NEW:
+		return "new"
+	return "lived" if years < AGE_LIVED else "old"
+
+
+## Возраст домов: дом у середины построен при основании (years лет назад), самый дальний — недавно.
+static func ages_for(homes: Array, center: Vector2, years: int) -> Array:
+	var order: Array = range(homes.size())
+	order.sort_custom(
+		func(a, b): return (homes[a][0] as Vector2).distance_to(center) < (homes[b][0] as Vector2).distance_to(center)
+	)
+	var out: Array = []
+	out.resize(homes.size())
+	for r in order.size():
+		out[order[r]] = age_class(int(years * (1.0 - float(r) / order.size())))
+	return out
+
+
+## Богатство домов по постоянным номерам seeds: верхние RICH_SHARE — 2, нижние POOR_SHARE — 0, прочие — 1.
+static func wealth_for(seeds: Array) -> Array:
+	var order: Array = range(seeds.size())
+	order.sort_custom(func(a, b): return (seeds[a] & 0xFFFF) < (seeds[b] & 0xFFFF))
+	var n := seeds.size()
+	var rich := int(round(n * RICH_SHARE))
+	var poor := int(round(n * POOR_SHARE))
+	var out: Array = []
+	out.resize(n)
+	for r in n:
+		out[order[r]] = 0 if r < poor else (2 if r >= n - rich else 1)
+	return out
+
+
+## Постоянный номер дома k общины (или поселения) id.
+func house_seed(id: int, k: int) -> int:
+	return absi(hash([relief.seed_value, id, k, 246]))
+
+
+## От чего зависят модульные дома общины (сменилось — перестроить); [] — у стоянок их нет.
+func kit_key(rec: Dictionary) -> Array:
+	var c = rec.community
+	if c.settlement == null:
+		return []
+	var years := maxi(world.calendar.year() - int(c.settlement.founded_year), 0)
+	var center := Vector2(rec.center.x, rec.center.z)
+	return [
+		nature_of(world.map, c.cell),
+		culture_pick(c.culture),
+		faith_pick(c.faith),
+		shops_of(c, rec.homes.size()),
+		ages_for(rec.homes, center, years),
+		age_class(years),
+	]
+
+
+## Почерк строителей по выбору culture_pick (номер культуры — со seed мира: у разных миров разные почерки).
+func kit_culture(pick: Array) -> Dictionary:
+	var a := Kit3D.culture(_culture_no(int(pick[0])))
+	if int(pick[1]) < 0:
+		return a
+	return Kit3D.mix(a, Kit3D.culture(_culture_no(int(pick[1]))), float(pick[2]), relief.seed_value)
+
+
+func _culture_no(id: int) -> int:
+	return absi(hash([relief.seed_value, id])) % 100000
+
+
+## Что строить (по kit_key записи): {"nature", "culture", "houses": [{recipe, p, yaw}], "shops": [{trade, cult,
+## age, p, yaw, seed}]}. Детерминированно: тот же мир — те же дома.
+func kit_plan(rec: Dictionary) -> Dictionary:
+	var key: Array = rec.kit_key
+	var nature: String = key[0]
+	var cult := kit_culture(key[1])
+	var center := Vector2(rec.center.x, rec.center.z)
+	var id: int = rec.get("id", rec.community.id if rec.get("community") != null else 0)
+	var homes: Array = rec.homes
+	var seeds: Array = []
+	for k in homes.size():
+		seeds.append(house_seed(id, k))
+	var ruin: bool = rec.get("ruin", false)
+	var wealth := wealth_for(seeds)
+	var ages: Array = key[4]
+	var houses: Array = []
+	for k in homes.size():
+		var r := Kit3D.recipe(nature, cult, wealth[k], "abandoned" if ruin else ages[k], seeds[k])
+		houses.append({"recipe": r, "p": homes[k][0], "yaw": _kit_yaw(center, homes[k][0], seeds[k])})
+	if rec.get("chief") != null:
+		var r := Kit3D.recipe(nature, cult, 3, key[5], house_seed(id, -1))
+		r["addons"].erase("banner")  # знамя — цвета государства (макет, Marks)
+		houses.append({"recipe": r, "p": rec.chief, "yaw": _kit_yaw(center, rec.chief, house_seed(id, -1))})
+	var shops: Array = []
+	if not ruin:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = house_seed(id, -2)
+		var taken: Array = []
+		for h in homes:
+			taken.append(h[0])
+		if rec.get("chief") != null:
+			taken.append(rec.chief)
+		var placed: Array = []
+		for trade in key[3]:
+			var p = _shop_spot(center, float(rec.radius), taken, placed, rng)
+			if p == null:
+				continue
+			placed.append(p)
+			var c2 := cult
+			if trade == "priest":
+				c2 = cult.duplicate(true)
+				c2["faith"] = Kit3D.FAITHS[posmod(int(key[2]), Kit3D.FAITHS.size())]
+			var sd := house_seed(id, 1000 + shops.size())
+			shops.append({"trade": trade, "cult": c2, "age": key[5], "p": p, "yaw": rng.randf() * TAU, "seed": sd})
+	return {"nature": nature, "culture": cult, "houses": houses, "shops": shops}
+
+
+## Поворот модульного дома: дверью (+x дома) к середине поселения, с небольшим разбросом.
+static func _kit_yaw(center: Vector2, p: Vector2, seed_value: int) -> float:
+	var to_c := (center - p).normalized() if center.distance_to(p) > 0.1 else Vector2(0, 1)
+	return atan2(-to_c.y, to_c.x) + (float(seed_value % 1000) / 1000.0 - 0.5) * 0.4
+
+
+## Место мастерской у края места поселения: суша, не ближе SHOP_GAP к домам и мастерским; null — не нашлось.
+func _shop_spot(center: Vector2, radius: float, taken: Array, placed: Array, rng: RandomNumberGenerator):
+	for t in PLACE_TRIES * 2:
+		var a := rng.randf() * TAU
+		var p := center + Vector2(cos(a), sin(a)) * radius * rng.randf_range(SHOP_RING.x, SHOP_RING.y)
+		if not _dry(p):
+			continue
+		var ok := true
+		for q in taken:
+			ok = ok and (q as Vector2).distance_to(p) >= SHOP_GAP
+		for q in placed:
+			ok = ok and (q as Vector2).distance_to(p) >= SHOP_GAP * 1.3
+		if ok:
+			return p
+	return null
+
+
+## Ключ модульных домов записи сменился — забыть старые дома (построятся заново, когда камера будет рядом).
+func _refresh_kit(rec: Dictionary) -> void:
+	var k := kit_key(rec)
+	if k == rec.kit_key:
+		return
+	rec.kit_key = k
+	_drop_kit(rec)
+
+
+func _drop_kit(rec: Dictionary) -> void:
+	if rec.kit == null:
+		return
+	_drop(rec.kit)
+	rec.kit = null
+	kit_stats.dropped += 1
+	var houses = rec.node.get_node_or_null("Houses")
+	if houses != null:
+		houses.visibility_range_begin = 0.0
+
+
+## Недавно покинутые поселения (не дольше RUIN_YEARS, на клетке никто не живёт) — пустые дома без макетов.
+func _refresh_ruins(occupied: Dictionary) -> void:
+	var year: int = world.calendar.year()
+	var seen := {}
+	for st in world.people.settlements:
+		if st.alive or year - int(st.abandoned_year) > RUIN_YEARS or occupied.has(st.cell):
+			continue
+		seen[st.id] = true
+		if not ruins.has(st.id):
+			ruins[st.id] = _ruin(st)
+	for id in ruins.keys():
+		if not seen.has(id):
+			_drop(ruins[id].node)
+			ruins.erase(id)
+
+
+func _ruin(st) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([relief.seed_value, st.id, 2460])
+	var center := (Vector2(st.cell) + Vector2(0.5, 0.5)) * Relief.CELL
+	var radius := village_radius(RUIN_HOUSES)
+	var homes: Array = []
+	for t in RUIN_HOUSES * PLACE_TRIES:
+		if homes.size() >= RUIN_HOUSES:
+			break
+		var a := rng.randf() * TAU
+		var p := center + Vector2(cos(a), sin(a)) * radius * sqrt(rng.randf())
+		var ok := _dry(p)
+		for h in homes:
+			ok = ok and (h[0] as Vector2).distance_to(p) >= HOUSE_GAP * HOUSE_SCALE.y
+		if ok:
+			homes.append([p, 0.0, 1.0])
+	var c = world.people.community_by_id(st.community_id)
+	var node := Node3D.new()
+	node.name = "Ruin_%d" % st.id
+	add_child(node)
+	var pick := culture_pick(c.culture) if c != null else [0, -1, 0.0]
+	return {
+		"id": 100000 + int(st.id),
+		"ruin": true,
+		"settlement": st,
+		"node": node,
+		"center": Vector3(center.x, maxf(relief.base_height(center.x, center.y), 0.0), center.y),
+		"radius": radius,
+		"homes": homes,
+		"chief": null,
+		"kit": null,
+		"kit_key": [nature_of(world.map, st.cell), pick, -1, [], [], "old"],
+	}
+
+
+## Модульные дома у поселений рядом с камере cam: строить ближние (ближайшие — первыми, пока не кончится
+## budget_ms за кадр; хотя бы одно поселение), забывать дальние. Возвращает, сколько поселений построено.
+func update_kits(cam: Vector3, budget_ms := KIT_BUDGET_MS) -> int:
+	var near := KIT_FAR * KIT_BUILD_K * view_mul
+	var far := KIT_FAR * KIT_DROP_K * view_mul
+	var todo: Array = []
+	for rec in _kit_records():
+		var d := cam.distance_to(rec.center)
+		if rec.kit != null and d > far:
+			_drop_kit(rec)
+		elif rec.kit == null and d < near and not rec.kit_key.is_empty():
+			todo.append([d, rec])
+	if todo.is_empty():
+		return 0
+	todo.sort_custom(func(a, b): return a[0] < b[0])
+	var t0 := Time.get_ticks_usec()
+	var n := 0
+	for item in todo:
+		if n > 0 and (Time.get_ticks_usec() - t0) / 1000.0 > budget_ms:
+			break
+		_build_kit(item[1])
+		n += 1
+	return n
+
+
+## Есть ли поселения рядом с камерой без модульных домов (для снимка: ждать, пока false).
+func kits_pending(cam: Vector3) -> bool:
+	var near := KIT_FAR * KIT_BUILD_K * view_mul
+	for rec in _kit_records():
+		if rec.kit == null and not rec.kit_key.is_empty() and cam.distance_to(rec.center) < near:
+			return true
+	return false
+
+
+func _kit_records() -> Array:
+	return records.values() + ruins.values()
+
+
+## Собрать модульные дома записи: дома и мастерские по плану, склейка по материалам, дальность видимости.
+func _build_kit(rec: Dictionary) -> void:
+	var t0 := Time.get_ticks_usec()
+	var plan := kit_plan(rec)
+	var center := Vector2(rec.center.x, rec.center.z)
+	var village := Node3D.new()
+	village.name = "Kit"
+	village.position = Vector3(center.x, 0.0, center.y)
+	village.scale = Vector3.ONE * KIT_SCALE
+	for h in plan.houses:
+		kit.build(village, h.recipe, _kit_pos(center, h.p), h.yaw)
+	for w in plan.shops:
+		kit.workshop(village, w.trade, w.cult, plan.nature, w.age, _kit_pos(center, w.p), w.yaw, w.seed)
+	var parts := Kit3D.merge(village)
+	var tri := 0
+	for ch in village.get_children():
+		if ch is MeshInstance3D:
+			ch.visibility_range_end = KIT_FAR * view_mul
+			tri += (ch as MeshInstance3D).mesh.surface_get_array_len(0) / 3
+		else:
+			village.remove_child(ch)
+			ch.free()  # пустые узлы домов (детали уже склеены)
+	rec.node.add_child(village)
+	rec.kit = village
+	rec["kit_parts"] = parts
+	rec["kit_triangles"] = tri
+	var houses = rec.node.get_node_or_null("Houses")
+	if houses != null:
+		houses.visibility_range_begin = KIT_FAR * view_mul
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	kit_stats.built += 1
+	kit_stats.ms += ms
+	kit_stats.max_ms = maxf(kit_stats.max_ms, ms)
+
+
+## Место дома в метрах набора относительно середины поселения (земля под домом, чуть утоплен).
+func _kit_pos(center: Vector2, p: Vector2) -> Vector3:
+	var y := relief.base_height(p.x, p.y) / KIT_SCALE - KIT_SINK
+	return Vector3((p.x - center.x) / KIT_SCALE, y, (p.y - center.y) / KIT_SCALE)
+
+
+## Сколько модульных домов сейчас: [поселений, частей (вызовов отрисовки), треугольников].
+func kit_totals() -> Array:
+	var n := 0
+	var parts := 0
+	var tri := 0
+	for rec in _kit_records():
+		if rec.kit != null:
+			n += 1
+			parts += int(rec.get("kit_parts", 0))
+			tri += int(rec.get("kit_triangles", 0))
+	return [n, parts, tri]
 
 
 static func _drop(node: Node) -> void:

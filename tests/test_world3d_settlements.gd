@@ -19,6 +19,7 @@ const Forest3D = preload("res://scripts/view/world3d/forest3d.gd")
 const Photo = preload("res://scripts/view/world3d/photo.gd")
 const Props3D = preload("res://scripts/view/world3d/props3d.gd")
 const Settlements3D = preload("res://scripts/view/world3d/settlements3d.gd")
+const Kit3D = preload("res://scripts/view/world3d/kit3d.gd")
 const Plates3D = preload("res://scripts/view/world3d/plates3d.gd")
 const PaperMap = preload("res://scripts/view/world3d/paper_map.gd")
 const World3DView = preload("res://scripts/view/world3d/world3d_view.gd")
@@ -58,6 +59,8 @@ func run_all() -> void:
 	test_name_curve()
 	test_view_pick_and_political()
 	test_view_rebuild_on_clearing()
+	test_kit_houses()
+	test_kit_ruins()
 	Forest3D.clear_cache()
 	Photo.clear_cache()
 
@@ -446,3 +449,160 @@ func test_view_rebuild_on_clearing() -> void:
 	cam.free()
 	layer.overlay.free()
 	layer.free()
+
+
+## Рецепты домов деревни без построек (для сравнения): природа, план, стены, крыша, богатство, возраст, узор.
+static func _recipes(plan: Dictionary) -> Array:
+	var out: Array = []
+	for h in plan.houses:
+		var r: Dictionary = h.recipe
+		out.append([r.nature, r.plan, r.wall, r.roof, r.roof_mat, r.wealth, r.age, r.pattern, r.ridge, h.p])
+	for w in plan.shops:
+		out.append([w.trade, w.p])
+	return out
+
+
+## Модульные дома (#246): рецепты из данных общины детерминированы (тот же мир — те же дома); другая культура
+## и другая природа — другие дома; две культуры — смесь почерков; мастерские по занятиям, святилище по вере;
+## дома строятся только рядом с камерой (макеты вблизи прячутся) и забываются вдали.
+func test_kit_houses() -> void:
+	var saved := [_village.culture, _village.faith, _village.professions, _village.techs]
+	_village.culture = {0: 1.0}
+	_village.faith = {2: 1.0}
+	_village.professions = {"farmer": 0.7, "potter": 0.1, "gatherer": 0.2}
+	_village.techs = ["farming", "pottery", "copper"]
+	_village.settlement.founded_year = _world.calendar.year() - 120
+	var noise := ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_R8))
+	var s := Settlements3D.new()
+	s.setup(_world, _relief, noise)
+	s.refresh(true)
+	var rec: Dictionary = s.records[_village.id]
+	runner._check(not rec.kit_key.is_empty(), "у деревни земледельцев — модульные дома")
+	runner._check((s.records[_camp.id].kit_key as Array).is_empty(), "у стоянки — макеты (модульных домов нет)")
+	var plan := s.kit_plan(rec)
+	runner._check(plan.houses.size() == rec.homes.size(), "модульный дом на каждое жилище: %d" % plan.houses.size())
+	var trades: Array = []
+	for w in plan.shops:
+		trades.append(w.trade)
+	runner._check(
+		trades.has("farmer") and trades.has("potter") and trades.has("smith") and trades.has("priest"),
+		"мастерские по занятиям, кузня по меди, святилище по вере: %s" % str(trades)
+	)
+	runner._check(not trades.has("hunter"), "нет охотников — нет и охотничьей мастерской")
+	var shrine_faith := ""
+	for w in plan.shops:
+		if w.trade == "priest":
+			shrine_faith = w.cult.faith
+	runner._check(shrine_faith == Kit3D.FAITHS[2 % Kit3D.FAITHS.size()], "святилище — по вере общины")
+	var wealth := {}
+	var ages := {}
+	for h in plan.houses:
+		wealth[h.recipe.wealth] = true
+		ages[h.recipe.age] = true
+	runner._check(wealth.has(0) and wealth.has(1) and wealth.has(2), "дворы бедные, обычные и богатые")
+	runner._check(ages.has("old") and ages.size() >= 2, "дома разного возраста: %s" % str(ages.keys()))
+	# тот же мир — те же дома (и в другом экземпляре отображения)
+	var s2 := Settlements3D.new()
+	s2.setup(_world, _relief, noise)
+	s2.refresh(true)
+	var same := _recipes(s2.kit_plan(s2.records[_village.id])) == _recipes(plan)
+	runner._check(same, "рецепты домов детерминированы: тот же мир — те же дома")
+	s2.free()
+	# другая культура — другой почерк; другая природа — другие материалы
+	_village.culture = {7: 1.0}
+	s.refresh(true)
+	runner._check(rec.kit_key[1][0] == 7, "сменилась культура — сменился ключ модульных домов")
+	var plan_b := s.kit_plan(rec)
+	runner._check(_recipes(plan_b) != _recipes(plan), "другая культура — другие дома")
+	var walls := {}
+	for nature in ["taiga", "desert", "steppe", "mountains"]:
+		rec.kit_key[0] = nature
+		var kinds := {}
+		for h in s.kit_plan(rec).houses:
+			kinds[h.recipe.wall] = true
+		walls[nature] = kinds.keys()
+	runner._check(
+		(
+			walls.taiga.has("logs")
+			and walls.desert.has("adobe")
+			and walls.steppe.has("felt")
+			and walls.mountains.has("stone")
+		),
+		"природа — материалы: тайга брёвна, пустыня саман, степь войлок, горы камень"
+	)
+	# две культуры — смесь почерков
+	_village.culture = {0: 0.6, 7: 0.4}
+	s.refresh(true)
+	runner._check(rec.kit_key[1][1] == 7, "вторая культура общины заметна в домах")
+	runner._check(not (s.kit_culture(rec.kit_key[1]).mix as Array).is_empty(), "две культуры — смешанный почерк")
+	_village.culture = {0: 0.95, 7: 0.05}
+	runner._check(Settlements3D.culture_pick(_village.culture)[1] == -1, "малая примесь культуры не видна")
+	runner._check(Settlements3D.nature_of(_world.map, _village.cell) != "", "природа клетки по биому")
+	# строятся только рядом с камерой
+	var near: Vector3 = rec.center + Vector3(0, 40, 30)
+	runner._check(s.kits_pending(near), "камера рядом — модульные дома ещё не построены")
+	s.update_kits(rec.center + Vector3(5000, 0, 0))
+	runner._check(rec.kit == null, "камера далеко — модульные дома не строятся")
+	s.update_kits(near, INF)
+	runner._check(rec.kit != null and not s.kits_pending(near), "камера рядом — модульные дома построены")
+	var parts: int = rec.get("kit_parts", 0)
+	var houses_mi := (rec.node as Node3D).get_node("Houses") as MeshInstance3D
+	runner._check(parts > 0 and rec.kit.get_child_count() == parts, "один меш на материал на поселение: %d" % parts)
+	runner._check(
+		int(rec.kit_triangles) > 1000, "у модульных домов есть подробности: %d треугольников" % rec.kit_triangles
+	)
+	runner._check(
+		houses_mi.visibility_range_begin == Settlements3D.KIT_FAR and s.kit_totals()[0] >= 1,
+		"вблизи макеты прячутся за модульными домами"
+	)
+	var bounds_ok := true
+	var c2 := Vector2(rec.center.x, rec.center.z)
+	for ch in rec.kit.get_children():
+		var box: AABB = (ch as MeshInstance3D).get_aabb()
+		var far := maxf(box.position.length(), box.end.length()) * Settlements3D.KIT_SCALE
+		bounds_ok = bounds_ok and far < float(rec.radius) * 2.5 + 4.0
+	runner._check(bounds_ok, "модульные дома — в месте поселения")
+	runner._check(c2.distance_to(Vector2(rec.kit.position.x, rec.kit.position.z)) < 0.01, "дома — у середины места")
+	s.update_kits(rec.center + Vector3(5000, 0, 0))
+	runner._check(
+		rec.kit == null and houses_mi.visibility_range_begin == 0.0, "камера ушла — дома забыты, макеты видны"
+	)
+	_village.culture = saved[0]
+	_village.faith = saved[1]
+	_village.professions = saved[2]
+	_village.techs = saved[3]
+	s.free()
+
+
+## Покинутое поселение (#246): пустые модульные дома ещё RUIN_YEARS лет, потом исчезают; на занятой клетке руин нет.
+func test_kit_ruins() -> void:
+	var st := Settlement.new()
+	st.id = 9100
+	st.cell = Vector2i(-1, -1)
+	for d in range(3, 10):  # сухая клетка рядом со стоянкой (дома руин — на суше)
+		for q in [_camp.cell + Vector2i(d, 0), _camp.cell + Vector2i(-d, 0), _camp.cell + Vector2i(0, d)]:
+			var p := (Vector2(q) + Vector2(0.5, 0.5)) * Relief.CELL
+			if st.cell.x < 0 and _relief.base_height(p.x, p.y) > 1.5 and _relief.river_dist_at(p.x, p.y) > 8.0:
+				st.cell = q
+	runner._check(st.cell.x >= 0, "рядом со стоянкой есть сухая клетка для руин")
+	st.alive = false
+	st.community_id = _village.id
+	st.abandoned_year = _world.calendar.year() - 3
+	_world.people.settlements.append(st)
+	var noise := ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_R8))
+	var s := Settlements3D.new()
+	s.setup(_world, _relief, noise)
+	s.refresh(true)
+	runner._check(s.ruins.has(st.id), "недавно покинутое поселение — руины")
+	var ruin: Dictionary = s.ruins.get(st.id, {})
+	if not ruin.is_empty():
+		var plan := s.kit_plan(ruin)
+		var empty: bool = plan.shops.is_empty() and not plan.houses.is_empty()
+		for h in plan.houses:
+			empty = empty and h.recipe.age == "abandoned"
+		runner._check(empty, "в руинах — пустые дома без мастерских: %d" % plan.houses.size())
+	st.abandoned_year = _world.calendar.year() - Settlements3D.RUIN_YEARS - 1
+	s.refresh(true)
+	runner._check(not s.ruins.has(st.id), "давно покинутое — руин не видно")
+	_world.people.settlements.erase(st)
+	s.free()
