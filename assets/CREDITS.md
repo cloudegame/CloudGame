@@ -75,13 +75,14 @@
 | `textures/pine_bark_*` | кора елей | https://polyhaven.com/a/pine_bark |
 | `textures/bark_brown_02_*` | кора лиственных | https://polyhaven.com/a/bark_brown_02 |
 | `textures/mud_forest_*` | болото | https://polyhaven.com/a/mud_forest |
+| `textures/sparse_grass_*` | трава вблизи (поселение вблизи, #219), дёрн землянки (#230) | https://polyhaven.com/a/sparse_grass |
+| `textures/brown_mud_02_*` | утоптанная земля, тропы (поселение вблизи, #219; постройки, #230) | https://polyhaven.com/a/brown_mud_02 |
+| `textures/farm_soil_*` | пашня, делянки (поселение вблизи) | https://polyhaven.com/a/farm_soil |
 | `textures/thatch_roof_angled_*` | солома крыш (постройки, #230) | https://polyhaven.com/a/thatch_roof_angled |
 | `textures/clay_plaster_*` | глиняные стены мазанок (#230) | https://polyhaven.com/a/clay_plaster |
 | `textures/wooden_rough_planks_*` | бревна сруба (#230) | https://polyhaven.com/a/wooden_rough_planks |
 | `textures/wood_planks_grey_*` | доски: двери, фронтоны (#230) | https://polyhaven.com/a/wood_planks_grey |
 | `textures/rock_face_*` | камень построек (#230) | https://polyhaven.com/a/rock_face |
-| `textures/sparse_grass_*` | дёрн землянки (#230) | https://polyhaven.com/a/sparse_grass |
-| `textures/brown_mud_02_*` | утоптанная земля (#230) | https://polyhaven.com/a/brown_mud_02 |
 | `textures/castle_wall_slates_*` | сухая кладка из сланца: горные дома (модульные постройки, #246) | https://polyhaven.com/a/castle_wall_slates |
 | `textures/clay_block_wall_*` | саман — сырцовый кирпич: дома пустыни (#246) | https://polyhaven.com/a/clay_block_wall |
 | `textures/hessian_230_*` | грубая ткань, войлок юрт (#246) | https://polyhaven.com/a/hessian_230 |

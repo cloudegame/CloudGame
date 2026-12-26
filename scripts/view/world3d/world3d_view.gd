@@ -13,6 +13,12 @@ extends Node3D
 ## политический режим (клавиша M, как в 2D) — заливка государств и светящиеся границы в шейдере рельефа;
 ## клик левой кнопкой — луч от камеры до рельефа: плашка → поселение у точки → государство клетки
 ## (в политическом режиме) — сигнал picked, карточку открывает world_view.gd (те же, что в 2D).
+## Поселение вблизи (#219, settlement_close.gd): колесо к себе на самом крупном масштабе над поселением —
+## облака закрывают экран (veil.gdshader, как в пробе 3D), за ними — поселение вблизи, построенное из данных
+## общины, в метрах (масштабы карты и поселения различаются в тысячи раз — поэтому облака, а не полёт);
+## колесо от себя на самом дальнем виде поселения (или Esc) — обратно через облака к карте. Вблизи: колесо —
+## ближе/дальше, правая кнопка или стрелки — сдвиг, средняя кнопка или Q/R — поворот. Свет — по часу (set_darkness).
+## Звук: слои по высоте камеры над землёй (audio_height_m, HeightMix в world_view.gd).
 ## Только отображение: мир (scripts/sim) только читается.
 
 signal picked(community, state)  # клик по карте: община, иначе государство (политический режим), иначе оба null
@@ -26,12 +32,14 @@ const Lighting3D = preload("res://scripts/view/world3d/lighting3d.gd")
 const PaperMap = preload("res://scripts/view/world3d/paper_map.gd")
 const Settlements3D = preload("res://scripts/view/world3d/settlements3d.gd")
 const Plates3D = preload("res://scripts/view/world3d/plates3d.gd")
+const SettlementClose = preload("res://scripts/view/world3d/settlement_close.gd")
 const StateLayer = preload("res://scripts/view/state_layer.gd")
 const MapMarks = preload("res://scripts/view/ui/map_marks.gd")
 const SHADER_TERRAIN := preload("res://assets/shaders/world3d/terrain.gdshader")
 const SHADER_SEA := preload("res://assets/shaders/world3d/sea.gdshader")
 const SHADER_RIVER := preload("res://assets/shaders/world3d/river.gdshader")
 const SHADER_LAKE := preload("res://assets/shaders/world3d/lake.gdshader")
+const SHADER_VEIL := preload("res://assets/shaders/world3d/veil.gdshader")
 
 const FOV := 40.0
 ## Наклон камеры (градусы от горизонта): вблизи — под углом, как в пробе; вдали — почти сверху (карта).
@@ -69,6 +77,22 @@ const PICK_MIN := 1.5  # и не меньше стольких единиц ре
 const HIT_STEPS := 400  # шагов луча до рельефа (клик)
 const PLATES_CAPITALS_ONLY := 0.5  # бумага непрозрачнее этого — плашки только у столиц (названия — на бумаге)
 const PLATE_MARGIN := 40.0  # плашки, чья точка за краем экрана дальше этого (пиксели), не считаются
+## Поселение вблизи (#219): к нему спускаются колесом на самом крупном масштабе, если середина экрана или курсор —
+## не дальше ENTER_TOL единиц от места поселения (сверх его радиуса). Облака закрывают за VEIL_TIME секунд,
+## расходятся за столько же; пока закрываются над картой, камера опускается до DIVE_K расстояния.
+const ENTER_TOL := 6.0
+const VEIL_TIME := 0.75
+const DIVE_K := 0.45
+## Камера вблизи (метры): расстояние до точки взгляда — от и до, начальное; наклон (градусы) — у ближнего и
+## дальнего; точка взгляда — не дальше CLOSE_PAN от костра.
+const CLOSE_DIST := Vector2(9.0, 85.0)
+const CLOSE_START := 30.0
+const CLOSE_PITCH := Vector2(16.0, 42.0)
+const CLOSE_PAN := 80.0
+const CLOSE_PAN_SPEED := 0.9  # доля расстояния камеры в секунду (стрелки)
+const CLOSE_FOV := 50.0
+## Звук над картой: метров на единицу высоты камеры (клетка карты — десятки километров; HeightMix — до 3 км).
+const AUDIO_M_PER_UNIT := 30.0
 
 var world
 var relief := Relief.new()
@@ -106,6 +130,13 @@ var max_jobs := 2
 var stats := {"built": 0, "build_ms": 0.0, "build_max_ms": 0.0, "trees": 0}
 var coarse_first := true  # пустой кусок сначала строится грубо (в игре: быстрее закрыть дыру)
 var apply_budget_ms := APPLY_BUDGET_MS
+var close: SettlementClose  # поселение вблизи (#219) или null — показана карта
+var close_dist := CLOSE_START
+var close_look := Vector3.ZERO
+var darkness := 0.0  # темнота по часу (0 — день, 1 — ночь): свет поселения вблизи
+var veil: ColorRect  # облака перехода
+var veil_mat: ShaderMaterial
+var veil_amount := 0.0
 var _frame := 0
 var _settle_dirty := {}  # кусок → settle_version, при которой в нём сменилась расчистка
 var _fit_map_px := Vector2.ZERO  # размер 2D-карты для paper_full (set_fit)
@@ -115,6 +146,9 @@ var _wanted := {}  # Vector2i → нужная детализация (посл�
 var _wanted_view := []  # камера, для которой посчитан _wanted (камера стоит — кадр не пересчитываем)
 var _press := Vector2(-1, -1)  # где нажата левая кнопка (клик — если отпущена рядом)
 var _plates_key := []  # для чего разложены плашки
+var _veil_dir := 0  # 1 — облака закрываются, -1 — расходятся, 0 — их нет
+var _enter_target = null  # к какой общине спускаемся (null — поднимаемся к карте)
+var _dive := 1.0  # множитель расстояния камеры карты (спуск в облака)
 
 
 ## world — GameWorld, data — MapData карты мира, state_layer — слой государств (для бумажной карты),
@@ -141,6 +175,19 @@ func setup(w, data, p_state_layer, camera2d, world_cell_px: float, view_distance
 	plates = Plates3D.new()
 	plates_layer.add_child(plates)
 	add_child(plates_layer)
+	var veil_layer := CanvasLayer.new()
+	veil_layer.name = "Veil"
+	veil_layer.layer = 3  # облака перехода закрывают и панели
+	veil = ColorRect.new()
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil_mat = ShaderMaterial.new()
+	veil_mat.shader = SHADER_VEIL
+	veil_mat.set_shader_parameter("noise_tex", noise_tex)
+	veil.material = veil_mat
+	veil.visible = false
+	veil_layer.add_child(veil)
+	add_child(veil_layer)
 	_build_sea()
 	paper = PaperMap.new()
 	paper.setup(w, data, relief, p_state_layer)
@@ -304,6 +351,14 @@ static func lod_for(dist: float, mul := 1.0) -> int:
 ## Кадр: управление с клавиатуры, перелёт, камера, куски.
 func update(delta: float) -> void:
 	_frame += 1
+	if _veil_dir != 0:
+		_step_veil(delta)
+	if close != null:
+		_keys_close(delta)
+		_apply_close_camera()
+		close.set_darkness(darkness)
+		close.update(delta)
+		return
 	_keys(delta)
 	if cam2d.fly_target != null:
 		cam2d.fly_step(delta)
@@ -339,6 +394,8 @@ func _keys(delta: float) -> void:
 ## Мышь: колесо — масштаб к точке под курсором, правая кнопка — двигать, средняя — поворот.
 ## true — событие обработано.
 func handle_input(event: InputEvent) -> bool:
+	if close != null or _veil_dir != 0:
+		return _close_input(event)
 	if event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
@@ -503,6 +560,11 @@ func update_plates() -> void:
 ## Масштаб в factor раз к точке экрана screen_pos (точка земли под курсором остаётся под курсором).
 func zoom_at(screen_pos: Vector2, factor: float) -> void:
 	cam2d.fly_target = null
+	if factor > 1.0 and cam2d.zoom.x >= cam2d.zoom_max * 0.999:
+		var c = enter_candidate(screen_pos)
+		if c != null:
+			begin_enter(c)
+			return
 	var before = ground_hit(screen_pos)
 	var z := clampf(cam2d.zoom.x * factor, cam2d.zoom_min, cam2d.zoom_max)
 	cam2d.zoom = Vector2(z, z)
@@ -544,6 +606,8 @@ func ground_hit(screen_pos: Vector2):
 
 ## Клетка мира под точкой экрана (для панели сведений) или (-1, -1).
 func cell_at_screen(screen_pos: Vector2) -> Vector2i:
+	if close != null:
+		return close.community.cell
 	var p = ground_hit(screen_pos)
 	if p == null:
 		return Vector2i(-1, -1)
@@ -552,7 +616,7 @@ func cell_at_screen(screen_pos: Vector2) -> Vector2i:
 
 ## Камера по 2D-камере: точка взгляда, расстояние, наклон и поворот; бумага и высота рельефа.
 func _apply_camera(delta: float) -> void:
-	distance = distance_for_zoom(cam2d.zoom.x)
+	distance = distance_for_zoom(cam2d.zoom.x) * _dive
 	relief_k = relief_for(distance, paper_full)
 	paper_alpha = paper_alpha_for(distance, paper_full)
 	var p: Vector2 = cam2d.position / cell_px * Relief.CELL
@@ -816,29 +880,250 @@ func summary() -> String:
 		by_lod[chunks[key].lod] += 1
 	return (
 		(
-			"кусков %d (по детализации %s), деревьев %d, построено %d за %.0f мс (самый долгий %.0f мс), "
-			+ "подготовка %d мс, плиток эрозии %d за %.0f мс; поселений %d (треугольников построек %d, дымков %d), плашек %d; "
-			+ "модульные дома (#246): поселений %d, частей %d, треугольников %d, собрано %d за %.0f мс (самое долгое %.0f мс)"
+			(
+				"кусков %d (по детализации %s), деревьев %d, построено %d за %.0f мс (самый долгий %.0f мс), "
+				+ "подготовка %d мс, плиток эрозии %d за %.0f мс; поселений %d (треугольников построек %d, дымков %d), плашек %d; "
+				+ "модульные дома (#246): поселений %d, частей %d, треугольников %d, собрано %d за %.0f мс (самое долгое %.0f мс)"
+			)
+			% [
+				chunks.size(),
+				str(Array(by_lod)),
+				stats.trees,
+				stats.built,
+				stats.build_ms,
+				stats.build_max_ms,
+				int(stats.get("setup_ms", 0)),
+				relief.erosion.tiles_built,
+				relief.erosion.build_ms,
+				settlements.records.size(),
+				settlements.totals()[0],
+				settlements.totals()[1],
+				plates.shown.size(),
+				settlements.kit_totals()[0],
+				settlements.kit_totals()[1],
+				settlements.kit_totals()[2],
+				settlements.kit_stats.built,
+				settlements.kit_stats.ms,
+				settlements.kit_stats.max_ms,
+			]
+		)
+		+ ("" if close == null else "; вблизи: " + close_summary())
+	)
+
+
+# --- поселение вблизи (#219) -----------------------------------------------
+
+
+## К какому поселению спуститься колесом из точки экрана: под курсором (плашка или место), иначе у середины
+## экрана; null — ни одного рядом.
+func enter_candidate(screen_pos: Vector2):
+	var hit := pick_at(screen_pos)
+	if hit[0] != null:
+		return hit[0]
+	var points: Array = []
+	var radii: Array = []
+	var list: Array = []
+	for id in settlements.records:
+		var rec: Dictionary = settlements.records[id]
+		points.append(Vector2(rec.center.x, rec.center.z))
+		radii.append(rec.radius)
+		list.append(rec.community)
+	for p in [terrain_hit(screen_pos), Vector3(look.x, 0, look.z)]:
+		if p == null:
+			continue
+		var k := Settlements3D.pick_index(points, radii, Vector2(p.x, p.z), ENTER_TOL)
+		if k >= 0:
+			return list[k]
+	return null
+
+
+## Спуститься к общине c через облака.
+func begin_enter(c) -> void:
+	_enter_target = c
+	_veil_dir = 1
+	veil.visible = true
+
+
+## Подняться к карте через облака.
+func begin_leave() -> void:
+	if close == null:
+		return
+	_enter_target = null
+	_veil_dir = 1
+	veil.visible = true
+
+
+## Облака: закрываются → смена сцены → расходятся.
+func _step_veil(delta: float) -> void:
+	veil_amount = clampf(veil_amount + _veil_dir * delta / VEIL_TIME, 0.0, 1.0)
+	if _veil_dir > 0 and close == null:
+		_dive = lerpf(1.0, DIVE_K, smoothstep(0.0, 1.0, veil_amount))
+	elif _veil_dir > 0:
+		close_dist = minf(close_dist * (1.0 + delta * 1.5), CLOSE_DIST.y * 1.6)
+	if veil_amount >= 1.0 and _veil_dir > 0:
+		if _enter_target != null:
+			enter_now(_enter_target)
+		else:
+			leave_now()
+		_veil_dir = -1
+	elif veil_amount <= 0.0 and _veil_dir < 0:
+		_veil_dir = 0
+	veil_mat.set_shader_parameter("amount", veil_amount)
+	veil.visible = veil_amount > 0.0
+
+
+## Сразу (без облаков) показать поселение вблизи общины c.
+func enter_now(c) -> void:
+	if close != null:
+		_drop(close)
+	var t0 := Time.get_ticks_msec()
+	close = SettlementClose.new()
+	close.darkness = darkness
+	close.build(world, relief, c, noise_tex, view_mul)
+	add_child(close)
+	stats["close_ms"] = Time.get_ticks_msec() - t0
+	_dive = 1.0
+	close_dist = CLOSE_START
+	close_look = close.hearth
+	_show_map(false)
+	camera.environment = close.env
+	camera.fov = CLOSE_FOV
+	_apply_close_camera()
+
+
+## Сразу вернуться к карте (камера карты — там же, над поселением).
+func leave_now() -> void:
+	if close != null:
+		_drop(close)
+	close = null
+	camera.environment = null
+	camera.fov = FOV
+	_dive = 1.0
+	_show_map(true)
+	_wanted_view = []
+	_plates_key = []
+	_apply_camera(0.0)
+
+
+func _show_map(on: bool) -> void:
+	lighting.sun.visible = on
+	plates_layer.visible = on
+	paper.visible = on
+	if not on:
+		relief_root.visible = false
+		sea.visible = false
+		seabed.visible = false
+
+
+func _close_input(event: InputEvent) -> bool:
+	if close == null:
+		return event is InputEventMouseButton or event is InputEventMouseMotion
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_ESCAPE, KEY_BACKSPACE]:
+			begin_leave()
+			return true
+		return false
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				if event.pressed and _veil_dir == 0:
+					if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+						close_dist = maxf(close_dist / ZOOM_STEP, CLOSE_DIST.x)
+					elif close_dist >= CLOSE_DIST.y * 0.999:
+						begin_leave()
+					else:
+						close_dist = minf(close_dist * ZOOM_STEP, CLOSE_DIST.y)
+				return true
+			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+				_drag = event.button_index if event.pressed else 0
+				return true
+			MOUSE_BUTTON_LEFT:
+				return true
+	elif event is InputEventMouseMotion and _drag != 0:
+		if _drag == MOUSE_BUTTON_MIDDLE:
+			yaw -= event.relative.x * ROTATE_MOUSE
+		else:
+			var k := close_dist / screen_size().y * 1.6
+			_pan_close(Vector2(-event.relative.x, -event.relative.y) * k)
+		return true
+	return false
+
+
+## Сдвиг точки взгляда вблизи в осях экрана (x — вправо, y — вниз), метры.
+func _pan_close(d: Vector2) -> void:
+	var move := d.rotated(-yaw)
+	var p := Vector2(close_look.x + move.x, close_look.z + move.y).limit_length(CLOSE_PAN)
+	close_look = Vector3(p.x, close.ground_h(p.x, p.y), p.y)
+
+
+func _keys_close(delta: float) -> void:
+	var dir := Vector2.ZERO
+	if Input.is_key_pressed(KEY_UP):
+		dir.y -= 1
+	if Input.is_key_pressed(KEY_DOWN):
+		dir.y += 1
+	if Input.is_key_pressed(KEY_LEFT):
+		dir.x -= 1
+	if Input.is_key_pressed(KEY_RIGHT):
+		dir.x += 1
+	if dir != Vector2.ZERO:
+		_pan_close(dir.normalized() * close_dist * CLOSE_PAN_SPEED * delta)
+	if Input.is_key_pressed(KEY_Q):
+		yaw += ROTATE_KEYS * delta
+	if Input.is_key_pressed(KEY_R):
+		yaw -= ROTATE_KEYS * delta
+
+
+## Наклон камеры вблизи (градусы) на расстоянии d: ближе — положе (взгляд человека), дальше — круче.
+static func close_pitch(d: float) -> float:
+	var k := clampf((d - CLOSE_DIST.x) / (CLOSE_DIST.y - CLOSE_DIST.x), 0.0, 1.0)
+	return lerpf(CLOSE_PITCH.x, CLOSE_PITCH.y, sqrt(k))
+
+
+func _apply_close_camera() -> void:
+	var pitch := deg_to_rad(close_pitch(close_dist))
+	var target := close_look + Vector3(0, 1.2, 0)
+	var offset := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * close_dist
+	var pos := target + offset
+	pos.y = maxf(pos.y, close.ground_h(pos.x, pos.z) + 1.5)  # камера не под землёй
+	camera.transform = Transform3D.IDENTITY.looking_at(target - pos, Vector3.UP).translated(pos)
+	camera.near = 0.1
+	camera.far = 3000.0
+
+
+## Высота камеры над землёй в метрах — для слоёв звука по высоте (HeightMix): вблизи — настоящая, над картой —
+## по высоте над точкой взгляда (AUDIO_M_PER_UNIT).
+func audio_height_m() -> float:
+	if close != null:
+		return close.height_above(camera.position)
+	return maxf(camera.position.y - look.y, 0.0) * AUDIO_M_PER_UNIT / maxf(relief_k, 0.05)
+
+
+## Сводка поселения вблизи (замер, лог кадра).
+func close_summary() -> String:
+	if close == null:
+		return ""
+	var st: Dictionary = close.stats
+	return (
+		(
+			"%s (%d чел., %s), жилищ %d, фигур людей %d, оленей %d, волков %d, деревьев %d, треугольников построек %d, "
+			+ "звуки %s, река %d отрезков, вода %s, постройка %d мс (планировка %d, лес %d)"
 		)
 		% [
-			chunks.size(),
-			str(Array(by_lod)),
-			stats.trees,
-			stats.built,
-			stats.build_ms,
-			stats.build_max_ms,
-			int(stats.get("setup_ms", 0)),
-			relief.erosion.tiles_built,
-			relief.erosion.build_ms,
-			settlements.records.size(),
-			settlements.totals()[0],
-			settlements.totals()[1],
-			plates.shown.size(),
-			settlements.kit_totals()[0],
-			settlements.kit_totals()[1],
-			settlements.kit_totals()[2],
-			settlements.kit_stats.built,
-			settlements.kit_stats.ms,
-			settlements.kit_stats.max_ms,
+			close.community.name,
+			close.community.headcount(),
+			close.community.era,
+			int(st.get("houses", 0)),
+			int(st.get("figures", 0)),
+			int(st.get("deer", 0)),
+			int(st.get("wolves", 0)),
+			int(st.get("trees", 0)),
+			int(st.get("triangles", 0)),
+			str(close.sounds.keys()),
+			int(st.get("river_segments", 0)),
+			"да" if st.get("water", false) else "нет",
+			int(st.get("build_ms", 0)),
+			int(st.get("layout_ms", 0)),
+			int(st.get("trees_ms", 0)),
 		]
 	)

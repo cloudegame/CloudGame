@@ -51,7 +51,11 @@ const CONTROLS_TEXT := (
 )
 ## 3D-карта (#217): свои клавиши камеры (поворот, V — назад к 2D); стрелки и F5/F9 — как в 2D, в строку не влезают
 const CONTROLS_TEXT_3D := (
-	CONTROLS_TIME + "  Колесо — масштаб, правая кнопка — двигать, средняя или Q/R — поворот, V — 2D"
+	CONTROLS_TIME + "  Колесо — масштаб (у поселения — вблизи), правая кнопка — двигать, Q/R — поворот, V — 2D"
+)
+## Поселение вблизи (#219): колесо от себя на самом дальнем виде или Esc — обратно к карте.
+const CONTROLS_TEXT_CLOSE := (
+	CONTROLS_TIME + "  Колесо — ближе/дальше, Esc — к карте, правая кнопка — двигать, средняя или Q/R — поворот"
 )
 
 var time  # TimeControl
@@ -346,9 +350,11 @@ func _build_controls_panel() -> void:
 
 
 ## Подсказка клавиш для 2D- или 3D-карты (#217).
-func set_view_3d(on: bool) -> void:
-	controls_label.text = CONTROLS_TEXT_3D if on else CONTROLS_TEXT
-	layout()
+func set_view_3d(on: bool, close := false) -> void:
+	var text := CONTROLS_TEXT_CLOSE if close else (CONTROLS_TEXT_3D if on else CONTROLS_TEXT)
+	if controls_label.text != text:
+		controls_label.text = text
+		layout()
 
 
 func _icon_button(icon_name: String, text: String, tip: String) -> Button:
