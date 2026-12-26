@@ -19,6 +19,9 @@ extends Node3D
 const Relief = preload("res://scripts/view/world3d/relief.gd")
 const Props3D = preload("res://scripts/view/world3d/props3d.gd")
 const Kit3D = preload("res://scripts/view/world3d/kit3d.gd")
+const DistrictPlan = preload("res://scripts/view/world3d/district_plan.gd")
+const Climate = preload("res://scripts/sim/climate.gd")
+const Chronicle = preload("res://scripts/sim/chronicle.gd")
 const Tex3D = preload("res://scripts/view/world3d/tex3d.gd")
 const People = preload("res://scripts/sim/people/people.gd")
 const State = preload("res://scripts/sim/people/state.gd")
@@ -92,9 +95,19 @@ const POOR_SHARE := 0.2
 ## старше: построены при основании, дальние — по мере роста.
 const AGE_NEW := 5
 const AGE_LIVED := 30
+const REBUILD_YEARS := 70  # дом старше — его перестраивают (у каждого дома свой срок, от 1 до 1,5 этого)
 ## Покинутое поселение — пустые дома ещё RUIN_YEARS лет (если на его клетке никто не живёт).
 const RUIN_YEARS := 60
 const RUIN_HOUSES := 4
+# Районы поселения (#237, district_plan.gd)
+const LOST_YEARS := 30  # голод за столько лет оставляет пустыри у края
+const MAX_LOST_SHARE := 0.34  # пустырей — не больше такой доли домов
+const NEIGHBOUR_CELLS := 8  # соседние поселения ближе стольких клеток — к ним ведут тропы
+const FIELD_HOME_KEEP := 0.5  # поля — за краем жилья (единицы)
+const ROAD_LIFT := 0.25  # дорога над землёй (метры набора): не тонет в рельефе
+const ROAD_STEP_M := 1.6  # шаг ленты дороги (метры набора)
+const ROAD_TINT := Color(1.15, 1.05, 0.9)  # утоптанная земля светлее травы
+const GRAVE_MOUNDS := Vector2i(5, 9)
 ## Природа клетки для набора построек (Kit3D.NATURE) по биому; у моря — "coast".
 const NATURE_OF_BIOME := {
 	1: "taiga",
@@ -223,6 +236,8 @@ func refresh(force := false) -> Array:
 		var col := StateLayer.color_of(st) if st != null else NO_STATE_COLOR
 		var cap_kind := "" if cap == null else str(cap.kind)
 		var key := [c.cell, kind, houses, cap_kind, col]
+		if settled:
+			key.append_array([shops_of(c, houses), lost_houses(c, houses)])
 		var rec = records.get(c.id)
 		if rec != null and rec.key == key:
 			rec.state = st
@@ -264,11 +279,14 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 	var chief = null  # место дома правителя или шатра вождя (Vector2)
 	var smoke := PackedVector3Array()
 	var ground := maxf(relief.base_height(center.x, center.y), 0.0)
+	# осевшая община — планировка по районам (#237); стоянка — жилища кругом у костра
+	var plan := plan_of(c, houses, cap) if settled else {}
+	var empty: Array = []  # пустыри и пепелища плана: [Vector2, поворот, состояние]
 	# середина: дом правителя (раннее государство) или шатёр вождя с тотемом (союз племён), знамя рядом
 	if cap != null:
 		var early: bool = cap.kind == State.KIND_EARLY
 		var big := Props3D.CHIEF_HOUSE if early else Props3D.BIG_TENT
-		var p = _dry_spot(center, 0.0, 1.2, rng)
+		var p = plan.get("chief") if settled else _dry_spot(center, 0.0, 1.2, rng)
 		if p != null:
 			_put(arrays, big, p, rng.randf() * TAU, 1.0, col, 1.0)
 			spots.append([p, 1.8])
@@ -276,8 +294,17 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 			_put(extra, Props3D.BANNER, p + Vector2(1.6, 0.6), 0.0, 1.0, col, 1.0)
 			if not early:
 				_put(extra, Props3D.TOTEM, p + Vector2(-1.5, 0.9), rng.randf() * TAU, 1.0, col, 1.0)
+	for h in plan.get("homes", []):
+		var s := rng.randf_range(scale.x, scale.y)
+		var yaw := -float(h.yaw)  # дверь (+x макета) — в сторону h.yaw
+		if h.state != "":
+			empty.append([h.p, yaw, h.state])
+			continue
+		spots.append([h.p, s])
+		_put(arrays, kind, h.p, yaw, s, col, rng.randf_range(0.88, 1.1))
+		homes.append([h.p, yaw, s])
 	var tries := 0
-	while spots.size() < houses + (1 if cap != null else 0) and tries < houses * PLACE_TRIES:
+	while not settled and spots.size() < houses + (1 if cap != null else 0) and tries < houses * PLACE_TRIES:
 		tries += 1
 		var a := rng.randf() * TAU
 		var r := lerpf(core, radius, sqrt(rng.randf()))
@@ -313,6 +340,8 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 			if _dry(p):
 				_put(extra, Props3D.POST, p, a, rng.randf_range(0.9, 1.1), col, rng.randf_range(0.9, 1.05))
 		radius = maxf(radius, pr)
+	if settled:
+		radius = maxf(radius, float(plan.radius))
 	# дымки — над частью домиков (у стоянки — над кострищем в середине)
 	var smokes := clampi(spots.size() / SMOKE_PER_HOUSES, 1, MAX_SMOKES)
 	for k in smokes:
@@ -351,6 +380,10 @@ func _build(c, kind: String, houses: int, cap, col: Color) -> Dictionary:
 		"smokes": smoke.size(),
 		"homes": homes,
 		"chief": chief,
+		"plan": plan,
+		"empty": empty,
+		"fields": [],
+		"fields_n": -1,
 		"kit": null,
 		"kit_key": [],
 	}
@@ -480,7 +513,7 @@ func _update_settle() -> Array:
 		if n <= 0:
 			continue
 		var ripe := season_byte(world.people.foraging.season_month(c.cell, month))
-		for cell in field_cells(m, c.cell, n):
+		for cell in fields_of_rec(rec, n):
 			var i: int = (cell.y * w + cell.x) * 4
 			data[i] = 255
 			data[i + 2] = ripe
@@ -515,8 +548,9 @@ func _mark_dirty(dirty: Dictionary, i: int, w: int) -> void:
 
 
 ## Клетки полей поселения в клетке home: n ближних пахотных клеток в FIELD_RADIUS (не сама клетка поселения,
-## не вода, не горы, снега, пустыни и болота — как пашня в модели).
-static func field_cells(m, home: Vector2i, n: int) -> Array:
+## не вода, не горы, снега, пустыни и болота — как пашня в модели). Районы (#237): поля — снаружи, клетка не ближе
+## keep к середине center (единицы) и не ближе avoid[k][1] к точкам avoid[k][0] (жильё, мастерские с огнём).
+static func field_cells(m, home: Vector2i, n: int, center := Vector2.ZERO, keep := 0.0, avoid: Array = []) -> Array:
 	var cand: Array = []
 	for y in range(maxi(home.y - FIELD_RADIUS, 0), mini(home.y + FIELD_RADIUS + 1, m.height)):
 		for x in range(maxi(home.x - FIELD_RADIUS, 0), mini(home.x + FIELD_RADIUS + 1, m.width)):
@@ -525,11 +559,109 @@ static func field_cells(m, home: Vector2i, n: int) -> Array:
 			var i: int = m.index(x, y)
 			if m.water[i] != m.WATER_NONE or int(m.biome[i]) in People.NO_FIELDS or m.biome[i] == m.BIOME_NONE:
 				continue
+			if keep > 0.0 or not avoid.is_empty():
+				var r := cell_rect(Vector2i(x, y))
+				if keep > 0.0 and DistrictPlan.rect_dist(center, r) < keep:
+					continue
+				var near := false
+				for a in avoid:
+					near = near or DistrictPlan.rect_dist(a[0], r) < float(a[1])
+				if near:
+					continue
 			cand.append([Vector2(x - home.x, y - home.y).length_squared(), y * m.width + x, Vector2i(x, y)])
 	cand.sort()
 	var out: Array = []
 	for k in mini(n, cand.size()):
 		out.append(cand[k][2])
+	return out
+
+
+## Клетка мира — прямоугольник в единицах рельефа (x/z).
+static func cell_rect(cell: Vector2i) -> Rect2:
+	return Rect2(Vector2(cell) * Relief.CELL, Vector2(Relief.CELL, Relief.CELL))
+
+
+## Клетки полей записи поселения (n штук): поля снаружи жилья и не у мастерских с огнём; запоминаются до смены n.
+func fields_of_rec(rec: Dictionary, n: int) -> Array:
+	var plan: Dictionary = rec.get("plan", {})
+	if plan.is_empty():
+		return field_cells(world.map, rec.community.cell, n)
+	if int(rec.fields_n) != n:
+		rec.fields_n = n
+		rec.fields = field_cells(world.map, rec.community.cell, n, plan.center, plan.field_keep, plan_avoid(plan))
+	return rec.fields
+
+
+## Точки плана, у которых не бывает полей: [точка, не ближе] — дома, мастерские с огнём, загон, кладбище.
+static func plan_avoid(plan: Dictionary) -> Array:
+	var out: Array = []
+	for h in plan.homes:
+		out.append([h.p, DistrictPlan.FIELD_KEEP])
+	for w in plan.shops:
+		if w.trade in DistrictPlan.NOISY:
+			out.append([w.p, DistrictPlan.CRAFT_FIELD_MIN])
+		elif w.trade != DistrictPlan.STORE:
+			out.append([w.p, DistrictPlan.FIELD_KEEP])
+	if plan.cemetery != null:
+		out.append([plan.cemetery, DistrictPlan.FIELD_KEEP])
+	return out
+
+
+## Планировка осевшей общины c из houses домов (#237): поля, ветер, вода, почерк культуры, соседи, пустыри.
+func plan_of(c, houses: int, cap) -> Dictionary:
+	var center := center_of(c)
+	var trades := shops_of(c, houses)
+	var lost := lost_houses(c, houses)
+	var core := DistrictPlan.PLAZA_R_CORE if cap != null or trades.has("priest") else DistrictPlan.PLAZA_R
+	var keep := DistrictPlan.home_radius(houses + lost, core) + FIELD_HOME_KEEP
+	var fields: Array = []
+	for cell in field_cells(world.map, c.cell, fields_of(c), center, keep):
+		fields.append(cell_rect(cell))
+	var site := {
+		"seed": absi(hash([relief.seed_value, c.id, 237])),
+		"center": center,
+		"houses": houses,
+		"chief": cap != null,
+		"trades": trades,
+		"fields": fields,
+		"wind": Climate.wind(Climate.latitude(c.cell.y, world.map.height)),
+		"layout": kit_culture(culture_pick(c.culture)).get("layout", "cluster"),
+		"dry": _dry,
+		"height": func(p: Vector2) -> float: return relief.base_height(p.x, p.y),
+		"water": _water,
+		"neighbours": _neighbours(c),
+		"lost": lost,
+	}
+	var plan := DistrictPlan.plan(site)
+	plan["field_keep"] = keep
+	return plan
+
+
+## Пустыри после голода (мор): умершие за LOST_YEARS лет — их дворы у края пустуют (не больше MAX_LOST_SHARE).
+func lost_houses(c, houses: int) -> int:
+	if world.chronicle == null:
+		return 0
+	var year: int = world.calendar.year()
+	var deaths := 0
+	for e in world.chronicle.of_community(c.id):
+		if e.kind == Chronicle.FAMINE and year - int(e.year) <= LOST_YEARS:
+			deaths += int(e.get("deaths", 0))
+	return mini(int(deaths / PEOPLE_PER_HOUSE), int(houses * MAX_LOST_SHARE))
+
+
+## Вода в точке (для причала и ремёсел у воды): море, озеро или русло реки.
+func _water(p: Vector2) -> bool:
+	if relief.base_height(p.x, p.y) < 0.0 or relief.lake_at(p.x, p.y) > LAKE_KEEP:
+		return true
+	return relief.river_dist_at(p.x, p.y) < 1.0
+
+
+## Середины соседних поселений (ближе NEIGHBOUR_CELLS клеток): к ним ведут тропы.
+func _neighbours(c) -> Array:
+	var out: Array = []
+	for o in world.people.alive_communities():
+		if o != c and o.settlement != null and Vector2(o.cell).distance_to(Vector2(c.cell)) <= NEIGHBOUR_CELLS:
+			out.append(center_of(o))
 	return out
 
 
@@ -673,8 +805,9 @@ static func age_class(years: int) -> String:
 	return "lived" if years < AGE_LIVED else "old"
 
 
-## Возраст домов: дом у середины построен при основании (years лет назад), самый дальний — недавно.
-static func ages_for(homes: Array, center: Vector2, years: int) -> Array:
+## Возраст домов: дом у середины построен при основании (years лет назад), самый дальний — недавно. С seeds
+## (районы, #237) старые дома перестраивают: у дома k срок REBUILD_YEARS…×1,5 (по seeds[k]), потом он снова новый.
+static func ages_for(homes: Array, center: Vector2, years: int, seeds: Array = []) -> Array:
 	var order: Array = range(homes.size())
 	order.sort_custom(
 		func(a, b): return (homes[a][0] as Vector2).distance_to(center) < (homes[b][0] as Vector2).distance_to(center)
@@ -682,7 +815,10 @@ static func ages_for(homes: Array, center: Vector2, years: int) -> Array:
 	var out: Array = []
 	out.resize(homes.size())
 	for r in order.size():
-		out[order[r]] = age_class(int(years * (1.0 - float(r) / order.size())))
+		var built := int(years * (1.0 - float(r) / order.size()))
+		if not seeds.is_empty():
+			built = built % int(REBUILD_YEARS * (1.0 + float(int(seeds[order[r]]) % 100) / 200.0))
+		out[order[r]] = age_class(built)
 	return out
 
 
@@ -712,12 +848,17 @@ func kit_key(rec: Dictionary) -> Array:
 		return []
 	var years := maxi(world.calendar.year() - int(c.settlement.founded_year), 0)
 	var center := Vector2(rec.center.x, rec.center.z)
+	var all: Array = rec.homes + rec.get("empty", [])
+	var seeds: Array = []
+	if not (rec.get("plan", {}) as Dictionary).is_empty():
+		for k in all.size():
+			seeds.append(house_seed(c.id, k))
 	return [
 		nature_of(world.map, c.cell),
 		culture_pick(c.culture),
 		faith_pick(c.faith),
 		shops_of(c, rec.homes.size()),
-		ages_for(rec.homes, center, years),
+		ages_for(all, center, years, seeds),
 		age_class(years),
 	]
 
@@ -737,6 +878,8 @@ func _culture_no(id: int) -> int:
 ## Что строить (по kit_key записи): {"nature", "culture", "houses": [{recipe, p, yaw}], "shops": [{trade, cult,
 ## age, p, yaw, seed}]}. Детерминированно: тот же мир — те же дома.
 func kit_plan(rec: Dictionary) -> Dictionary:
+	if not (rec.get("plan", {}) as Dictionary).is_empty():
+		return _kit_plan_districts(rec)
 	var key: Array = rec.kit_key
 	var nature: String = key[0]
 	var cult := kit_culture(key[1])
@@ -779,6 +922,54 @@ func kit_plan(rec: Dictionary) -> Dictionary:
 			var sd := house_seed(id, 1000 + shops.size())
 			shops.append({"trade": trade, "cult": c2, "age": key[5], "p": p, "yaw": rng.randf() * TAU, "seed": sd})
 	return {"nature": nature, "culture": cult, "houses": houses, "shops": shops}
+
+
+## Что строить по планировке районов (#237): дома, пустыри и пепелища плана (богатые — ближе к площади), дом
+## правителя, постройки занятий плана (причал — лодками к воде), дороги и кладбище.
+func _kit_plan_districts(rec: Dictionary) -> Dictionary:
+	var key: Array = rec.kit_key
+	var nature: String = key[0]
+	var cult := kit_culture(key[1])
+	var center := Vector2(rec.center.x, rec.center.z)
+	var id: int = rec.community.id
+	var plan: Dictionary = rec.plan
+	var all: Array = rec.homes + rec.empty
+	var order: Array = range(all.size())
+	order.sort_custom(func(a, b): return center.distance_to(all[a][0]) < center.distance_to(all[b][0]))
+	var wealth: Array = []
+	wealth.resize(all.size())
+	var rich := int(round(all.size() * RICH_SHARE))
+	var poor := int(round(all.size() * POOR_SHARE))
+	for r in order.size():
+		wealth[order[r]] = 2 if r < rich else (0 if r >= all.size() - poor else 1)
+	var ages: Array = key[4]
+	var houses: Array = []
+	for k in all.size():
+		var age: String = ages[k] if k < rec.homes.size() else str(all[k][2])
+		var r := Kit3D.recipe(nature, cult, wealth[k], age, house_seed(id, k))
+		houses.append({"recipe": r, "p": all[k][0], "yaw": all[k][1]})
+	if rec.get("chief") != null:
+		var r := Kit3D.recipe(nature, cult, 3, key[5], house_seed(id, -1))
+		r["addons"].erase("banner")  # знамя — цвета государства (макет, Marks)
+		houses.append({"recipe": r, "p": rec.chief, "yaw": _kit_yaw(center, rec.chief, house_seed(id, -1))})
+	var shops: Array = []
+	for w in plan.shops:
+		var c2 := cult
+		if w.trade == "priest":
+			c2 = cult.duplicate(true)
+			c2["faith"] = Kit3D.FAITHS[posmod(int(key[2]), Kit3D.FAITHS.size())]
+		# лодки причала — по +z постройки, двери и печи мастерских — по +x
+		var yaw: float = PI * 0.5 - float(w.yaw) if w.trade == DistrictPlan.FISHER else -float(w.yaw)
+		var sd := house_seed(id, 1000 + shops.size())
+		shops.append({"trade": w.trade, "cult": c2, "age": key[5], "p": w.p, "yaw": yaw, "seed": sd})
+	return {
+		"nature": nature,
+		"culture": cult,
+		"houses": houses,
+		"shops": shops,
+		"roads": plan.roads,
+		"cemetery": plan.cemetery,
+	}
 
 
 ## Поворот модульного дома: дверью (+x дома) к середине поселения, с небольшим разбросом.
@@ -926,6 +1117,10 @@ func _build_kit(rec: Dictionary) -> void:
 		kit.build(village, h.recipe, _kit_pos(center, h.p), h.yaw)
 	for w in plan.shops:
 		kit.workshop(village, w.trade, w.cult, plan.nature, w.age, _kit_pos(center, w.p), w.yaw, w.seed)
+	for road in plan.get("roads", []):
+		_road_mesh(village, center, road.points, road.width)
+	if plan.get("cemetery") != null:
+		_cemetery(village, center, plan.cemetery, house_seed(int(rec.get("id", rec.community.id)), -3))
 	var parts := Kit3D.merge(village)
 	var tri := 0
 	for ch in village.get_children():
@@ -946,6 +1141,67 @@ func _build_kit(rec: Dictionary) -> void:
 	kit_stats.built += 1
 	kit_stats.ms += ms
 	kit_stats.max_ms = maxf(kit_stats.max_ms, ms)
+
+
+## Дорога (#237): лента утоптанной земли по рельефу вдоль ломаной pts (единицы), ширина width метров набора.
+func _road_mesh(parent: Node3D, center: Vector2, pts: PackedVector2Array, width: float) -> void:
+	var line: Array = []  # точки в метрах набора с шагом ROAD_STEP_M
+	for k in pts.size() - 1:
+		var a := (pts[k] - center) / KIT_SCALE
+		var b := (pts[k + 1] - center) / KIT_SCALE
+		var n := maxi(ceili(a.distance_to(b) / ROAD_STEP_M), 1)
+		for j in n + (1 if k == pts.size() - 2 else 0):
+			line.append(a.lerp(b, float(j) / n))
+	if line.size() < 2:
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var prev_l := Vector3.ZERO
+	var prev_r := Vector3.ZERO
+	for k in line.size():
+		var q: Vector2 = line[k]
+		var d: Vector2 = (line[mini(k + 1, line.size() - 1)] - line[maxi(k - 1, 0)]).normalized()
+		var side := Vector2(-d.y, d.x) * width * 0.5
+		var l := _road_point(center, q + side)
+		var r := _road_point(center, q - side)
+		if k > 0:
+			Kit3D.quad(st, prev_l, prev_r, r, l)
+		prev_l = l
+		prev_r = r
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = kit.mat(Kit3D.M_EARTH, ROAD_TINT, 0.6)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+
+## Точка дороги q (метры набора от середины поселения) на земле.
+func _road_point(center: Vector2, q: Vector2) -> Vector3:
+	var u := center + q * KIT_SCALE
+	return Vector3(q.x, maxf(relief.base_height(u.x, u.y), 0.0) / KIT_SCALE + ROAD_LIFT, q.y)
+
+
+## Кладбище за поселением (#237): холмики и камни-надгробия у точки p (единицы).
+func _cemetery(parent: Node3D, center: Vector2, p: Vector2, seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var earth := SurfaceTool.new()
+	earth.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stone := SurfaceTool.new()
+	stone.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in rng.randi_range(GRAVE_MOUNDS.x, GRAVE_MOUNDS.y):
+		var q := p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 1.1)
+		var base := _kit_pos(center, q) + Vector3(0, KIT_SINK - 0.15, 0)
+		var r := rng.randf_range(0.7, 1.1)
+		Kit3D.cyl(earth, base, base + Vector3(0, 0.45, 0), r, r * 0.35, 7, true)
+		var s := base + Vector3(r * 0.9, 0, 0).rotated(Vector3.UP, rng.randf() * TAU)
+		Kit3D.cyl(stone, s, s + Vector3(0, rng.randf_range(0.6, 1.0), 0), 0.22, 0.16, 5, true)
+	for part in [[earth, Kit3D.M_TURF], [stone, Kit3D.M_STONE]]:
+		var st: SurfaceTool = part[0]
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = kit.mat(part[1], Color(1, 1, 1), 0.5)
+		parent.add_child(mi)
 
 
 ## Место дома в метрах набора относительно середины поселения (земля под домом, чуть утоплен).

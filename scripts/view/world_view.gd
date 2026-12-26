@@ -178,6 +178,7 @@ var map_data: MapData  # данные гладкой карты (реки, оз�
 var labels_canvas: CanvasLayer  # подписи карты и катаклизмов (в 3D скрыты)
 var view3d: World3DView  # 3D-карта (#217): null — показана 2D-карта
 var shot_scale_3d := ""  # --scale=map|far|region для кадра 3D-карты
+var shot_distance_3d := 0.0  # --distance=Е: расстояние камеры кадра 3D (единицы; 0 — по --scale)
 var shot_pitch_3d := 0.0  # --pitch=Г: наклон камеры кадра 3D (градусы от горизонта; 0 — по расстоянию)
 var shot_yaw_3d := 0.0  # --yaw=Г: поворот камеры кадра 3D (градусы)
 var _perf_banner: PanelContainer
@@ -250,6 +251,8 @@ func _ready() -> void:
 			want_3d = true
 		elif arg.begins_with("--scale="):
 			shot_scale_3d = arg.get_slice("=", 1)
+		elif arg.begins_with("--distance="):
+			shot_distance_3d = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--pitch="):
 			shot_pitch_3d = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--yaw="):
@@ -372,6 +375,7 @@ func _ready() -> void:
 				"disaster",
 				"settlement",
 				"settlement_other",
+				"settlement_oldest",
 				"state",
 				"capital",
 				"chiefdom",
@@ -518,7 +522,8 @@ func _take_screenshot(path: String, days: int, zoom_value: float, center: Vector
 func _prepare_3d_shot(zoom_value: float, center: Vector2i) -> int:
 	if zoom_value <= 0.0:
 		if SHOT_3D_DISTANCE.has(shot_scale_3d):
-			var z := view3d.zoom_for_distance(SHOT_3D_DISTANCE[shot_scale_3d])
+			var dist: float = shot_distance_3d if shot_distance_3d > 0.0 else SHOT_3D_DISTANCE[shot_scale_3d]
+			var z := view3d.zoom_for_distance(dist)
 			camera.zoom = Vector2(z, z)
 			if center.x < 0:
 				center = _coast_near_center() if shot_scale_3d == "region" else Vector2i(-1, -1)
@@ -1642,6 +1647,19 @@ func _coast_near_center() -> Vector2i:
 
 
 ## Община самого большого поселения (G3) или null.
+## Самое старое живое поселение (раньше всех основано; для кадров роста поселения, #237).
+func _oldest_settled():
+	var best = null
+	for s in world.people.alive_settlements():
+		if (
+			best == null
+			or s.founded_year < best.founded_year
+			or (s.founded_year == best.founded_year and s.id < best.id)
+		):
+			best = s
+	return null if best == null else world.people.community_by_id(best.community_id)
+
+
 func _largest_settled():
 	var best = null
 	for s in world.people.alive_settlements():
@@ -1656,6 +1674,7 @@ func _largest_settled():
 ## people — самая большая родовая община, её карточка открыта;
 ## settlement — самое большое поселение (осевшая община, G3), карточка его общины открыта;
 ## settlement_other — самое большое поселение другой природы и культуры (модульные дома, #246);
+## settlement_oldest — самое старое поселение (рост поселения районами, #237);
 ## nomads — община, перекочевавшая последней (пунктир кочевья), её карточка открыта;
 ## disaster — самый большой катаклизм этого года (засуха или холодная зима);
 ## jungle, savanna, hot_desert — глубина самого большого массива этого биома (тропики вблизи, #77);
@@ -1681,8 +1700,10 @@ func _focus_cell(kind: String) -> Vector2i:
 					best = e
 			if not best.is_empty():
 				return Vector2i(best["x"], best["y"])
-		"people", "settlement", "settlement_other":
+		"people", "settlement", "settlement_other", "settlement_oldest":
 			var c = people_layer.largest() if kind == "people" else _largest_settled()
+			if kind == "settlement_oldest":
+				c = _oldest_settled()
 			if kind == "settlement_other":
 				c = Settlements3D.other_settled(world, c)
 			if c != null:

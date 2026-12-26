@@ -38,6 +38,7 @@ const WorldMapViewTests = preload("res://tests/test_world_map_view.gd")
 const TerrainChunksTests = preload("res://tests/test_terrain_chunks.gd")
 const World3DTests = preload("res://tests/test_world3d.gd")
 const World3DSettlementsTests = preload("res://tests/test_world3d_settlements.gd")
+const DistrictPlanTests = preload("res://tests/test_district_plan.gd")
 const World3DCloseTests = preload("res://tests/test_world3d_close.gd")
 const World3DMountainsTests = preload("res://tests/test_world3d_mountains.gd")
 const GeoNames = preload("res://scripts/sim/geo_names.gd")
@@ -156,6 +157,7 @@ func _initialize() -> void:
 		"test_terrain_chunks",
 		"test_world3d",
 		"test_world3d_settlements",
+		"test_district_plan",
 		"test_world3d_close",
 		"test_world3d_mountains",
 		"test_animals",
@@ -1275,6 +1277,12 @@ func test_world3d() -> void:
 ## Поселения, государства и подписи на 3D-карте (#218): tests/test_world3d_settlements.gd.
 func test_world3d_settlements() -> void:
 	World3DSettlementsTests.new(self).run_all()
+	_done()
+
+
+## Планировка поселения по районам (#237): tests/test_district_plan.gd.
+func test_district_plan() -> void:
+	DistrictPlanTests.new(self).run_all()
 	_done()
 
 
