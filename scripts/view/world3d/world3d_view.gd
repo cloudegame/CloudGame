@@ -364,6 +364,7 @@ func update(delta: float) -> void:
 		cam2d.fly_step(delta)
 	_apply_camera(delta)
 	refresh_settlements()
+	settlements.update_kits(camera.transform.origin)
 	_update_chunks()
 	update_plates()
 
@@ -842,6 +843,7 @@ func build_now(max_rounds := 50) -> void:
 	var limit := max_jobs
 	apply_budget_ms = INF
 	max_jobs = 1 << 20  # все задания кадра — сразу (потоков столько, сколько ядер)
+	settlements.update_kits(camera.transform.origin, INF)
 	for r in max_rounds:
 		_update_chunks()
 		if not pending():
@@ -856,7 +858,7 @@ func build_now(max_rounds := 50) -> void:
 
 ## Ещё строятся куски кадра (для снимка: ждать, пока false).
 func pending() -> bool:
-	if not jobs.is_empty():
+	if not jobs.is_empty() or settlements.kits_pending(camera.transform.origin):
 		return true
 	for key in _wanted:
 		var c = chunks.get(key)
@@ -880,7 +882,8 @@ func summary() -> String:
 		(
 			(
 				"кусков %d (по детализации %s), деревьев %d, построено %d за %.0f мс (самый долгий %.0f мс), "
-				+ "подготовка %d мс, плиток эрозии %d за %.0f мс; поселений %d (треугольников построек %d, дымков %d), плашек %d"
+				+ "подготовка %d мс, плиток эрозии %d за %.0f мс; поселений %d (треугольников построек %d, дымков %d), плашек %d; "
+				+ "модульные дома (#246): поселений %d, частей %d, треугольников %d, собрано %d за %.0f мс (самое долгое %.0f мс)"
 			)
 			% [
 				chunks.size(),
@@ -896,6 +899,12 @@ func summary() -> String:
 				settlements.totals()[0],
 				settlements.totals()[1],
 				plates.shown.size(),
+				settlements.kit_totals()[0],
+				settlements.kit_totals()[1],
+				settlements.kit_totals()[2],
+				settlements.kit_stats.built,
+				settlements.kit_stats.ms,
+				settlements.kit_stats.max_ms,
 			]
 		)
 		+ ("" if close == null else "; вблизи: " + close_summary())

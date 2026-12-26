@@ -23,7 +23,7 @@ const SIZE := 1024
 const CLOSE_LAYERS := ["sparse_grass", "brown_mud_02", "farm_soil", "coast_sand_01"]
 ## Материалы построек (#230; перенесены из пробы 3D, probe3d/scripts/photo.gd): свой массив поменьше
 ## (BUILD_SIZE), грузится только когда нужны постройки (buildings3d.gd). Порядок — номера PB_* в
-## assets/shaders/world3d/buildings.gdshader.
+## assets/shaders/world3d/buildings.gdshader и kit.gdshader (#246).
 const BUILD_LAYERS := [
 	"thatch_roof_angled",  # 0 солома
 	"clay_plaster",  # 1 глина, мазанка
@@ -34,6 +34,10 @@ const BUILD_LAYERS := [
 	"brown_mud_02",  # 6 утоптанная земля
 	"bark_brown_02",  # 7 кора (шалаш)
 	"mud_forest",  # 8 грязь у цоколя
+	"castle_wall_slates",  # 9 сухая кладка из сланца (модульные постройки, #246)
+	"clay_block_wall",  # 10 саман
+	"hessian_230",  # 11 грубая ткань, войлок
+	"brown_leather",  # 12 кожа
 ]
 const BUILD_SIZE := 512
 

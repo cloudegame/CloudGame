@@ -83,6 +83,10 @@
 | `textures/wooden_rough_planks_*` | бревна сруба (#230) | https://polyhaven.com/a/wooden_rough_planks |
 | `textures/wood_planks_grey_*` | доски: двери, фронтоны (#230) | https://polyhaven.com/a/wood_planks_grey |
 | `textures/rock_face_*` | камень построек (#230) | https://polyhaven.com/a/rock_face |
+| `textures/castle_wall_slates_*` | сухая кладка из сланца: горные дома (модульные постройки, #246) | https://polyhaven.com/a/castle_wall_slates |
+| `textures/clay_block_wall_*` | саман — сырцовый кирпич: дома пустыни (#246) | https://polyhaven.com/a/clay_block_wall |
+| `textures/hessian_230_*` | грубая ткань, войлок юрт (#246) | https://polyhaven.com/a/hessian_230 |
+| `textures/brown_leather_*` | кожа: шатры, шкуры, мехи кузнеца (#246) | https://polyhaven.com/a/brown_leather |
 | `foliage/broadleaf_card.png` | листва (из атласа `tree_small_02`) | https://polyhaven.com/a/tree_small_02 |
 | `foliage/fir_card.png` | хвоя (из атласа `fir_tree_01`) | https://polyhaven.com/a/fir_tree_01 |
 | `hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr` | небо и свет | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky |
